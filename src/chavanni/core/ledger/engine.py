@@ -1,0 +1,771 @@
+"""Pure-Python Decimal ledger loader, FIFO lot replay, holdings valuation, and reconciliation."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from bisect import bisect_right
+from collections import defaultdict, deque
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.ledger.models import (
+    HUNDRED,
+    ONE,
+    ZERO,
+    Account,
+    CashBalanceState,
+    ClosedLotMatch,
+    CorporateAction,
+    HoldingSummary,
+    Instrument,
+    Ledger,
+    LedgerEvent,
+    MfHoldingRow,
+    OpenLot,
+    PanInfo,
+    PricePoint,
+    ReconcileRow,
+    ReplayResult,
+    SchemeClassRow,
+    StatementSnapshot,
+)
+
+DATE_2018_01_31 = date(2018, 1, 31)
+EPF_TAXABLE_THRESHOLD = Decimal("250000")
+
+ACQUISITION_EVENTS = frozenset(
+    {
+        "OPENING_LOT",
+        "BUY",
+        "DIVIDEND_REINVEST",
+        "SWITCH_IN",
+        "SWITCH_IN_MERGER",
+        "SEGREGATION",
+        "SGB_ISSUE",
+        "TRANSFER_IN",
+        "RSU_VEST",
+    }
+)
+DISPOSAL_EVENTS = frozenset(
+    {
+        "SELL",
+        "SWITCH_OUT",
+        "REDEMPTION",
+        "TRANSFER_OUT",
+    }
+)
+CASH_LEDGER_KINDS = frozenset({"epf", "ppf", "custom"})
+
+
+def indian_fy(d: date) -> str:
+    """Return Indian FY string e.g. '2026-27' for a date."""
+    start_year = d.year if d.month >= 4 else d.year - 1
+    end_short = (start_year + 1) % 100
+    return f"{start_year}-{end_short:02d}"
+
+
+def fy_bounds(fy: str) -> tuple[date, date]:
+    """Return (start_date, end_date) for an Indian FY like '2026-27'."""
+    parts = fy.split("-")
+    start_year = int(parts[0])
+    return date(start_year, 4, 1), date(start_year + 1, 3, 31)
+
+
+def _dec(val: str | None, default: Decimal = ZERO) -> Decimal:
+    if val is None or val == "":
+        return default
+    return Decimal(val)
+
+
+def load_ledger(conn: sqlite3.Connection, as_of: date | None = None) -> Ledger:
+    """Load all facts and reference data as of `as_of` in a single read transaction."""
+    effective_as_of = as_of or date.today()
+    as_of_iso = effective_as_of.isoformat()
+
+    pans: dict[str, PanInfo] = {}
+    for r in conn.execute("SELECT pan, label, is_primary FROM pans"):
+        pans[r["pan"]] = PanInfo(
+            pan=r["pan"],
+            label=r["label"],
+            is_primary=bool(r["is_primary"]),
+        )
+
+    accounts: dict[int, Account] = {}
+    for r in conn.execute("SELECT * FROM accounts"):
+        accounts[r["id"]] = Account(
+            id=r["id"],
+            kind=r["kind"],
+            institution=r["institution"],
+            external_id=r["external_id"],
+            owner_pan=r["owner_pan"],
+            holding_pattern=r["holding_pattern"],
+            owner_confirmed_at=r["owner_confirmed_at"],
+            status=r["status"],
+            superseded_by=r["superseded_by"],
+        )
+
+    instruments: dict[int, Instrument] = {}
+    for r in conn.execute("SELECT * FROM instruments"):
+        instruments[r["id"]] = Instrument(
+            id=r["id"],
+            kind=r["kind"],
+            isin=r["isin"],
+            amfi_code=r["amfi_code"],
+            ticker=r["ticker"],
+            exchange=r["exchange"],
+            name=r["name"],
+            amc=r["amc"],
+            category=r["category"],
+            sub_category=r["sub_category"],
+            plan_type=r["plan_type"],
+            option_type=r["option_type"],
+            sector=r["sector"],
+            market_cap=r["market_cap"],
+            ter=_dec(r["ter"]) if r["ter"] is not None else None,
+            currency=r["currency"],
+            metadata=json.loads(r["metadata"] or "{}"),
+        )
+
+    raw_events = conn.execute(
+        """
+        SELECT * FROM ledger_events
+        WHERE trade_date <= ?
+        ORDER BY trade_date ASC, id ASC
+        """,
+        (as_of_iso,),
+    ).fetchall()
+
+    reversed_ids: set[int] = set()
+    for r in raw_events:
+        if r["event_type"] == "REVERSAL" and r["related_event_id"] is not None:
+            reversed_ids.add(int(r["related_event_id"]))
+
+    events: list[LedgerEvent] = []
+    for r in raw_events:
+        if r["event_type"] == "REVERSAL" or r["id"] in reversed_ids:
+            continue
+        events.append(
+            LedgerEvent(
+                id=r["id"],
+                event_type=r["event_type"],
+                account_id=r["account_id"],
+                instrument_id=r["instrument_id"],
+                trade_date=date.fromisoformat(r["trade_date"]),
+                settle_date=date.fromisoformat(r["settle_date"]) if r["settle_date"] else None,
+                quantity=Decimal(r["quantity"]),
+                price=Decimal(r["price"]),
+                amount=Decimal(r["amount"]),
+                fees=Decimal(r["fees"]),
+                currency=r["currency"],
+                related_event_id=r["related_event_id"],
+                source_kind=r["source_kind"],
+                import_file_id=r["import_file_id"],
+                dedup_key=r["dedup_key"],
+                occurrence_index=r["occurrence_index"],
+                detail=json.loads(r["detail"] or "{}"),
+            )
+        )
+
+    corporate_actions: dict[int, list[CorporateAction]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT * FROM corporate_actions WHERE ex_date <= ? ORDER BY ex_date ASC, id ASC",
+        (as_of_iso,),
+    ):
+        corporate_actions[r["instrument_id"]].append(
+            CorporateAction(
+                id=r["id"],
+                instrument_id=r["instrument_id"],
+                action_kind=r["action_kind"],
+                ex_date=date.fromisoformat(r["ex_date"]),
+                record_date=date.fromisoformat(r["record_date"]) if r["record_date"] else None,
+                ratio_num=Decimal(r["ratio_num"]),
+                ratio_den=Decimal(r["ratio_den"]),
+                detail=json.loads(r["detail"] or "{}"),
+                source=r["source"],
+            )
+        )
+
+    prices_by_inst: dict[int, list[PricePoint]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT * FROM prices WHERE as_of <= ? ORDER BY instrument_id ASC, as_of ASC, source ASC",
+        (as_of_iso,),
+    ):
+        prices_by_inst[r["instrument_id"]].append(
+            PricePoint(
+                instrument_id=r["instrument_id"],
+                as_of=date.fromisoformat(r["as_of"]),
+                source=r["source"],
+                price=Decimal(r["price"]),
+                prev_close=Decimal(r["prev_close"]) if r["prev_close"] is not None else None,
+                currency=r["currency"],
+            )
+        )
+
+    scheme_classes: dict[int, list[SchemeClassRow]] = defaultdict(list)
+    for r in conn.execute(
+        "SELECT * FROM scheme_classification ORDER BY instrument_id ASC, effective_from ASC"
+    ):
+        scheme_classes[r["instrument_id"]].append(
+            SchemeClassRow(
+                instrument_id=r["instrument_id"],
+                effective_from=date.fromisoformat(r["effective_from"]),
+                effective_to=date.fromisoformat(r["effective_to"]) if r["effective_to"] else None,
+                basis=r["basis"],
+                source=r["source"],
+            )
+        )
+
+    nav_2018: dict[int, Decimal] = {}
+    for r in conn.execute("SELECT instrument_id, fmv FROM nav_2018_01_31"):
+        nav_2018[r["instrument_id"]] = Decimal(r["fmv"])
+
+    snapshots: list[StatementSnapshot] = []
+    for r in conn.execute(
+        """
+        SELECT s.* FROM statement_snapshots s
+        JOIN import_files f ON f.id = s.import_file_id
+        WHERE f.status = 'committed' AND s.as_of <= ?
+        ORDER BY s.as_of DESC, s.id DESC
+        """,
+        (as_of_iso,),
+    ):
+        snapshots.append(
+            StatementSnapshot(
+                id=r["id"],
+                import_file_id=r["import_file_id"],
+                account_id=r["account_id"],
+                instrument_id=r["instrument_id"],
+                as_of=date.fromisoformat(r["as_of"]),
+                reported_units=Decimal(r["reported_units"]),
+                reported_value=(
+                    Decimal(r["reported_value"]) if r["reported_value"] is not None else None
+                ),
+                source_kind=r["source_kind"],
+            )
+        )
+
+    mf_holdings: dict[int, list[MfHoldingRow]] = defaultdict(list)
+    for r in conn.execute("SELECT * FROM mf_portfolio_holdings ORDER BY scheme_id, month DESC"):
+        mf_holdings[r["scheme_id"]].append(
+            MfHoldingRow(
+                scheme_id=r["scheme_id"],
+                month=r["month"],
+                holding_isin=r["holding_isin"],
+                holding_name=r["holding_name"],
+                weight=Decimal(r["weight"]),
+                asset_type=r["asset_type"],
+                sector=r["sector"],
+                market_cap=r["market_cap"],
+                is_hedged=bool(r["is_hedged"]),
+                source=r["source"],
+            )
+        )
+
+    import_latest_dates: dict[str, date] = {}
+    for r in conn.execute(
+        """
+        SELECT source_kind, MAX(substr(imported_at, 1, 10)) AS max_d
+        FROM import_files WHERE status = 'committed' GROUP BY source_kind
+        """
+    ):
+        if r["max_d"]:
+            import_latest_dates[r["source_kind"]] = date.fromisoformat(r["max_d"])
+
+    return Ledger(
+        as_of=effective_as_of,
+        pans=pans,
+        accounts=accounts,
+        instruments=instruments,
+        events=events,
+        corporate_actions=corporate_actions,
+        prices_by_inst=prices_by_inst,
+        scheme_classes=scheme_classes,
+        nav_2018=nav_2018,
+        snapshots=snapshots,
+        mf_holdings=mf_holdings,
+        import_latest_dates=import_latest_dates,
+    )
+
+
+def _apply_corporate_action(
+    lots: deque[OpenLot], ca: CorporateAction, owner_pan: str | None
+) -> None:
+    """Apply split, bonus, or demerger to existing open lots in place."""
+    if not lots:
+        return
+    if ca.action_kind == "SPLIT":
+        if ca.ratio_den <= ZERO or ca.ratio_num <= ZERO:
+            return
+        factor = ca.ratio_num / ca.ratio_den
+        for lot in lots:
+            if lot.acq_date < ca.ex_date:
+                lot.remaining_units *= factor
+                lot.original_units *= factor
+                lot.unit_cost = (
+                    lot.remaining_cost / lot.remaining_units
+                    if lot.remaining_units > ZERO
+                    else ZERO
+                )
+                if ca.ex_date > DATE_2018_01_31:
+                    lot.post_2018_split_factor *= factor
+    elif ca.action_kind == "BONUS":
+        if ca.ratio_den <= ZERO or ca.ratio_num <= ZERO:
+            return
+        bonus_units = sum(
+            (lot.remaining_units * (ca.ratio_num / ca.ratio_den) for lot in lots if lot.acq_date < ca.ex_date),
+            ZERO,
+        )
+        if bonus_units > ZERO:
+            first = lots[0]
+            lots.append(
+                OpenLot(
+                    lot_id=-ca.id,
+                    account_id=first.account_id,
+                    instrument_id=first.instrument_id,
+                    owner_pan=owner_pan,
+                    acq_date=ca.ex_date,
+                    event_type="BONUS",
+                    original_units=bonus_units,
+                    remaining_units=bonus_units,
+                    unit_cost=ZERO,
+                    remaining_cost=ZERO,
+                    remaining_fees=ZERO,
+                    post_2018_split_factor=ONE,
+                )
+            )
+    elif ca.action_kind == "DEMERGER":
+        # detail['retained_cost_pct'] gives percentage of original cost kept in parent
+        pct = Decimal(str(ca.detail.get("retained_cost_pct", "100"))) / HUNDRED
+        for lot in lots:
+            if lot.acq_date < ca.ex_date:
+                lot.remaining_cost = lot.remaining_cost * pct
+                lot.remaining_fees = lot.remaining_fees * pct
+                lot.unit_cost = (
+                    lot.remaining_cost / lot.remaining_units
+                    if lot.remaining_units > ZERO
+                    else ZERO
+                )
+
+
+def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
+    """Replay FIFO lots per (account_id, instrument_id) up to `as_of`."""
+    cutoff = as_of or ledger.as_of
+    grouped_events: dict[tuple[int, int], list[LedgerEvent]] = defaultdict(list)
+    for ev in ledger.events:
+        if ev.trade_date > cutoff:
+            continue
+        acc = ledger.accounts.get(ev.account_id)
+        if acc is not None and acc.status == "superseded":
+            continue
+        grouped_events[(ev.account_id, ev.instrument_id)].append(ev)
+
+    open_lots: list[OpenLot] = []
+    closed_matches: list[ClosedLotMatch] = []
+    cash_balances: dict[tuple[int, int], CashBalanceState] = {}
+    units_by_acc_inst: dict[tuple[int, int], Decimal] = {}
+
+    for key, evs in grouped_events.items():
+        account_id, instrument_id = key
+        inst = ledger.instruments[instrument_id]
+        acc = ledger.accounts[account_id]
+        owner_pan = acc.owner_pan
+
+        if inst.kind in CASH_LEDGER_KINDS:
+            state = CashBalanceState(
+                account_id=account_id,
+                instrument_id=instrument_id,
+                owner_pan=owner_pan,
+            )
+            for ev in evs:
+                if ev.event_type in ("CONTRIBUTION", "OPENING_LOT", "BUY"):
+                    state.total_contributions += ev.amount
+                    if inst.kind == "epf":
+                        emp_amt = Decimal(str(ev.detail.get("employee_amount", ev.amount)))
+                        fy = indian_fy(ev.trade_date)
+                        state.fy_employee_contrib[fy] = state.fy_employee_contrib.get(fy, ZERO) + emp_amt
+                elif ev.event_type in ("WITHDRAWAL", "SELL", "REDEMPTION"):
+                    state.total_withdrawals += ev.amount
+                elif ev.event_type == "INTEREST":
+                    if inst.kind == "epf":
+                        fy = indian_fy(ev.trade_date)
+                        emp_total = state.fy_employee_contrib.get(fy, ZERO)
+                        if emp_total > EPF_TAXABLE_THRESHOLD and emp_total > ZERO:
+                            taxable_share = (emp_total - EPF_TAXABLE_THRESHOLD) / emp_total
+                            tax_int = (ev.amount * taxable_share).quantize(Decimal("0.01"))
+                            state.taxable_interest += tax_int
+                            state.exempt_interest += ev.amount - tax_int
+                        else:
+                            state.exempt_interest += ev.amount
+                    else:
+                        state.exempt_interest += ev.amount
+                elif ev.event_type == "VALUATION":
+                    state.manual_valuation = ev.amount
+                    state.manual_valuation_date = ev.trade_date
+            cash_balances[key] = state
+            units_by_acc_inst[key] = state.balance
+            continue
+
+        lots: deque[OpenLot] = deque()
+        actions = [ca for ca in ledger.corporate_actions.get(instrument_id, []) if ca.ex_date <= cutoff]
+        ca_idx = 0
+
+        for ev in evs:
+            while ca_idx < len(actions) and actions[ca_idx].ex_date <= ev.trade_date:
+                _apply_corporate_action(lots, actions[ca_idx], owner_pan)
+                ca_idx += 1
+
+            if ev.event_type in ACQUISITION_EVENTS:
+                qty = abs(ev.quantity)
+                if qty <= ZERO:
+                    continue
+                acq_date = ev.trade_date
+                if ev.event_type in ("SWITCH_IN_MERGER", "TRANSFER_IN", "SEGREGATION"):
+                    orig = ev.detail.get("original_acq_date")
+                    if orig:
+                        acq_date = date.fromisoformat(orig)
+                unit_cost = ev.amount / qty if qty > ZERO else ZERO
+                lots.append(
+                    OpenLot(
+                        lot_id=ev.id,
+                        account_id=account_id,
+                        instrument_id=instrument_id,
+                        owner_pan=owner_pan,
+                        acq_date=acq_date,
+                        event_type=ev.event_type,
+                        original_units=qty,
+                        remaining_units=qty,
+                        unit_cost=unit_cost,
+                        remaining_cost=ev.amount,
+                        remaining_fees=ev.fees,
+                        post_2018_split_factor=ONE,
+                        is_sgb_primary=(ev.event_type == "SGB_ISSUE"),
+                    )
+                )
+            elif ev.event_type in DISPOSAL_EVENTS:
+                qty_to_close = abs(ev.quantity)
+                if qty_to_close <= ZERO:
+                    continue
+                total_sell_qty = qty_to_close
+                total_sale_amt = ev.amount
+                total_sell_fees = ev.fees
+                total_stt = Decimal(str(ev.detail.get("stt", "0")))
+
+                # Proportional allocation with exact remainder conservation on final slice
+                sale_amt_rem = total_sale_amt
+                sell_fees_rem = total_sell_fees
+                stt_rem = total_stt
+
+                while qty_to_close > ZERO and lots:
+                    lot = lots[0]
+                    take = min(qty_to_close, lot.remaining_units)
+                    if take <= ZERO:
+                        lots.popleft()
+                        continue
+
+                    if take == lot.remaining_units:
+                        cost_amt = lot.remaining_cost
+                        acq_fee = lot.remaining_fees
+                        lot.remaining_units = ZERO
+                        lot.remaining_cost = ZERO
+                        lot.remaining_fees = ZERO
+                        lots.popleft()
+                    else:
+                        frac = take / lot.remaining_units
+                        cost_amt = lot.remaining_cost * frac
+                        acq_fee = lot.remaining_fees * frac
+                        lot.remaining_units -= take
+                        lot.remaining_cost -= cost_amt
+                        lot.remaining_fees -= acq_fee
+
+                    if take == qty_to_close:
+                        slice_sale = sale_amt_rem
+                        slice_sell_fee = sell_fees_rem
+                        slice_stt = stt_rem
+                    else:
+                        sell_frac = take / total_sell_qty
+                        slice_sale = total_sale_amt * sell_frac
+                        slice_sell_fee = total_sell_fees * sell_frac
+                        slice_stt = total_stt * sell_frac
+                        sale_amt_rem -= slice_sale
+                        sell_fees_rem -= slice_sell_fee
+                        stt_rem -= slice_stt
+
+                    closed_matches.append(
+                        ClosedLotMatch(
+                            sell_event_id=ev.id,
+                            sell_event_type=ev.event_type,
+                            lot_id=lot.lot_id,
+                            lot_event_type=lot.event_type,
+                            account_id=account_id,
+                            instrument_id=instrument_id,
+                            owner_pan=owner_pan,
+                            acq_date=lot.acq_date,
+                            sell_date=ev.trade_date,
+                            units=take,
+                            cost_amount=cost_amt,
+                            allocated_acq_fees=acq_fee,
+                            sale_amount=slice_sale,
+                            allocated_sell_fees=slice_sell_fee,
+                            stt=slice_stt,
+                            post_2018_split_factor=lot.post_2018_split_factor,
+                            is_sgb_primary=lot.is_sgb_primary,
+                        )
+                    )
+                    qty_to_close -= take
+
+        while ca_idx < len(actions):
+            _apply_corporate_action(lots, actions[ca_idx], owner_pan)
+            ca_idx += 1
+
+        rem_units = sum((lot.remaining_units for lot in lots), ZERO)
+        units_by_acc_inst[key] = rem_units
+        open_lots.extend(lots)
+
+    return ReplayResult(
+        open_lots=open_lots,
+        closed_matches=closed_matches,
+        cash_balances=cash_balances,
+        units_by_acc_inst=units_by_acc_inst,
+    )
+
+
+def latest_price(
+    ledger: Ledger,
+    instrument_id: int,
+    on_date: date | None = None,
+    *,
+    max_step_back_days: int = 30,
+) -> PricePoint | None:
+    """Deterministic step-back price lookup. Returns None if no price within window."""
+    target = on_date or ledger.as_of
+    series = ledger.prices_by_inst.get(instrument_id)
+    if not series:
+        return None
+    dates = [p.as_of for p in series]
+    idx = bisect_right(dates, target) - 1
+    if idx < 0:
+        return None
+    pt = series[idx]
+    if target - pt.as_of > timedelta(days=max_step_back_days):
+        return None
+    return pt
+
+
+def scheme_basis_on(ledger: Ledger, instrument_id: int, on_date: date) -> str:
+    """Return dated classification basis ('equity_oriented', 'specified_mf', 'other')."""
+    inst = ledger.instruments[instrument_id]
+    rows = ledger.scheme_classes.get(instrument_id, [])
+    for row in reversed(rows):
+        if row.effective_from <= on_date and (row.effective_to is None or on_date <= row.effective_to):
+            return row.basis
+
+    # Sensible deterministic fallback from instrument metadata
+    if inst.kind in ("equity", "etf"):
+        cat = (inst.category or "").lower()
+        if "gold" in cat or "debt" in cat or "liquid" in cat:
+            return "other"
+        return "equity_oriented"
+    if inst.kind == "mutual_fund":
+        cat = (inst.category or "").lower()
+        sub = (inst.sub_category or "").lower()
+        if "equity" in cat or "elss" in sub or "index" in sub or "aggressive hybrid" in sub:
+            return "equity_oriented"
+        if "debt" in cat or "liquid" in sub or "overnight" in sub or "money market" in sub:
+            return "specified_mf"
+    return "other"
+
+
+def compute_holdings(
+    ledger: Ledger,
+    replay: ReplayResult | None = None,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> list[HoldingSummary]:
+    """Aggregate open lots and cash balances into per-instrument holdings."""
+    from chavanni.core.analytics.returns import xirr_for_instrument
+
+    rep = replay or replay_lots(ledger)
+    lots_by_inst: dict[int, list[OpenLot]] = defaultdict(list)
+    for lot in rep.open_lots:
+        if pan and lot.owner_pan != pan:
+            continue
+        if lot.remaining_units <= ZERO:
+            continue
+        lots_by_inst[lot.instrument_id].append(lot)
+
+    cash_by_inst: dict[int, list[CashBalanceState]] = defaultdict(list)
+    for (_, inst_id), state in rep.cash_balances.items():
+        if pan and state.owner_pan != pan:
+            continue
+        if state.balance <= ZERO:
+            continue
+        cash_by_inst[inst_id].append(state)
+
+    inst_ids = sorted(set(lots_by_inst.keys()) | set(cash_by_inst.keys()))
+    results: list[HoldingSummary] = []
+
+    for inst_id in inst_ids:
+        inst = ledger.instruments[inst_id]
+        if bucket and bucket != "all" and inst.bucket != bucket:
+            continue
+
+        if inst_id in cash_by_inst:
+            states = cash_by_inst[inst_id]
+            total_val = sum((s.balance for s in states), ZERO)
+            cost = sum((s.total_contributions - s.total_withdrawals for s in states), ZERO)
+            gain = total_val - cost
+            gain_pct = (gain / cost * HUNDRED) if cost > ZERO else None
+            xirr_res = xirr_for_instrument(ledger, inst_id, pan=pan, current_value=total_val)
+            results.append(
+                HoldingSummary(
+                    instrument_id=inst_id,
+                    isin=inst.isin,
+                    amfi_code=inst.amfi_code,
+                    ticker=inst.ticker,
+                    name=inst.name,
+                    kind=inst.kind,
+                    bucket=inst.bucket,
+                    amc=inst.amc,
+                    category=inst.category,
+                    sub_category=inst.sub_category,
+                    plan_type=inst.plan_type,
+                    sector=inst.sector,
+                    market_cap=inst.market_cap,
+                    ter=inst.ter,
+                    units=ONE,
+                    avg_cost=cost,
+                    cost_basis=cost,
+                    latest_price=total_val,
+                    price_date=ledger.as_of,
+                    price_source="ledger",
+                    prev_close=None,
+                    market_value=total_val,
+                    day_change=None,
+                    day_change_pct=None,
+                    unrealized_gain=gain,
+                    unrealized_gain_pct=gain_pct,
+                    xirr_pct=xirr_res.rate_pct,
+                    xirr_annualised=xirr_res.annualised,
+                    account_ids=tuple(sorted({s.account_id for s in states})),
+                    owner_pans=tuple(sorted({s.owner_pan for s in states if s.owner_pan})),
+                    scheme_basis="other",
+                )
+            )
+            continue
+
+        inst_lots = lots_by_inst[inst_id]
+        units = sum((lot.remaining_units for lot in inst_lots), ZERO)
+        if units <= Decimal("0.0001"):
+            continue
+        cost_basis = sum((lot.remaining_cost + lot.remaining_fees for lot in inst_lots), ZERO)
+        avg_cost = cost_basis / units if units > ZERO else None
+
+        pt = latest_price(ledger, inst_id, ledger.as_of)
+        price_val = pt.price if pt else None
+        market_val = (units * price_val) if price_val is not None else None
+        day_chg: Decimal | None = None
+        day_chg_pct: Decimal | None = None
+        if pt and pt.prev_close and pt.prev_close > ZERO:
+            day_chg = (pt.price - pt.prev_close) * units
+            day_chg_pct = (pt.price - pt.prev_close) / pt.prev_close * HUNDRED
+
+        unrealized = (market_val - cost_basis) if market_val is not None else None
+        unrealized_pct = (
+            (unrealized / cost_basis * HUNDRED)
+            if unrealized is not None and cost_basis > ZERO
+            else None
+        )
+        xirr_res = (
+            xirr_for_instrument(ledger, inst_id, pan=pan, current_value=market_val)
+            if market_val is not None
+            else None
+        )
+
+        results.append(
+            HoldingSummary(
+                instrument_id=inst_id,
+                isin=inst.isin,
+                amfi_code=inst.amfi_code,
+                ticker=inst.ticker,
+                name=inst.name,
+                kind=inst.kind,
+                bucket=inst.bucket,
+                amc=inst.amc,
+                category=inst.category,
+                sub_category=inst.sub_category,
+                plan_type=inst.plan_type,
+                sector=inst.sector,
+                market_cap=inst.market_cap,
+                ter=inst.ter,
+                units=units,
+                avg_cost=avg_cost,
+                cost_basis=cost_basis,
+                latest_price=price_val,
+                price_date=pt.as_of if pt else None,
+                price_source=pt.source if pt else None,
+                prev_close=pt.prev_close if pt else None,
+                market_value=market_val,
+                day_change=day_chg,
+                day_change_pct=day_chg_pct,
+                unrealized_gain=unrealized,
+                unrealized_gain_pct=unrealized_pct,
+                xirr_pct=xirr_res.rate_pct if xirr_res else None,
+                xirr_annualised=xirr_res.annualised if xirr_res else True,
+                account_ids=tuple(sorted({lot.account_id for lot in inst_lots})),
+                owner_pans=tuple(sorted({lot.owner_pan for lot in inst_lots if lot.owner_pan})),
+                scheme_basis=scheme_basis_on(ledger, inst_id, ledger.as_of),
+            )
+        )
+
+    results.sort(key=lambda h: (h.market_value if h.market_value is not None else ZERO), reverse=True)
+    return results
+
+
+def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[ReconcileRow]:
+    """Compare latest statement closing snapshots against computed FIFO ledger balances."""
+    latest_by_key: dict[tuple[int, int], StatementSnapshot] = {}
+    for snap in ledger.snapshots:
+        key = (snap.account_id, snap.instrument_id)
+        if key not in latest_by_key:
+            latest_by_key[key] = snap
+
+    rows: list[ReconcileRow] = []
+    # Cache replay by snapshot date so historical snapshots reconcile accurately at snap.as_of
+    replay_cache: dict[date, ReplayResult] = {}
+
+    for (acc_id, inst_id), snap in latest_by_key.items():
+        acc = ledger.accounts.get(acc_id)
+        inst = ledger.instruments.get(inst_id)
+        if acc is None or inst is None or acc.status == "superseded":
+            continue
+        if pan and acc.owner_pan != pan:
+            continue
+
+        if snap.as_of not in replay_cache:
+            replay_cache[snap.as_of] = replay_lots(ledger, as_of=snap.as_of)
+        rep = replay_cache[snap.as_of]
+        computed = rep.units_by_acc_inst.get((acc_id, inst_id), ZERO)
+        diff = computed - snap.reported_units
+        status = "match" if abs(diff) <= Decimal("0.005") else "mismatch"
+        rows.append(
+            ReconcileRow(
+                account_id=acc_id,
+                account_label=f"{acc.institution} · {acc.external_id}",
+                owner_pan=acc.owner_pan,
+                instrument_id=inst_id,
+                instrument_name=inst.name,
+                isin=inst.isin,
+                as_of=snap.as_of,
+                source_kind=snap.source_kind,
+                reported_units=snap.reported_units,
+                computed_units=computed,
+                diff_units=diff,
+                reported_value=snap.reported_value,
+                status=status,
+            )
+        )
+
+    rows.sort(key=lambda r: (0 if r.status == "mismatch" else 1, -abs(r.diff_units), r.instrument_name))
+    return rows

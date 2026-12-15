@@ -1,0 +1,178 @@
+"""Proactive Overview right-margin risk, tax, and freshness notes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from chavanni.core.analytics.lookthrough import LookThroughReport, compute_look_through
+from chavanni.core.config import Config
+from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, indian_fy, replay_lots
+from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger
+from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
+
+
+@dataclass(frozen=True, slots=True)
+class RiskNote:
+    note_key: str
+    severity: str  # warning | info | error
+    title: str
+    body: str
+    link_path: str
+    link_label: str
+
+
+def _fmt_inr_compact(val: Decimal) -> str:
+    if val >= Decimal("10000000"):
+        return f"₹{(val / Decimal('10000000')):.2f} Cr"
+    if val >= Decimal("100000"):
+        return f"₹{(val / Decimal('100000')):.2f} L"
+    return f"₹{val:,.0f}"
+
+
+def compute_risk_notes(
+    ledger: Ledger,
+    config: Config,
+    *,
+    dismissed: dict[str, tuple[str, str | None]],
+    pan: str | None = None,
+    holdings_list: list[HoldingSummary] | None = None,
+    lookthrough: LookThroughReport | None = None,
+) -> list[RiskNote]:
+    """Generate concise, actionable margin notes for the Overview screen."""
+    today = ledger.as_of
+    rep = replay_lots(ledger)
+    h_list = holdings_list if holdings_list is not None else compute_holdings(ledger, rep, pan=pan)
+    lt = lookthrough if lookthrough is not None else compute_look_through(ledger, pan=pan, holdings_list=h_list)
+    notes: list[RiskNote] = []
+
+    # 1. Reconcile mismatches
+    reconcile_rows = compute_reconcile(ledger, pan=pan)
+    mismatches = [r for r in reconcile_rows if r.status == "mismatch"]
+    if mismatches:
+        notes.append(
+            RiskNote(
+                note_key="reconcile:mismatches",
+                severity="warning",
+                title=f"{len(mismatches)} statement balance mismatch{'es' if len(mismatches) > 1 else ''}",
+                body=f"{mismatches[0].instrument_name} differs by {mismatches[0].diff_units:+.3f} units vs statement.",
+                link_path="/reconcile",
+                link_label="Review Reconcile",
+            )
+        )
+
+    # 2. Regular plan drag (VRO-style alert)
+    if lt.regular_plan_value > ZERO:
+        notes.append(
+            RiskNote(
+                note_key="plan:regular_drag",
+                severity="warning",
+                title="Regular plan funds detected",
+                body=(
+                    f"{_fmt_inr_compact(lt.regular_plan_value)} sits in Regular MF plans "
+                    f"(~{_fmt_inr_compact(lt.estimated_annual_commission_drag)}/yr estimated commission drag)."
+                ),
+                link_path="/overlap",
+                link_label="Inspect plan audit",
+            )
+        )
+
+    # 3. Per-PAN ₹1.25L LTCG harvest headroom
+    fy = indian_fy(today)
+    target_pans = [pan] if pan else sorted(ledger.pans.keys())
+    for p in target_pans:
+        g = realized_gains(ledger, fy, p, replay=rep)
+        if g.ltcg_112a_headroom > Decimal("5000"):
+            label = ledger.pans[p].label if p in ledger.pans else p
+            notes.append(
+                RiskNote(
+                    note_key=f"tax:headroom:{p}:{fy}",
+                    severity="info",
+                    title=f"LTCG harvest headroom ({label})",
+                    body=(
+                        f"{_fmt_inr_compact(g.ltcg_112a_headroom)} left of ₹1.25 L "
+                        f"exemption in FY {fy} for PAN ••••{p[-4:]}."
+                    ),
+                    link_path=f"/tax?pan={p}",
+                    link_label="View Tax Harvesting",
+                )
+            )
+
+    # 4. Approaching LTCG boundary
+    approaching = has_approaching_ltcg_lot(ledger, pan=pan, within_days=30)
+    if approaching:
+        name, days, ltcg_d = approaching[0]
+        notes.append(
+            RiskNote(
+                note_key=f"tax:approaching_ltcg:{name}",
+                severity="info",
+                title="Lot crossing 1-year LTCG mark",
+                body=f"{name} turns long-term in {days} days ({ltcg_d.strftime('%d %b %Y')}).",
+                link_path="/holdings",
+                link_label="Check lots",
+            )
+        )
+
+    # 5. High pairwise MF overlap (>40%)
+    high_overlap = [
+        c
+        for c in lt.overlap_matrix
+        if c.scheme_a_id < c.scheme_b_id and c.overlap_pct >= Decimal("40")
+    ]
+    if high_overlap:
+        top = max(high_overlap, key=lambda c: c.overlap_pct)
+        notes.append(
+            RiskNote(
+                note_key=f"overlap:high:{top.scheme_a_id}:{top.scheme_b_id}",
+                severity="warning",
+                title=f"High fund overlap ({top.overlap_pct:.1f}%)",
+                body=f"{top.scheme_a_name} and {top.scheme_b_name} share {top.common_stocks} stocks.",
+                link_path="/overlap",
+                link_label="Open Overlap Matrix",
+            )
+        )
+
+    # 6. Single-stock concentration (>10%)
+    over_10 = [u for u in lt.underlying_stocks if u.total_pct > Decimal("10")]
+    if over_10:
+        top_s = over_10[0]
+        notes.append(
+            RiskNote(
+                note_key=f"concentration:{top_s.isin}",
+                severity="warning",
+                title=f"Single-stock weight {top_s.total_pct:.1f}%",
+                body=f"Look-through exposure to {top_s.name} exceeds 10% of equity.",
+                link_path="/overlap",
+                link_label="Inspect look-through",
+            )
+        )
+
+    # 7. Stale statement imports
+    for src_kind, imp_date in sorted(ledger.import_latest_dates.items()):
+        threshold = config.staleness_days.get(src_kind, 35)
+        age = (today - imp_date).days
+        if age > threshold:
+            notes.append(
+                RiskNote(
+                    note_key=f"stale:{src_kind}",
+                    severity="warning",
+                    title=f"Stale statement: {src_kind}",
+                    body=f"Last {src_kind} import was {age} days ago (threshold {threshold} d).",
+                    link_path="/inbox",
+                    link_label="Upload update",
+                )
+            )
+
+    # Filter dismissed / snoozed notes
+    visible: list[RiskNote] = []
+    for n in notes:
+        d_info = dismissed.get(n.note_key)
+        if d_info is not None:
+            action, until_str = d_info
+            if action == "dismiss":
+                continue
+            if action == "snooze" and until_str and date.fromisoformat(until_str) >= today:
+                continue
+        visible.append(n)
+    return visible

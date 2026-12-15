@@ -1,0 +1,395 @@
+"""Realized FIFO capital gains, grandfathering, Schedule 112A CSV export, and tax harvesting."""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from chavanni.core.ledger.engine import (
+    fy_bounds,
+    latest_price,
+    replay_lots,
+    scheme_basis_on,
+)
+from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger, ReplayResult
+from chavanni.core.tax.rules import (
+    GRANDFATHERING_DATE,
+    classify_disposal,
+    equity_ltcg_exemption,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RealizedGainRow:
+    sell_event_id: int
+    lot_id: int
+    account_id: int
+    account_label: str
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    scheme_basis: str
+    acq_date: date
+    sell_date: date
+    holding_days: int
+    units: Decimal
+    actual_cost: Decimal
+    fmv_2018_total: Decimal | None
+    grandfathered: bool
+    cost_of_acquisition: Decimal
+    sale_consideration: Decimal
+    transfer_expenses: Decimal
+    stt: Decimal
+    gain: Decimal
+    term: str  # LTCG | STCG | EXEMPT
+    section: str  # 112A | 111A | 112 | 50AA | EXEMPT | SLAB
+    tax_rate_pct: Decimal | None
+    rule_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class GainsReport:
+    fy: str
+    pan: str
+    rows: list[RealizedGainRow]
+    stcg_111a_gain: Decimal
+    stcg_slab_gain: Decimal
+    ltcg_112a_gain: Decimal
+    ltcg_112_gain: Decimal
+    exempt_gain: Decimal
+    ltcg_112a_exemption_limit: Decimal
+    ltcg_112a_exemption_used: Decimal
+    ltcg_112a_taxable: Decimal
+    ltcg_112a_headroom: Decimal
+    estimated_stcg_111a_tax: Decimal
+    estimated_ltcg_112a_tax: Decimal
+    estimated_ltcg_112_tax: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class HarvestCandidate:
+    lot_id: int
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    account_label: str
+    acq_date: date
+    holding_days: int
+    units: Decimal
+    cost_basis: Decimal
+    market_value: Decimal
+    unrealized_gain: Decimal
+    term: str  # LTCG | STCG
+    eligible_for: str  # LTCG_EXEMPTION | LOSS_OFFSET
+
+
+@dataclass(frozen=True, slots=True)
+class TaxHarvestReport:
+    fy: str
+    pan: str
+    ltcg_112a_realized: Decimal
+    ltcg_112a_limit: Decimal
+    ltcg_112a_headroom: Decimal
+    stcg_realized: Decimal
+    gain_harvest_candidates: list[HarvestCandidate]
+    loss_harvest_candidates: list[HarvestCandidate]
+
+
+def _q2(val: Decimal) -> Decimal:
+    return val.quantize(Decimal("0.01"))
+
+
+def realized_gains(
+    ledger: Ledger,
+    fy: str,
+    pan: str,
+    replay: ReplayResult | None = None,
+) -> GainsReport:
+    """Compute per-PAN realized FIFO capital gains for an Indian financial year."""
+    fy_start, fy_end = fy_bounds(fy)
+    rep = replay or replay_lots(ledger)
+
+    rows: list[RealizedGainRow] = []
+    for m in rep.closed_matches:
+        if m.owner_pan != pan:
+            continue
+        if m.sell_date < fy_start or m.sell_date > fy_end:
+            continue
+        # Transfers between own demats are non-taxable relocations
+        if m.sell_event_type == "TRANSFER_OUT":
+            continue
+
+        inst = ledger.instruments[m.instrument_id]
+        acc = ledger.accounts[m.account_id]
+        basis = scheme_basis_on(ledger, m.instrument_id, m.sell_date)
+
+        decision = classify_disposal(
+            kind=inst.kind,
+            scheme_basis=basis,
+            acq_date=m.acq_date,
+            sell_date=m.sell_date,
+            sell_event_type=m.sell_event_type,
+            is_sgb_primary=m.is_sgb_primary,
+        )
+
+        actual_cost = m.cost_amount + m.allocated_acq_fees
+        cost_of_acq = actual_cost
+        fmv_total: Decimal | None = None
+        grandfathered = False
+
+        # 31-Jan-2018 grandfathering applies to LTCG under 112A for acquisitions <= 31 Jan 2018
+        if (
+            decision.section == "112A"
+            and m.acq_date <= GRANDFATHERING_DATE
+            and m.instrument_id in ledger.nav_2018
+        ):
+            raw_fmv = ledger.nav_2018[m.instrument_id]
+            adj_fmv_per_unit = (
+                raw_fmv / m.post_2018_split_factor
+                if m.post_2018_split_factor > ZERO
+                else raw_fmv
+            )
+            fmv_total = adj_fmv_per_unit * m.units
+            deemed = max(actual_cost, min(fmv_total, m.sale_amount))
+            if deemed > actual_cost:
+                grandfathered = True
+            cost_of_acq = deemed
+
+        gain = m.sale_amount - m.allocated_sell_fees - cost_of_acq
+        rows.append(
+            RealizedGainRow(
+                sell_event_id=m.sell_event_id,
+                lot_id=m.lot_id,
+                account_id=m.account_id,
+                account_label=f"{acc.institution} · {acc.external_id}",
+                instrument_id=m.instrument_id,
+                instrument_name=inst.name,
+                isin=inst.isin,
+                kind=inst.kind,
+                scheme_basis=basis,
+                acq_date=m.acq_date,
+                sell_date=m.sell_date,
+                holding_days=decision.holding_days,
+                units=m.units,
+                actual_cost=_q2(actual_cost),
+                fmv_2018_total=_q2(fmv_total) if fmv_total is not None else None,
+                grandfathered=grandfathered,
+                cost_of_acquisition=_q2(cost_of_acq),
+                sale_consideration=_q2(m.sale_amount),
+                transfer_expenses=_q2(m.allocated_sell_fees),
+                stt=_q2(m.stt),
+                gain=_q2(gain),
+                term=decision.term,
+                section=decision.section,
+                tax_rate_pct=decision.rate_pct,
+                rule_version=decision.rule_version,
+            )
+        )
+
+    rows.sort(key=lambda r: (r.sell_date, r.sell_event_id, r.lot_id))
+
+    stcg_111a = sum((r.gain for r in rows if r.section == "111A"), ZERO)
+    stcg_slab = sum((r.gain for r in rows if r.section in ("50AA", "SLAB")), ZERO)
+    ltcg_112a = sum((r.gain for r in rows if r.section == "112A"), ZERO)
+    ltcg_112 = sum((r.gain for r in rows if r.section == "112"), ZERO)
+    exempt = sum((r.gain for r in rows if r.term == "EXEMPT"), ZERO)
+
+    limit = equity_ltcg_exemption(fy)
+    if ltcg_112a > ZERO:
+        exemption_used = min(ltcg_112a, limit)
+        taxable_112a = max(ZERO, ltcg_112a - limit)
+        headroom = max(ZERO, limit - ltcg_112a)
+    else:
+        exemption_used = ZERO
+        taxable_112a = ZERO
+        headroom = limit
+
+    est_stcg_111a = _q2(max(ZERO, stcg_111a) * Decimal("0.20"))
+    est_ltcg_112a = _q2(taxable_112a * Decimal("0.125"))
+    est_ltcg_112 = _q2(max(ZERO, ltcg_112) * Decimal("0.125"))
+
+    return GainsReport(
+        fy=fy,
+        pan=pan,
+        rows=rows,
+        stcg_111a_gain=_q2(stcg_111a),
+        stcg_slab_gain=_q2(stcg_slab),
+        ltcg_112a_gain=_q2(ltcg_112a),
+        ltcg_112_gain=_q2(ltcg_112),
+        exempt_gain=_q2(exempt),
+        ltcg_112a_exemption_limit=limit,
+        ltcg_112a_exemption_used=_q2(exemption_used),
+        ltcg_112a_taxable=_q2(taxable_112a),
+        ltcg_112a_headroom=_q2(headroom),
+        estimated_stcg_111a_tax=est_stcg_111a,
+        estimated_ltcg_112a_tax=est_ltcg_112a,
+        estimated_ltcg_112_tax=est_ltcg_112,
+    )
+
+
+def export_schedule_112a_csv(report: GainsReport) -> str:
+    """Export Section 112A rows into ITR Schedule 112A compatible CSV."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "PAN",
+            "FY",
+            "Share/Unit Acquired",
+            "ISIN Code",
+            "Name of Share/Unit",
+            "No. of Shares/Units",
+            "Sale Price per Share/Unit",
+            "Full Value of Consideration",
+            "Cost of Acquisition (without indexation)",
+            "Cost of Acquisition (Actual)",
+            "FMV on 31-Jan-2018 (Total)",
+            "Grandfathered",
+            "Acquisition Date",
+            "Sale Date",
+            "Expenditure Wholly & Exclusively",
+            "Total Deductions",
+            "Balance (Capital Gain)",
+            "Lot ID",
+            "Sell Event ID",
+            "Rule Version",
+        ]
+    )
+
+    for r in report.rows:
+        if r.section != "112A":
+            continue
+        acquired_tag = (
+            "On or before 31st Jan 2018" if r.acq_date <= GRANDFATHERING_DATE else "After 31st Jan 2018"
+        )
+        sale_per_unit = (r.sale_consideration / r.units).quantize(Decimal("0.0001")) if r.units else ZERO
+        total_deductions = r.cost_of_acquisition + r.transfer_expenses
+        writer.writerow(
+            [
+                report.pan,
+                report.fy,
+                acquired_tag,
+                r.isin or "",
+                r.instrument_name,
+                f"{r.units:.4f}",
+                f"{sale_per_unit:.4f}",
+                f"{r.sale_consideration:.2f}",
+                f"{r.cost_of_acquisition:.2f}",
+                f"{r.actual_cost:.2f}",
+                f"{r.fmv_2018_total:.2f}" if r.fmv_2018_total is not None else "",
+                "YES" if r.grandfathered else "NO",
+                r.acq_date.isoformat(),
+                r.sell_date.isoformat(),
+                f"{r.transfer_expenses:.2f}",
+                f"{total_deductions:.2f}",
+                f"{r.gain:.2f}",
+                r.lot_id,
+                r.sell_event_id,
+                r.rule_version,
+            ]
+        )
+
+    return buf.getvalue()
+
+
+def tax_harvesting(
+    ledger: Ledger,
+    fy: str,
+    pan: str,
+    replay: ReplayResult | None = None,
+) -> TaxHarvestReport:
+    """Identify LTCG exemption harvest candidates and tax-loss harvesting lots."""
+    rep = replay or replay_lots(ledger)
+    gains = realized_gains(ledger, fy, pan, replay=rep)
+
+    gain_candidates: list[HarvestCandidate] = []
+    loss_candidates: list[HarvestCandidate] = []
+    _, fy_end = fy_bounds(fy)
+    eval_date = min(ledger.as_of, fy_end)
+
+    for lot in rep.open_lots:
+        if lot.owner_pan != pan or lot.remaining_units <= ZERO:
+            continue
+        inst = ledger.instruments[lot.instrument_id]
+        basis = scheme_basis_on(ledger, lot.instrument_id, eval_date)
+        if basis != "equity_oriented":
+            continue
+        pt = latest_price(ledger, lot.instrument_id, ledger.as_of)
+        if pt is None:
+            continue
+
+        acc = ledger.accounts[lot.account_id]
+        mkt_val = lot.remaining_units * pt.price
+        cost = lot.remaining_cost + lot.remaining_fees
+        if lot.acq_date <= GRANDFATHERING_DATE and lot.instrument_id in ledger.nav_2018:
+            fmv_u = (
+                ledger.nav_2018[lot.instrument_id] / lot.post_2018_split_factor
+                if lot.post_2018_split_factor > ZERO
+                else ledger.nav_2018[lot.instrument_id]
+            )
+            cost = max(cost, min(fmv_u * lot.remaining_units, mkt_val))
+
+        unrealized = _q2(mkt_val - cost)
+        days = (eval_date - lot.acq_date).days
+        term = "LTCG" if days > 365 else "STCG"
+
+        cand = HarvestCandidate(
+            lot_id=lot.lot_id,
+            instrument_id=lot.instrument_id,
+            instrument_name=inst.name,
+            isin=inst.isin,
+            kind=inst.kind,
+            account_label=f"{acc.institution} · {acc.external_id}",
+            acq_date=lot.acq_date,
+            holding_days=days,
+            units=lot.remaining_units,
+            cost_basis=_q2(cost),
+            market_value=_q2(mkt_val),
+            unrealized_gain=unrealized,
+            term=term,
+            eligible_for="LTCG_EXEMPTION" if unrealized > ZERO else "LOSS_OFFSET",
+        )
+        if unrealized > HUNDRED and term == "LTCG":
+            gain_candidates.append(cand)
+        elif unrealized < -HUNDRED:
+            loss_candidates.append(cand)
+
+    gain_candidates.sort(key=lambda c: c.unrealized_gain, reverse=True)
+    loss_candidates.sort(key=lambda c: c.unrealized_gain)
+
+    return TaxHarvestReport(
+        fy=fy,
+        pan=pan,
+        ltcg_112a_realized=gains.ltcg_112a_gain,
+        ltcg_112a_limit=gains.ltcg_112a_exemption_limit,
+        ltcg_112a_headroom=gains.ltcg_112a_headroom,
+        stcg_realized=gains.stcg_111a_gain,
+        gain_harvest_candidates=gain_candidates,
+        loss_harvest_candidates=loss_candidates,
+    )
+
+
+def has_approaching_ltcg_lot(
+    ledger: Ledger, *, pan: str | None = None, within_days: int = 30
+) -> list[tuple[str, int, date]]:
+    """Return lots crossing the 365-day equity LTCG boundary within `within_days`."""
+    rep = replay_lots(ledger)
+    hits: list[tuple[str, int, date]] = []
+    for lot in rep.open_lots:
+        if pan and lot.owner_pan != pan:
+            continue
+        if lot.remaining_units <= ZERO:
+            continue
+        inst = ledger.instruments[lot.instrument_id]
+        if scheme_basis_on(ledger, lot.instrument_id, ledger.as_of) != "equity_oriented":
+            continue
+        ltcg_date = lot.acq_date + timedelta(days=366)
+        delta = (ltcg_date - ledger.as_of).days
+        if 0 <= delta <= within_days:
+            hits.append((inst.name, delta, ltcg_date))
+    return hits
