@@ -1,0 +1,6 @@
+[Unit]
+Description=Chavanni SQLite backup and integrity check
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/uv run --directory %h/dev/chavanni chavanni run backup

@@ -1,0 +1,6 @@
+[Unit]
+Description=Chavanni daily AMFI mutual fund NAV bulk sync
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/uv run --directory %h/dev/chavanni chavanni run sync-nav

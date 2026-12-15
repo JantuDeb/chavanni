@@ -1,0 +1,9 @@
+# Example Caddy config for internal home HTTPS with Cloudflare DNS-01 TLS
+# Replace chavanni.home.example.com with your permanent internal hostname.
+
+chavanni.home.example.com {
+    tls {
+        dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+    }
+    reverse_proxy 127.0.0.1:8765
+}

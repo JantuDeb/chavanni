@@ -1,0 +1,179 @@
+"""Ingestion dataclasses and deterministic deduplication key helper."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+
+def _norm_dec(val: Decimal) -> str:
+    # Normalize decimal representation so trailing zeros never alter dedup keys
+    q = val.normalize()
+    s = format(q, "f")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s or "0"
+
+
+def compute_dedup_key(
+    *,
+    event_type: str,
+    instrument_key: str,
+    trade_date: date,
+    quantity: Decimal,
+    amount: Decimal,
+) -> str:
+    """Hash only stable transaction facts (excludes descriptions, scheme names, balances)."""
+    payload = "|".join(
+        [
+            event_type.upper(),
+            instrument_key.strip().upper(),
+            trade_date.isoformat(),
+            _norm_dec(abs(quantity)),
+            _norm_dec(abs(amount)),
+        ]
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedAccount:
+    account_key: str  # unique within parsed statement e.g. f"{kind}:{institution}:{external_id}"
+    kind: str  # mf_folio | demat | broker | fixed_income | manual
+    institution: str
+    external_id: str
+    detected_pan: str | None
+    holding_pattern: str = "single"  # single | joint
+    holder_names: tuple[str, ...] = ()
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedInstrument:
+    instrument_key: str  # isin if present else ticker/name key
+    kind: str  # mutual_fund | equity | etf | sgb | epf | ppf | custom
+    isin: str | None
+    amfi_code: str | None
+    ticker: str | None
+    exchange: str | None
+    name: str
+    amc: str | None = None
+    category: str | None = None
+    sub_category: str | None = None
+    plan_type: str | None = None
+    option_type: str | None = None
+    currency: str = "INR"
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedEvent:
+    account_key: str
+    instrument_key: str
+    event_type: str
+    trade_date: date
+    settle_date: date | None
+    quantity: Decimal
+    price: Decimal
+    amount: Decimal
+    fees: Decimal = Decimal("0")
+    currency: str = "INR"
+    dedup_key: str = ""
+    occurrence_index: int = 0
+    detail: dict[str, Any] = field(default_factory=dict)
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedSnapshot:
+    account_key: str
+    instrument_key: str
+    as_of: date
+    reported_units: Decimal
+    reported_value: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedStatement:
+    source_kind: str
+    parser_version: str
+    accounts: list[ParsedAccount]
+    instruments: dict[str, ParsedInstrument]
+    events: list[ParsedEvent]
+    snapshots: list[ParsedSnapshot]
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class UnconfirmedAccount:
+    account_key: str
+    institution: str
+    external_id: str
+    kind: str
+    detected_pan: str | None
+    existing_pan: str | None
+    holding_pattern: str
+    needs_confirmation: bool
+    is_secondary_joint_copy: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DiffEvent:
+    status: str  # new | duplicate | conflict
+    reason: str
+    account_key: str
+    account_label: str
+    instrument_key: str
+    instrument_name: str
+    isin: str | None
+    event_type: str
+    trade_date: date
+    quantity: Decimal
+    price: Decimal
+    amount: Decimal
+    fees: Decimal
+    dedup_key: str
+    occurrence_index: int
+    event: ParsedEvent
+
+
+@dataclass(slots=True)
+class ImportPreview:
+    file_sha256: str
+    filename: str
+    source_kind: str
+    parser_version: str
+    already_imported: bool
+    existing_import_id: int | None
+    accounts: list[ParsedAccount]
+    instruments: dict[str, ParsedInstrument]
+    unconfirmed_accounts: list[UnconfirmedAccount]
+    diff_events: list[DiffEvent]
+    snapshots: list[ParsedSnapshot]
+    warnings: list[str]
+
+    @property
+    def new_count(self) -> int:
+        return sum(1 for d in self.diff_events if d.status == "new")
+
+    @property
+    def duplicate_count(self) -> int:
+        return sum(1 for d in self.diff_events if d.status == "duplicate")
+
+    @property
+    def conflict_count(self) -> int:
+        return sum(1 for d in self.diff_events if d.status == "conflict")
+
+
+@dataclass(frozen=True, slots=True)
+class ImportResult:
+    import_file_id: int
+    file_sha256: str
+    already_imported: bool
+    inserted_events: int
+    skipped_duplicates: int
+    inserted_snapshots: int
+    warnings: list[str]

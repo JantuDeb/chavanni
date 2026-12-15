@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Chavanni MF portfolio look-through sync monthly
+
+[Timer]
+OnCalendar=*-*-15 06:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
