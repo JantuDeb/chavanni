@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type { components } from "./api/schema";
+import { HoldingDetailPanel, ManualEventPanel } from "./components/holdings/HoldingsPanels";
 import { AppShell, type NavTab, type ThemeMode } from "./components/shell/AppShell";
 import { AuthScreen } from "./pages/AuthScreen";
 import { HoldingsPage } from "./pages/HoldingsPage";
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
     const m = window.location.hash.match(/instrument=(\d+)/);
     return m ? Number(m[1]) : null;
   });
+  const [manualPanelOpen, setManualPanelOpen] = useState(false);
 
   const [privacy, setPrivacy] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -230,12 +232,47 @@ export const App: React.FC = () => {
 
   const pans = meta?.pans || [];
 
+  const activeRightPanel =
+    tab === "holdings" && manualPanelOpen ? (
+      <ManualEventPanel
+        open={true}
+        pans={pans}
+        onClose={() => setManualPanelOpen(false)}
+        onAddManualEvent={async (payload) => {
+          await apiJson("/api/manual-events", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          await refreshData();
+        }}
+      />
+    ) : tab === "holdings" && holdingDetail !== null ? (
+      <HoldingDetailPanel
+        detail={holdingDetail}
+        privacy={privacy}
+        themeKey={resolvedTheme}
+        onClose={() => setSelectedInstrumentId(null)}
+        onAddCorporateAction={async (payload) => {
+          await apiJson("/api/corporate-actions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          await refreshData();
+        }}
+      />
+    ) : undefined;
+
   return (
     <AppShell
       activeTab={tab}
       onSelectTab={(t) => {
         setTab(t);
-        if (t !== "holdings") setSelectedInstrumentId(null);
+        if (t !== "holdings") {
+          setSelectedInstrumentId(null);
+          setManualPanelOpen(false);
+        }
       }}
       pans={pans}
       selectedPan={selectedPan}
@@ -254,6 +291,7 @@ export const App: React.FC = () => {
         await fetch("/api/auth/logout", { method: "POST" });
         await loadAuth();
       }}
+      rightPanel={activeRightPanel}
     >
       {bannerError && (
         <div
@@ -302,26 +340,19 @@ export const App: React.FC = () => {
           holdings={holdings}
           lots={lots}
           events={events}
-          pans={pans}
           privacy={privacy}
-          themeKey={resolvedTheme}
-          selectedDetail={holdingDetail}
-          onSelectInstrument={setSelectedInstrumentId}
-          onAddManualEvent={async (payload) => {
-            await apiJson("/api/manual-events", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            await refreshData();
+          onSelectInstrument={(id) => {
+            setManualPanelOpen(false);
+            setSelectedInstrumentId(id);
           }}
-          onAddCorporateAction={async (payload) => {
-            await apiJson("/api/corporate-actions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            await refreshData();
+          onOpenManualPanel={() => {
+            setSelectedInstrumentId(null);
+            setManualPanelOpen(true);
+          }}
+          onOpenInbox={() => {
+            setSelectedInstrumentId(null);
+            setManualPanelOpen(false);
+            setTab("inbox");
           }}
         />
       )}

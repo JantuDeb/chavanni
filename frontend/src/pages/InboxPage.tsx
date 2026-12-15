@@ -1,5 +1,5 @@
-import { Play, RotateCcw, Upload } from "lucide-react";
-import React, { useState } from "react";
+import { Download, Play, RotateCcw, Upload } from "lucide-react";
+import React, { useRef, useState } from "react";
 import type { components } from "../api/schema";
 import { Money } from "../components/money/Money";
 
@@ -44,6 +44,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<"upload" | "history" | "jobs">("upload");
   const [file, setFile] = useState<File | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [password, setPassword] = useState("");
   const [sourceKind, setSourceKind] = useState("");
   const [stepText, setStepText] = useState<string | null>(null);
@@ -98,6 +100,21 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     }
   };
 
+  const downloadCsvTemplate = () => {
+    const sample = [
+      "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees",
+      "ZERODHA,ABCDE1234F,equity,INE040A01034,HDFCBANK,HDFC Bank Ltd,BUY,2026-04-10,10,1750.00,17500.00,18.00",
+      "PPF-SBI,ABCDE1234F,ppf,,,Public Provident Fund,CONTRIBUTION,2026-04-05,1,1,150000.00,0",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "chavanni_import_template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -141,19 +158,54 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               writing anything.
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-              <label className="block md:col-span-2">
-                <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                  Statement file
-                </span>
-                <input
-                  type="file"
-                  accept=".pdf,.csv,.xlsx,.dpc9,.txt"
-                  onChange={(e) => setFile(e.target.files?.[0] || null)}
-                  className="mt-1 block w-full text-[13px] file:mr-3 file:py-1.5 file:px-3 file:rounded-[4px] file:border file:border-[var(--cv-rule-strong)] file:bg-[var(--cv-surface)] file:text-[13px]"
-                />
-              </label>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                const dropped = e.dataTransfer.files?.[0];
+                if (dropped) setFile(dropped);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              className={`p-5 rounded-[4px] border border-dashed cursor-pointer text-center transition-colors ${
+                dragActive
+                  ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)]"
+                  : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] hover:border-[var(--cv-accent)]"
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.csv,.xlsx,.dpc9,.txt"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <Upload className="w-5 h-5 mx-auto mb-1.5 text-[var(--cv-ink-muted)]" />
+              {file ? (
+                <div className="text-[13px]">
+                  <span className="font-semibold text-[var(--cv-ink)]">{file.name}</span>{" "}
+                  <span className="text-[var(--cv-ink-muted)]">
+                    ({(file.size / 1024).toFixed(1)} KB) — click to replace
+                  </span>
+                </div>
+              ) : (
+                <div className="text-[13px] text-[var(--cv-ink-muted)]">
+                  <span className="font-semibold text-[var(--cv-accent)]">
+                    Drop a statement file here or click to browse
+                  </span>
+                  <div className="text-[11px] mt-1">
+                    Supports: CAMS / KFintech CAS PDF · Zerodha Console CSV / XLSX · CDSL Easi
+                    DPC9 · Chavanni CSV
+                  </div>
+                </div>
+              )}
+            </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
               <label className="block">
                 <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
                   CAS PDF password (if any)
@@ -162,7 +214,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Optional"
+                  placeholder="Usually PAN or PAN+DOB for CAMS/KFintech"
                   className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </label>
@@ -186,7 +238,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               </label>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="submit"
                 disabled={!file}
@@ -194,6 +246,14 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Preview diff</span>
+              </button>
+              <button
+                type="button"
+                onClick={downloadCsvTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download CSV template</span>
               </button>
               {stepText && (
                 <span className="text-[12px] text-[var(--cv-ink-muted)]">{stepText}</span>

@@ -32,7 +32,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   return (
     <aside
       aria-label={title}
-      className="cv-panel-slide fixed inset-y-0 right-0 z-30 w-full sm:w-[440px] 2xl:static 2xl:z-auto 2xl:shrink-0 2xl:w-[440px] bg-[var(--cv-surface-raised)] border-l border-[var(--cv-rule-strong)] shadow-[var(--cv-shadow-raised)] flex flex-col max-h-screen"
+      className="cv-panel-slide fixed top-[48px] bottom-0 right-0 z-30 w-full sm:w-[440px] min-[1440px]:sticky min-[1440px]:top-[48px] min-[1440px]:h-[calc(100vh-48px)] min-[1440px]:z-auto min-[1440px]:shrink-0 bg-[var(--cv-surface-raised)] border-l border-[var(--cv-rule-strong)] shadow-[var(--cv-shadow-raised)] flex flex-col"
     >
       <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--cv-rule)] shrink-0">
         <div className="min-w-0">

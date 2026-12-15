@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, Upload, X } from "lucide-react";
 import React, { useMemo } from "react";
 import type { components } from "../api/schema";
 import { LedgerChart } from "../charts/LedgerChart";
@@ -144,15 +144,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={syncing}
-          onClick={onSyncAll}
-          className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-          <span>{syncing ? "Syncing AMFI & NSE…" : "Sync free feeds"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate("inbox")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CAS / Excel</span>
+          </button>
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={onSyncAll}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+            <span>{syncing ? "Syncing AMFI & NSE…" : "Sync free feeds"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Freshness Chips */}
