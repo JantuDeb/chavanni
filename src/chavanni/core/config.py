@@ -1,0 +1,111 @@
+"""Configuration loader for Chavanni."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_STALENESS_DAYS: dict[str, int] = {
+    "cas_cams": 35,
+    "cas_kfintech": 35,
+    "zerodha_tradebook": 35,
+    "cdsl_dpc9": 35,
+    "chavanni_csv": 90,
+    "amfi_nav": 3,
+    "nse_bhavcopy": 4,
+    "mf_portfolios": 40,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    data_dir: Path
+    config_dir: Path
+    db_path: Path
+    imports_dir: Path
+    backups_dir: Path
+    locks_dir: Path
+    hostname: str = "localhost"
+    rp_id: str = "localhost"
+    rp_name: str = "Chavanni"
+    allowed_origins: tuple[str, ...] = ("http://localhost:8765", "https://localhost")
+    cookie_secure: bool = True
+    staleness_days: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_STALENESS_DAYS))
+
+    @classmethod
+    def load(
+        cls,
+        *,
+        data_dir: Path | None = None,
+        config_dir: Path | None = None,
+    ) -> Config:
+        resolved_data = Path(
+            data_dir
+            or os.environ.get("CHAVANNI_DATA_DIR")
+            or Path.home() / ".local" / "share" / "chavanni"
+        ).expanduser()
+        resolved_config = Path(
+            config_dir
+            or os.environ.get("CHAVANNI_CONFIG_DIR")
+            or Path.home() / ".config" / "chavanni"
+        ).expanduser()
+
+        raw_cfg: dict = {}
+        cfg_file = resolved_config / "config.toml"
+        if cfg_file.is_file():
+            with cfg_file.open("rb") as fh:
+                raw_cfg = tomllib.load(fh)
+
+        web_cfg = raw_cfg.get("web", {})
+        hostname = os.environ.get("CHAVANNI_HOSTNAME") or web_cfg.get("hostname", "localhost")
+        rp_id = os.environ.get("CHAVANNI_RP_ID") or web_cfg.get("rp_id", hostname)
+        rp_name = web_cfg.get("rp_name", "Chavanni")
+
+        env_origin = os.environ.get("CHAVANNI_ORIGIN")
+        origins_list = list(
+            web_cfg.get(
+                "allowed_origins",
+                [
+                    f"https://{hostname}",
+                    f"http://{hostname}:8765",
+                    "http://127.0.0.1:8765",
+                    "http://localhost:8765",
+                    "http://localhost:5173",
+                ],
+            )
+        )
+        if env_origin and env_origin not in origins_list:
+            origins_list.append(env_origin)
+
+        env_cookie_secure = os.environ.get("CHAVANNI_COOKIE_SECURE")
+        if env_cookie_secure is not None:
+            cookie_secure = env_cookie_secure.lower() not in ("0", "false", "no")
+        else:
+            cookie_secure = bool(web_cfg.get("cookie_secure", True))
+
+        staleness = dict(DEFAULT_STALENESS_DAYS)
+        staleness.update({str(k): int(v) for k, v in raw_cfg.get("staleness_days", {}).items()})
+
+        return cls(
+            data_dir=resolved_data,
+            config_dir=resolved_config,
+            db_path=resolved_data / "chavanni.db",
+            imports_dir=resolved_data / "imports",
+            backups_dir=resolved_data / "backups",
+            locks_dir=resolved_data / "locks",
+            hostname=hostname,
+            rp_id=rp_id,
+            rp_name=rp_name,
+            allowed_origins=tuple(origins_list),
+            cookie_secure=cookie_secure,
+            staleness_days=staleness,
+        )
+
+    def ensure_dirs(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        self.imports_dir.mkdir(parents=True, exist_ok=True)
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
+        self.locks_dir.mkdir(parents=True, exist_ok=True)
