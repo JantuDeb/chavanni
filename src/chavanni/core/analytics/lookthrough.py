@@ -119,7 +119,7 @@ def compute_look_through(
     )
 
     # 1. Asset allocation across portfolio
-    bucket_totals: dict[str, Decimal] = defaultdict(ZERO)
+    bucket_totals: dict[str, Decimal] = defaultdict(Decimal)
     for h in holdings_list:
         val = h.market_value or ZERO
         if val <= ZERO:
@@ -150,8 +150,8 @@ def compute_look_through(
     ]
 
     # 2. Direct equity + MF look-through aggregation
-    direct_by_isin: dict[str, Decimal] = defaultdict(ZERO)
-    mf_by_isin: dict[str, Decimal] = defaultdict(ZERO)
+    direct_by_isin: dict[str, Decimal] = defaultdict(Decimal)
+    mf_by_isin: dict[str, Decimal] = defaultdict(Decimal)
     name_by_isin: dict[str, str] = {}
     sector_by_isin: dict[str, str] = {}
     cap_by_isin: dict[str, str] = {}
@@ -213,8 +213,8 @@ def compute_look_through(
     total_equity = sum((direct_by_isin[k] + mf_by_isin[k] for k in all_isins), ZERO)
 
     underlying: list[UnderlyingExposure] = []
-    sector_totals: dict[str, Decimal] = defaultdict(ZERO)
-    cap_totals: dict[str, Decimal] = defaultdict(ZERO)
+    sector_totals: dict[str, Decimal] = defaultdict(Decimal)
+    cap_totals: dict[str, Decimal] = defaultdict(Decimal)
 
     for isin in all_isins:
         d_val = direct_by_isin[isin]

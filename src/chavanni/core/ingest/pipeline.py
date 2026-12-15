@@ -7,7 +7,6 @@ import json
 import sqlite3
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from pathlib import Path
 
 from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx

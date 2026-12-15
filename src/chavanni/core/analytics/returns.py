@@ -111,7 +111,7 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
             roots.append(a)
             continue
         if fa * fb < 0:
-            lo, hi, flo, fhi = a, b, fa, fb
+            lo, hi, flo = a, b, fa
             for _ in range(80):
                 mid = (lo + hi) / 2.0
                 fmid = _xnpv(mid, pts)
@@ -119,7 +119,7 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
                     roots.append(mid)
                     break
                 if flo * fmid < 0:
-                    hi, fhi = mid, fmid
+                    hi = mid
                 else:
                     lo, flo = mid, fmid
             else:

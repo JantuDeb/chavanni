@@ -1,2 +1,164 @@
-def main() -> None:
-    print("chavanni cli")
+"""Chavanni CLI entry point using stdlib argparse."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+from pathlib import Path
+
+import uvicorn
+
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw
+from chavanni.core.db.migrate import migrate
+from chavanni.core.ingest.pipeline import commit_import, preview_import
+from chavanni.core.jobs import JOBS, run_job
+from chavanni.core.secrets import list_secret_names, set_secret
+from chavanni.core.seed_demo import seed_demo_data
+from chavanni.mcp.server import run_mcp_stdio
+from chavanni.web.app import create_app
+from chavanni.web.auth import create_session, issue_bootstrap_token
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="chavanni", description="Chavanni portfolio & tax workbench")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("migrate", help="Apply SQLite schema migrations and enable WAL mode")
+
+    p_web = sub.add_parser("web", help="Run FastAPI web workbench server")
+    p_web.add_argument("--host", default="127.0.0.1")
+    p_web.add_argument("--port", type=int, default=8765)
+
+    sub.add_parser("mcp", help="Run read-only stdio MCP server")
+
+    p_run = sub.add_parser("run", help="Execute a background sync or backup job")
+    p_run.add_argument("job", choices=sorted(JOBS.keys()))
+
+    p_imp = sub.add_parser("import", help="Preview or commit a statement file")
+    p_imp.add_argument("file", type=Path)
+    p_imp.add_argument("--source", default=None)
+    p_imp.add_argument("--password", default=None)
+    p_imp.add_argument("--pan", default=None, help="PAN confirmation for unconfirmed accounts")
+    p_imp.add_argument("--commit", action="store_true")
+
+    p_sec = sub.add_parser("secret", help="Manage encrypted secrets")
+    sec_sub = p_sec.add_subparsers(dest="secret_cmd", required=True)
+    p_sec_set = sec_sub.add_parser("set", help="Set a secret value from interactive prompt")
+    p_sec_set.add_argument("name")
+    sec_sub.add_parser("list", help="List stored secret names")
+
+    p_auth = sub.add_parser("auth", help="Passkey bootstrap & session management")
+    auth_sub = p_auth.add_subparsers(dest="auth_cmd", required=True)
+    auth_sub.add_parser("bootstrap", help="Issue a 15-minute passkey registration token")
+    auth_sub.add_parser("create-session", help="Create a local full session ID (for QA/automation)")
+
+    p_oa = sub.add_parser("export-openapi", help="Write FastAPI OpenAPI JSON schema")
+    p_oa.add_argument("--output", type=Path, required=True)
+
+    sub.add_parser("seed-demo", help="Seed realistic 2-PAN Indian family demo portfolio")
+
+    args = parser.parse_args(argv)
+    cfg = Config.load()
+
+    if args.command == "migrate":
+        cfg.ensure_dirs()
+        ver = migrate(cfg.db_path)
+        print(f"Database migrated to schema version {ver} at {cfg.db_path}")
+        return
+
+    if args.command == "web":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        app = create_app(cfg)
+        uvicorn.run(app, host=args.host, port=args.port, forwarded_allow_ips="127.0.0.1")
+        return
+
+    if args.command == "mcp":
+        run_mcp_stdio(cfg)
+        return
+
+    if args.command == "run":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        res = run_job(cfg, args.job)
+        print(json.dumps({"job": res.job_name, "status": res.status, "summary": res.summary}, indent=2))
+        return
+
+    if args.command == "import":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        raw = args.file.read_bytes()
+        conn = connect_rw(cfg.db_path)
+        try:
+            prev = preview_import(conn, raw, args.file.name, password=args.password, source_kind=args.source)
+            print(
+                f"Preview {prev.source_kind}: +{prev.new_count} new, "
+                f"={prev.duplicate_count} duplicate, !{prev.conflict_count} conflict"
+            )
+            if args.commit:
+                confs = (
+                    {u.account_key: args.pan for u in prev.unconfirmed_accounts if args.pan}
+                    if args.pan
+                    else {}
+                )
+                res = commit_import(conn, cfg, prev, raw, pan_confirmations=confs)
+                print(
+                    f"Committed import #{res.import_file_id}: "
+                    f"inserted={res.inserted_events}, snapshots={res.inserted_snapshots}"
+                )
+        finally:
+            conn.close()
+        return
+
+    if args.command == "secret":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        conn = connect_rw(cfg.db_path)
+        try:
+            if args.secret_cmd == "set":
+                val = getpass.getpass(f"Enter value for secret '{args.name}': ")
+                set_secret(conn, cfg, args.name, val)
+                print(f"Stored encrypted secret '{args.name}'.")
+            elif args.secret_cmd == "list":
+                for name in list_secret_names(conn):
+                    print(name)
+        finally:
+            conn.close()
+        return
+
+    if args.command == "auth":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        conn = connect_rw(cfg.db_path)
+        try:
+            if args.auth_cmd == "bootstrap":
+                token = issue_bootstrap_token(conn)
+                print("One-time passkey bootstrap token (expires in 15 minutes):")
+                print(token)
+            elif args.auth_cmd == "create-session":
+                sess = create_session(conn, scope="full")
+                print(sess.session_id)
+        finally:
+            conn.close()
+        return
+
+    if args.command == "export-openapi":
+        app = create_app(cfg)
+        schema = app.openapi()
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+        print(f"Wrote OpenAPI schema to {args.output}")
+        return
+
+    if args.command == "seed-demo":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        conn = connect_rw(cfg.db_path)
+        try:
+            res = seed_demo_data(conn)
+            print(json.dumps(res))
+        finally:
+            conn.close()
+        return

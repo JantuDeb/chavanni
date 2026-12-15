@@ -1,0 +1,469 @@
+"""Pydantic v2 response and request models for FastAPI OpenAPI generation."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class HealthResponse(BaseModel):
+    status: str
+
+
+class AuthStatusResponse(BaseModel):
+    authenticated: bool
+    scope: str | None = None
+    has_passkeys: bool
+    rp_id: str
+    passkey_count: int = 0
+
+
+class RecoveryLoginRequest(BaseModel):
+    recovery_key: str
+
+
+class RegisterOptionsRequest(BaseModel):
+    bootstrap_token: str | None = None
+    label: str = "Primary Passkey"
+
+
+class RegisterVerifyRequest(BaseModel):
+    challenge_id: str
+    credential: dict[str, Any]
+    bootstrap_token: str | None = None
+    label: str = "Primary Passkey"
+
+
+class LoginVerifyRequest(BaseModel):
+    challenge_id: str
+    credential: dict[str, Any]
+
+
+class PanDto(BaseModel):
+    pan: str
+    label: str
+    is_primary: bool
+
+
+class AccountDto(BaseModel):
+    id: int
+    kind: str
+    institution: str
+    external_id: str
+    owner_pan: str | None
+    status: str
+
+
+class MetaResponse(BaseModel):
+    pans: list[PanDto]
+    accounts: list[AccountDto]
+    available_fys: list[str]
+    current_fy: str
+    as_of: str
+
+
+class FreshnessChipDto(BaseModel):
+    source_kind: str
+    label: str
+    last_date: str | None
+    age_days: int | None
+    stale: bool
+
+
+class RiskNoteDto(BaseModel):
+    note_key: str
+    severity: str
+    title: str
+    body: str
+    link_path: str
+    link_label: str
+
+
+class AllocationRowDto(BaseModel):
+    label: str
+    cost_basis: str
+    market_value: str | None
+    pct: str
+    day_change: str | None
+    unrealized_gain: str | None
+    unrealized_gain_pct: str | None
+
+
+class TwrPointDto(BaseModel):
+    as_of: str
+    portfolio_value: str
+    invested: str
+    twr_pct: str
+    benchmark_pct: str | None
+
+
+class RecentEventDto(BaseModel):
+    id: int
+    trade_date: str
+    event_type: str
+    instrument_id: int
+    instrument_name: str
+    account_label: str
+    owner_pan: str | None
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+    source_kind: str
+
+
+class OverviewResponse(BaseModel):
+    as_of: str
+    scope_label: str
+    net_worth: str | None
+    total_invested: str
+    total_gain: str | None
+    total_gain_pct: str | None
+    day_change: str | None
+    day_change_pct: str | None
+    twr_pct: str | None
+    twr_annualised: bool
+    benchmark_twr_pct: str | None
+    xirr_pct: str | None
+    xirr_annualised: bool
+    xirr_multi_root_warning: bool
+    lead_sentence: str
+    freshness_chips: list[FreshnessChipDto]
+    allocation_rows: list[AllocationRowDto]
+    twr_series: list[TwrPointDto]
+    recent_events: list[RecentEventDto]
+    risk_notes: list[RiskNoteDto]
+
+
+class HoldingDto(BaseModel):
+    instrument_id: int
+    isin: str | None
+    amfi_code: str | None
+    ticker: str | None
+    name: str
+    kind: str
+    bucket: str
+    amc: str | None
+    category: str | None
+    sub_category: str | None
+    plan_type: str | None
+    sector: str | None
+    market_cap: str | None
+    ter: str | None
+    units: str
+    avg_cost: str | None
+    cost_basis: str
+    latest_price: str | None
+    price_date: str | None
+    price_source: str | None
+    market_value: str | None
+    day_change: str | None
+    day_change_pct: str | None
+    unrealized_gain: str | None
+    unrealized_gain_pct: str | None
+    xirr_pct: str | None
+    xirr_annualised: bool
+    owner_pans: list[str]
+    scheme_basis: str
+
+
+class LotDto(BaseModel):
+    lot_id: int
+    account_id: int
+    account_label: str
+    owner_pan: str | None
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    acq_date: str
+    event_type: str
+    original_units: str
+    remaining_units: str
+    unit_cost: str
+    remaining_cost: str
+    remaining_fees: str
+    holding_days: int
+    term_status: str
+    market_value: str | None
+    unrealized_gain: str | None
+
+
+class PricePointDto(BaseModel):
+    as_of: str
+    price: str
+    source: str
+
+
+class CorporateActionDto(BaseModel):
+    id: int
+    action_kind: str
+    ex_date: str
+    ratio_num: str
+    ratio_den: str
+    source: str
+
+
+class HoldingDetailResponse(BaseModel):
+    holding: HoldingDto
+    lots: list[LotDto]
+    events: list[RecentEventDto]
+    price_history: list[PricePointDto]
+    corporate_actions: list[CorporateActionDto]
+    fmv_2018_01_31: str | None
+
+
+class ReconcileRowDto(BaseModel):
+    account_id: int
+    account_label: str
+    owner_pan: str | None
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    as_of: str
+    source_kind: str
+    reported_units: str
+    computed_units: str
+    diff_units: str
+    reported_value: str | None
+    status: str
+
+
+class RealizedGainRowDto(BaseModel):
+    sell_event_id: int
+    lot_id: int
+    account_label: str
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    scheme_basis: str
+    acq_date: str
+    sell_date: str
+    holding_days: int
+    units: str
+    actual_cost: str
+    fmv_2018_total: str | None
+    grandfathered: bool
+    cost_of_acquisition: str
+    sale_consideration: str
+    transfer_expenses: str
+    stt: str
+    gain: str
+    term: str
+    section: str
+    tax_rate_pct: str | None
+    rule_version: str
+
+
+class GainsResponse(BaseModel):
+    fy: str
+    pan: str
+    rows: list[RealizedGainRowDto]
+    stcg_111a_gain: str
+    stcg_slab_gain: str
+    ltcg_112a_gain: str
+    ltcg_112_gain: str
+    exempt_gain: str
+    ltcg_112a_exemption_limit: str
+    ltcg_112a_exemption_used: str
+    ltcg_112a_taxable: str
+    ltcg_112a_headroom: str
+    estimated_stcg_111a_tax: str
+    estimated_ltcg_112a_tax: str
+    estimated_ltcg_112_tax: str
+
+
+class HarvestCandidateDto(BaseModel):
+    lot_id: int
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    account_label: str
+    acq_date: str
+    holding_days: int
+    units: str
+    cost_basis: str
+    market_value: str
+    unrealized_gain: str
+    term: str
+    eligible_for: str
+
+
+class TaxHarvestResponse(BaseModel):
+    fy: str
+    pan: str
+    ltcg_112a_realized: str
+    ltcg_112a_limit: str
+    ltcg_112a_headroom: str
+    stcg_realized: str
+    gain_harvest_candidates: list[HarvestCandidateDto]
+    loss_harvest_candidates: list[HarvestCandidateDto]
+
+
+class UnderlyingStockDto(BaseModel):
+    isin: str
+    name: str
+    sector: str
+    market_cap: str
+    direct_value: str
+    mf_value: str
+    total_value: str
+    direct_pct: str
+    mf_pct: str
+    total_pct: str
+    fund_names: list[str]
+
+
+class OverlapCellDto(BaseModel):
+    scheme_a_id: int
+    scheme_a_name: str
+    scheme_b_id: int
+    scheme_b_name: str
+    overlap_pct: str
+    common_stocks: int
+
+
+class BreakdownSliceDto(BaseModel):
+    label: str
+    value: str
+    pct: str
+
+
+class PlanAuditRowDto(BaseModel):
+    instrument_id: int
+    scheme_name: str
+    isin: str | None
+    plan_type: str
+    market_value: str
+    ter: str | None
+    estimated_annual_drag: str | None
+
+
+class LookThroughResponse(BaseModel):
+    total_equity_value: str
+    total_portfolio_value: str
+    effective_stocks: str | None
+    top_10_concentration_pct: str | None
+    underlying_stocks: list[UnderlyingStockDto]
+    mf_schemes: list[dict[str, Any]]
+    overlap_matrix: list[OverlapCellDto]
+    asset_allocation: list[BreakdownSliceDto]
+    sector_allocation: list[BreakdownSliceDto]
+    market_cap_allocation: list[BreakdownSliceDto]
+    plan_audit: list[PlanAuditRowDto]
+    regular_plan_value: str
+    estimated_annual_commission_drag: str
+
+
+class UnconfirmedAccountDto(BaseModel):
+    account_key: str
+    institution: str
+    external_id: str
+    kind: str
+    detected_pan: str | None
+    existing_pan: str | None
+    holding_pattern: str
+    needs_confirmation: bool
+    is_secondary_joint_copy: bool
+
+
+class DiffEventDto(BaseModel):
+    status: str
+    reason: str
+    account_key: str
+    account_label: str
+    instrument_key: str
+    instrument_name: str
+    isin: str | None
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+
+
+class ImportPreviewResponse(BaseModel):
+    preview_token: str
+    file_sha256: str
+    filename: str
+    source_kind: str
+    parser_version: str
+    already_imported: bool
+    existing_import_id: int | None
+    new_count: int
+    duplicate_count: int
+    conflict_count: int
+    snapshot_count: int
+    unconfirmed_accounts: list[UnconfirmedAccountDto]
+    diff_events: list[DiffEventDto]
+    warnings: list[str]
+
+
+class CommitImportRequest(BaseModel):
+    preview_token: str
+    pan_confirmations: dict[str, str] = Field(default_factory=dict)
+    include_conflicts: bool = False
+
+
+class ImportCommitResponse(BaseModel):
+    import_file_id: int
+    file_sha256: str
+    already_imported: bool
+    inserted_events: int
+    skipped_duplicates: int
+    inserted_snapshots: int
+    warnings: list[str]
+
+
+class ImportFileDto(BaseModel):
+    id: int
+    filename: str
+    source_kind: str
+    parser_version: str
+    imported_at: str
+    status: str
+    event_count: int
+
+
+class ManualEventRequest(BaseModel):
+    pan: str
+    account_institution: str = "Manual"
+    account_external_id: str | None = None
+    kind: str
+    isin: str | None = None
+    ticker: str | None = None
+    name: str
+    event_type: str
+    trade_date: str
+    quantity: str = "1"
+    price: str = "1"
+    amount: str
+    fees: str = "0"
+
+
+class CorporateActionRequest(BaseModel):
+    instrument_id: int
+    action_kind: str  # SPLIT | BONUS | DEMERGER
+    ex_date: str
+    ratio_num: str = "1"
+    ratio_den: str = "1"
+    retained_cost_pct: str = "100"
+
+
+class JobRunDto(BaseModel):
+    id: int
+    job_name: str
+    status: str
+    started_at: str
+    finished_at: str | None
+    summary: str
+    error: str | None
+
+
+class NoteActionRequest(BaseModel):
+    action: str = "dismiss"  # dismiss | snooze
+    snooze_days: int = 14

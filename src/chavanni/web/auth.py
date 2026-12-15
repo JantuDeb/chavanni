@@ -1,0 +1,436 @@
+"""WebAuthn passkey authentication, bootstrap tokens, recovery keys, sessions, and CSRF protection."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from typing import Any
+
+from fastapi import HTTPException, Request, Response, status
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
+
+from chavanni.core.config import Config
+from chavanni.core.db.connect import write_tx
+
+SESSION_TTL = timedelta(days=7)
+BOOTSTRAP_TTL = timedelta(minutes=15)
+CHALLENGE_TTL = timedelta(minutes=5)
+
+_CHALLENGES: dict[str, tuple[bytes, datetime, str]] = {}
+_CHALLENGE_LOCK = Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class SessionInfo:
+    session_id: str
+    scope: str  # 'full' | 'passkey_recovery_only'
+    expires_at: str
+
+
+def session_cookie_name(config: Config) -> str:
+    return "__Host-chavanni_session" if config.cookie_secure else "chavanni_session"
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def issue_bootstrap_token(conn: sqlite3.Connection) -> str:
+    """Create a 15-minute single-use bootstrap token for first passkey registration."""
+    raw = secrets.token_urlsafe(24)
+    now = datetime.now(UTC)
+    exp = now + BOOTSTRAP_TTL
+    with write_tx(conn):
+        conn.execute(
+            """
+            INSERT INTO bootstrap_tokens (token_hash, created_at, expires_at)
+            VALUES (?, ?, ?)
+            """,
+            (_hash_token(raw), now.isoformat(), exp.isoformat()),
+        )
+    return raw
+
+
+def _consume_bootstrap_token(conn: sqlite3.Connection, token: str) -> bool:
+    th = _hash_token(token.strip())
+    now = datetime.now(UTC).isoformat()
+    row = conn.execute(
+        """
+        SELECT token_hash, expires_at, consumed_at FROM bootstrap_tokens
+        WHERE token_hash = ?
+        """,
+        (th,),
+    ).fetchone()
+    if row is None or row["consumed_at"] is not None or row["expires_at"] < now:
+        return False
+    conn.execute(
+        "UPDATE bootstrap_tokens SET consumed_at = ? WHERE token_hash = ?",
+        (now, th),
+    )
+    return True
+
+
+def _generate_recovery_key(conn: sqlite3.Connection) -> str:
+    """Generate a 128-bit base32 recovery key, store scrypt hash, and return formatted display string."""
+    raw_bytes = os.urandom(16)
+    b32 = base64.b32encode(raw_bytes).decode("ascii").rstrip("=")
+    formatted = "-".join(b32[i : i + 4] for i in range(0, len(b32), 4))
+    salt = os.urandom(16)
+    digest = hashlib.scrypt(
+        b32.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32
+    ).hex()
+    now = datetime.now(UTC).isoformat()
+    conn.execute(
+        "INSERT INTO recovery_keys (key_hash, salt, created_at) VALUES (?, ?, ?)",
+        (digest, salt, now),
+    )
+    return formatted
+
+
+def verify_recovery_key(conn: sqlite3.Connection, candidate: str) -> bool:
+    """Verify recovery key against stored scrypt hash."""
+    cleaned = candidate.strip().replace("-", "").replace(" ", "").upper()
+    if not cleaned:
+        return False
+    rows = conn.execute("SELECT id, key_hash, salt FROM recovery_keys ORDER BY id DESC").fetchall()
+    for r in rows:
+        digest = hashlib.scrypt(
+            cleaned.encode("utf-8"),
+            salt=bytes(r["salt"]),
+            n=16384,
+            r=8,
+            p=1,
+            dklen=32,
+        ).hex()
+        if hmac.compare_digest(digest, str(r["key_hash"])):
+            with write_tx(conn):
+                conn.execute(
+                    "UPDATE recovery_keys SET used_at = ? WHERE id = ?",
+                    (datetime.now(UTC).isoformat(), r["id"]),
+                )
+            return True
+    return False
+
+
+def create_session(conn: sqlite3.Connection, *, scope: str = "full") -> SessionInfo:
+    sid = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    exp = now + SESSION_TTL
+    with write_tx(conn):
+        conn.execute(
+            """
+            INSERT INTO sessions (id, scope, created_at, expires_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (sid, scope, now.isoformat(), exp.isoformat(), now.isoformat()),
+        )
+    return SessionInfo(session_id=sid, scope=scope, expires_at=exp.isoformat())
+
+
+def set_session_cookie(response: Response, config: Config, session: SessionInfo) -> None:
+    response.set_cookie(
+        key=session_cookie_name(config),
+        value=session.session_id,
+        httponly=True,
+        secure=config.cookie_secure,
+        samesite="strict",
+        path="/",
+        max_age=int(SESSION_TTL.total_seconds()),
+    )
+
+
+def clear_session_cookie(response: Response, config: Config) -> None:
+    response.delete_cookie(
+        key=session_cookie_name(config),
+        path="/",
+        httponly=True,
+        secure=config.cookie_secure,
+        samesite="strict",
+    )
+
+
+def has_passkeys(conn: sqlite3.Connection) -> bool:
+    row = conn.execute("SELECT count(*) FROM webauthn_credentials").fetchone()
+    return int(row[0]) > 0
+
+
+def current_session(request: Request, conn: sqlite3.Connection, config: Config) -> SessionInfo | None:
+    sid = request.cookies.get(session_cookie_name(config))
+    if not sid:
+        return None
+    now = datetime.now(UTC).isoformat()
+    row = conn.execute(
+        "SELECT id, scope, expires_at FROM sessions WHERE id = ?",
+        (sid,),
+    ).fetchone()
+    if row is None or row["expires_at"] < now:
+        return None
+    return SessionInfo(session_id=row["id"], scope=row["scope"], expires_at=row["expires_at"])
+
+
+def check_origin(request: Request, config: Config) -> None:
+    """Enforce matching Origin header on unsafe HTTP methods."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    origin = request.headers.get("origin")
+    if origin is None:
+        return
+    allowed = set(config.allowed_origins)
+    host = request.headers.get("host")
+    if host:
+        allowed.add(f"https://{host}")
+        allowed.add(f"http://{host}")
+    if origin not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Origin '{origin}' is not allowed.",
+        )
+
+
+def require_full_session(request: Request, conn: sqlite3.Connection, config: Config) -> SessionInfo:
+    check_origin(request, config)
+    sess = current_session(request, conn, config)
+    if sess is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+    if sess.scope != "full":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Recovery session may only register a new passkey.",
+        )
+    return sess
+
+
+def _store_challenge(challenge: bytes, kind: str) -> str:
+    cid = secrets.token_urlsafe(16)
+    exp = datetime.now(UTC) + CHALLENGE_TTL
+    with _CHALLENGE_LOCK:
+        now = datetime.now(UTC)
+        expired = [k for k, (_, t, _) in _CHALLENGES.items() if t < now]
+        for k in expired:
+            _CHALLENGES.pop(k, None)
+        _CHALLENGES[cid] = (challenge, exp, kind)
+    return cid
+
+
+def _pop_challenge(cid: str, expected_kind: str) -> bytes:
+    with _CHALLENGE_LOCK:
+        entry = _CHALLENGES.pop(cid, None)
+    if entry is None:
+        raise HTTPException(status_code=400, detail="WebAuthn challenge expired or missing.")
+    challenge, exp, kind = entry
+    if kind != expected_kind or exp < datetime.now(UTC):
+        raise HTTPException(status_code=400, detail="WebAuthn challenge expired.")
+    return challenge
+
+
+def _effective_rp_id(request: Request, config: Config) -> str:
+    host = (request.headers.get("host") or "").split(":")[0].strip()
+    if host in ("127.0.0.1", "localhost"):
+        return host
+    return config.rp_id
+
+
+def _expected_origins(request: Request, config: Config) -> list[str]:
+    origins = list(config.allowed_origins)
+    origin_hdr = request.headers.get("origin")
+    host = request.headers.get("host")
+    if host:
+        for scheme in ("https", "http"):
+            cand = f"{scheme}://{host}"
+            if cand not in origins:
+                origins.append(cand)
+    if origin_hdr and origin_hdr in origins:
+        return origins
+    return origins
+
+
+def begin_registration(
+    request: Request,
+    conn: sqlite3.Connection,
+    config: Config,
+    *,
+    bootstrap_token: str | None = None,
+    label: str = "Primary Passkey",
+) -> dict[str, Any]:
+    sess = current_session(request, conn, config)
+    registered = has_passkeys(conn)
+    if registered:
+        # Allowed if already full session or passkey_recovery_only session
+        if sess is None:
+            raise HTTPException(status_code=401, detail="Sign in with recovery key or passkey to add another passkey.")
+    else:
+        if not bootstrap_token:
+            raise HTTPException(status_code=400, detail="Bootstrap token required for initial passkey registration.")
+        # Validate token without consuming until verify succeeds
+        th = _hash_token(bootstrap_token.strip())
+        now = datetime.now(UTC).isoformat()
+        row = conn.execute(
+            "SELECT expires_at, consumed_at FROM bootstrap_tokens WHERE token_hash = ?",
+            (th,),
+        ).fetchone()
+        if row is None or row["consumed_at"] is not None or row["expires_at"] < now:
+            raise HTTPException(status_code=403, detail="Bootstrap token invalid or expired.")
+
+    rp_id = _effective_rp_id(request, config)
+    existing_creds = [
+        PublicKeyCredentialDescriptor(id=bytes(r["credential_id"]))
+        for r in conn.execute("SELECT credential_id FROM webauthn_credentials").fetchall()
+    ]
+    opts = generate_registration_options(
+        rp_id=rp_id,
+        rp_name=config.rp_name,
+        user_id=b"chavanni-owner",
+        user_name="owner@chavanni.local",
+        user_display_name="Chavanni Owner",
+        exclude_credentials=existing_creds or None,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.PREFERRED,
+        ),
+    )
+    cid = _store_challenge(opts.challenge, "reg")
+    return {
+        "challenge_id": cid,
+        "options": json.loads(options_to_json(opts)),
+        "label": label,
+    }
+
+
+def complete_registration(
+    request: Request,
+    response: Response,
+    conn: sqlite3.Connection,
+    config: Config,
+    *,
+    challenge_id: str,
+    credential: dict[str, Any],
+    bootstrap_token: str | None = None,
+    label: str = "Primary Passkey",
+) -> dict[str, Any]:
+    challenge = _pop_challenge(challenge_id, "reg")
+    sess = current_session(request, conn, config)
+    registered = has_passkeys(conn)
+
+    if registered and sess is None:
+        raise HTTPException(status_code=401, detail="Session required.")
+
+    rp_id = _effective_rp_id(request, config)
+    verified = verify_registration_response(
+        credential=credential,
+        expected_challenge=challenge,
+        expected_rp_id=rp_id,
+        expected_origin=_expected_origins(request, config),
+    )
+
+    now = datetime.now(UTC).isoformat()
+    recovery_key_display: str | None = None
+    with write_tx(conn):
+        if not registered:
+            if not bootstrap_token or not _consume_bootstrap_token(conn, bootstrap_token):
+                raise HTTPException(status_code=403, detail="Bootstrap token invalid or expired.")
+            recovery_key_display = _generate_recovery_key(conn)
+
+        transports = credential.get("response", {}).get("transports") or []
+        conn.execute(
+            """
+            INSERT INTO webauthn_credentials (
+                credential_id, public_key, sign_count, transports, label, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                verified.credential_id,
+                verified.credential_public_key,
+                verified.sign_count,
+                json.dumps(transports),
+                label or "Passkey",
+                now,
+            ),
+        )
+
+    full_sess = create_session(conn, scope="full")
+    set_session_cookie(response, config, full_sess)
+    return {
+        "authenticated": True,
+        "credential_id": bytes_to_base64url(verified.credential_id),
+        "recovery_key": recovery_key_display,
+    }
+
+
+def begin_authentication(request: Request, conn: sqlite3.Connection, config: Config) -> dict[str, Any]:
+    rows = conn.execute("SELECT credential_id FROM webauthn_credentials").fetchall()
+    if not rows:
+        raise HTTPException(status_code=400, detail="No passkeys registered yet.")
+    allow = [PublicKeyCredentialDescriptor(id=bytes(r["credential_id"])) for r in rows]
+    rp_id = _effective_rp_id(request, config)
+    opts = generate_authentication_options(
+        rp_id=rp_id,
+        allow_credentials=allow,
+        user_verification=UserVerificationRequirement.PREFERRED,
+    )
+    cid = _store_challenge(opts.challenge, "auth")
+    return {"challenge_id": cid, "options": json.loads(options_to_json(opts))}
+
+
+def complete_authentication(
+    request: Request,
+    response: Response,
+    conn: sqlite3.Connection,
+    config: Config,
+    *,
+    challenge_id: str,
+    credential: dict[str, Any],
+) -> dict[str, Any]:
+    challenge = _pop_challenge(challenge_id, "auth")
+    raw_id = credential.get("rawId") or credential.get("id")
+    if not raw_id:
+        raise HTTPException(status_code=400, detail="Missing credential id.")
+    cred_id_bytes = base64url_to_bytes(raw_id)
+    row = conn.execute(
+        "SELECT id, public_key, sign_count FROM webauthn_credentials WHERE credential_id = ?",
+        (cred_id_bytes,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=401, detail="Unknown passkey credential.")
+
+    rp_id = _effective_rp_id(request, config)
+    verified = verify_authentication_response(
+        credential=credential,
+        expected_challenge=challenge,
+        expected_rp_id=rp_id,
+        expected_origin=_expected_origins(request, config),
+        credential_public_key=bytes(row["public_key"]),
+        credential_current_sign_count=int(row["sign_count"]),
+    )
+    now = datetime.now(UTC).isoformat()
+    with write_tx(conn):
+        conn.execute(
+            "UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE id = ?",
+            (verified.new_sign_count, now, row["id"]),
+        )
+    sess = create_session(conn, scope="full")
+    set_session_cookie(response, config, sess)
+    return {"authenticated": True}

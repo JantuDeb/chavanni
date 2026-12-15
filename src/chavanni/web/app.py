@@ -1,0 +1,1396 @@
+"""FastAPI application factory for the Chavanni Ledger Workbench."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import secrets
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from threading import Lock
+from typing import Annotated
+
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+
+from chavanni.core.analytics.lookthrough import compute_look_through
+from chavanni.core.analytics.returns import portfolio_cashflows, twr_and_series, xirr
+from chavanni.core.analytics.risk_notes import compute_risk_notes
+from chavanni.core.config import Config
+from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.ingest.models import ImportPreview
+from chavanni.core.ingest.pipeline import (
+    IngestionError,
+    commit_import,
+    preview_import,
+    reverse_import,
+)
+from chavanni.core.jobs import JOBS, run_job
+from chavanni.core.ledger.engine import (
+    compute_holdings,
+    compute_reconcile,
+    indian_fy,
+    load_ledger,
+    replay_lots,
+)
+from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains, tax_harvesting
+from chavanni.web.auth import (
+    begin_authentication,
+    begin_registration,
+    check_origin,
+    clear_session_cookie,
+    complete_authentication,
+    complete_registration,
+    create_session,
+    current_session,
+    require_full_session,
+    set_session_cookie,
+    verify_recovery_key,
+)
+from chavanni.web.schemas import (
+    AccountDto,
+    AllocationRowDto,
+    AuthStatusResponse,
+    BreakdownSliceDto,
+    CommitImportRequest,
+    CorporateActionDto,
+    CorporateActionRequest,
+    DiffEventDto,
+    FreshnessChipDto,
+    GainsResponse,
+    HarvestCandidateDto,
+    HealthResponse,
+    HoldingDetailResponse,
+    HoldingDto,
+    ImportCommitResponse,
+    ImportFileDto,
+    ImportPreviewResponse,
+    JobRunDto,
+    LoginVerifyRequest,
+    LookThroughResponse,
+    LotDto,
+    ManualEventRequest,
+    MetaResponse,
+    NoteActionRequest,
+    OverlapCellDto,
+    OverviewResponse,
+    PanDto,
+    PlanAuditRowDto,
+    PricePointDto,
+    RealizedGainRowDto,
+    RecentEventDto,
+    ReconcileRowDto,
+    RecoveryLoginRequest,
+    RegisterOptionsRequest,
+    RegisterVerifyRequest,
+    RiskNoteDto,
+    TaxHarvestResponse,
+    TwrPointDto,
+    UnconfirmedAccountDto,
+    UnderlyingStockDto,
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_PREVIEW_CACHE: dict[str, tuple[ImportPreview, bytes, datetime]] = {}
+_PREVIEW_LOCK = Lock()
+
+
+def _s(v: Decimal | None, places: int = 2) -> str | None:
+    if v is None:
+        return None
+    if places == 4:
+        return f"{v:.4f}"
+    if places == 1:
+        return f"{v:.1f}"
+    return f"{v:.2f}"
+
+
+def _period_start(period: str, today: date) -> date:
+    if period == "1M":
+        return today - timedelta(days=30)
+    if period == "6M":
+        return today - timedelta(days=182)
+    if period == "1Y":
+        return today - timedelta(days=365)
+    if period == "FY":
+        yr = today.year if today.month >= 4 else today.year - 1
+        return date(yr, 4, 1)
+    if period == "CY":
+        return date(today.year, 1, 1)
+    return date(2000, 1, 1)
+
+
+def _fmt_inr_lead(val: Decimal) -> str:
+    abs_v = abs(val)
+    sign = "−" if val < ZERO else ""
+    if abs_v >= Decimal("10000000"):
+        return f"{sign}₹{(abs_v / Decimal('10000000')):.2f} Cr"
+    if abs_v >= Decimal("100000"):
+        return f"{sign}₹{(abs_v / Decimal('100000')):.2f} L"
+    return f"{sign}₹{abs_v:,.0f}"
+
+
+def get_db(request: Request):
+    cfg: Config = request.app.state.config
+    conn = connect_rw(cfg.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+DbDep = Annotated[sqlite3.Connection, Depends(get_db)]
+
+
+def create_app(config: Config | None = None) -> FastAPI:
+    cfg = config or Config.load()
+    app = FastAPI(title="Chavanni API", version="0.1.0")
+    app.state.config = cfg
+
+    # --- Liveness (unauthenticated, minimal disclosure) ---
+    @app.get("/api/health", response_model=HealthResponse, tags=["health"])
+    def health() -> HealthResponse:
+        return HealthResponse(status="ok")
+
+    # --- Auth routes ---
+    @app.get("/api/auth/status", response_model=AuthStatusResponse, tags=["auth"])
+    def auth_status(request: Request, conn: DbDep) -> AuthStatusResponse:
+        sess = current_session(request, conn, cfg)
+        cnt = int(conn.execute("SELECT count(*) FROM webauthn_credentials").fetchone()[0])
+        return AuthStatusResponse(
+            authenticated=sess is not None,
+            scope=sess.scope if sess else None,
+            has_passkeys=cnt > 0,
+            rp_id=cfg.rp_id,
+            passkey_count=cnt,
+        )
+
+    @app.post("/api/auth/register/options", tags=["auth"])
+    def auth_register_options(
+        body: RegisterOptionsRequest, request: Request, conn: DbDep
+    ) -> dict:
+        check_origin(request, cfg)
+        return begin_registration(
+            request,
+            conn,
+            cfg,
+            bootstrap_token=body.bootstrap_token,
+            label=body.label,
+        )
+
+    @app.post("/api/auth/register/verify", tags=["auth"])
+    def auth_register_verify(
+        body: RegisterVerifyRequest, request: Request, response: Response, conn: DbDep
+    ) -> dict:
+        check_origin(request, cfg)
+        return complete_registration(
+            request,
+            response,
+            conn,
+            cfg,
+            challenge_id=body.challenge_id,
+            credential=body.credential,
+            bootstrap_token=body.bootstrap_token,
+            label=body.label,
+        )
+
+    @app.post("/api/auth/login/options", tags=["auth"])
+    def auth_login_options(request: Request, conn: DbDep) -> dict:
+        check_origin(request, cfg)
+        return begin_authentication(request, conn, cfg)
+
+    @app.post("/api/auth/login/verify", tags=["auth"])
+    def auth_login_verify(
+        body: LoginVerifyRequest, request: Request, response: Response, conn: DbDep
+    ) -> dict:
+        check_origin(request, cfg)
+        return complete_authentication(
+            request,
+            response,
+            conn,
+            cfg,
+            challenge_id=body.challenge_id,
+            credential=body.credential,
+        )
+
+    @app.post("/api/auth/recovery/login", tags=["auth"])
+    def auth_recovery_login(
+        body: RecoveryLoginRequest, request: Request, response: Response, conn: DbDep
+    ) -> dict:
+        check_origin(request, cfg)
+        if not verify_recovery_key(conn, body.recovery_key):
+            raise HTTPException(status_code=401, detail="Invalid recovery key.")
+        sess = create_session(conn, scope="passkey_recovery_only")
+        set_session_cookie(response, cfg, sess)
+        return {
+            "authenticated": True,
+            "scope": "passkey_recovery_only",
+            "message": "Recovery key accepted. Register a new passkey now.",
+        }
+
+    @app.post("/api/auth/logout", tags=["auth"])
+    def auth_logout(request: Request, response: Response, conn: DbDep) -> dict:
+        check_origin(request, cfg)
+        sess = current_session(request, conn, cfg)
+        if sess is not None:
+            with write_tx(conn):
+                conn.execute("DELETE FROM sessions WHERE id = ?", (sess.session_id,))
+        clear_session_cookie(response, cfg)
+        return {"authenticated": False}
+
+    # --- Protected Portfolio API ---
+    @app.get("/api/meta", response_model=MetaResponse, tags=["portfolio"])
+    def get_meta(request: Request, conn: DbDep) -> MetaResponse:
+        require_full_session(request, conn, cfg)
+        pans = [
+            PanDto(pan=r["pan"], label=r["label"], is_primary=bool(r["is_primary"]))
+            for r in conn.execute("SELECT * FROM pans ORDER BY is_primary DESC, label ASC")
+        ]
+        accounts = [
+            AccountDto(
+                id=r["id"],
+                kind=r["kind"],
+                institution=r["institution"],
+                external_id=r["external_id"],
+                owner_pan=r["owner_pan"],
+                status=r["status"],
+            )
+            for r in conn.execute("SELECT * FROM accounts WHERE status = 'active' ORDER BY institution, external_id")
+        ]
+        today = date.today()
+        cur_fy = indian_fy(today)
+        cur_yr = int(cur_fy.split("-")[0])
+        fys = [f"{y}-{(y + 1) % 100:02d}" for y in range(cur_yr, cur_yr - 5, -1)]
+        return MetaResponse(
+            pans=pans,
+            accounts=accounts,
+            available_fys=fys,
+            current_fy=cur_fy,
+            as_of=today.isoformat(),
+        )
+
+    @app.get("/api/overview", response_model=OverviewResponse, tags=["portfolio"])
+    def get_overview(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
+        period: str = Query(default="ALL"),
+    ) -> OverviewResponse:
+        require_full_session(request, conn, cfg)
+        today = date.today()
+        ledger = load_ledger(conn, as_of=today)
+        rep = replay_lots(ledger)
+        holdings_list = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+
+        total_invested = sum((h.cost_basis for h in holdings_list), ZERO)
+        valued = [h for h in holdings_list if h.market_value is not None]
+        net_worth = sum((h.market_value for h in valued), ZERO) if holdings_list else ZERO
+        if holdings_list and not valued:
+            net_worth_opt: Decimal | None = None
+        else:
+            net_worth_opt = net_worth
+
+        total_gain = (net_worth_opt - total_invested) if net_worth_opt is not None else None
+        total_gain_pct = (
+            (total_gain / total_invested * HUNDRED)
+            if total_gain is not None and total_invested > ZERO
+            else None
+        )
+        day_changes = [h.day_change for h in holdings_list if h.day_change is not None]
+        day_change = sum(day_changes, ZERO) if day_changes else None
+        day_chg_pct = (
+            (day_change / (net_worth_opt - day_change) * HUNDRED)
+            if day_change is not None and net_worth_opt is not None and (net_worth_opt - day_change) > ZERO
+            else None
+        )
+
+        start_d = _period_start(period.upper(), today)
+        twr_res = twr_and_series(ledger, start_d, today, pan=pan or None, bucket=bucket)
+        cfs = portfolio_cashflows(
+            ledger,
+            pan=pan or None,
+            bucket=bucket,
+            current_value=net_worth_opt,
+        )
+        xirr_res = xirr(cfs)
+
+        scope_label = (
+            f"PAN {ledger.pans[pan].label}" if pan and pan in ledger.pans else "Family"
+        )
+        if bucket != "all":
+            scope_label = f"{scope_label} · {bucket.replace('_', ' ').title()}"
+
+        if net_worth_opt is None:
+            lead = f"{scope_label} has no priced holdings yet. Sync AMFI NAVs or NSE Bhavcopy to value positions."
+        else:
+            gain_word = "up" if (total_gain_pct or ZERO) >= ZERO else "down"
+            twr_txt = f"{twr_res.twr_pct:.1f}%{' p.a.' if twr_res.annualised else ''}" if twr_res.twr_pct is not None else "—"
+            xirr_txt = f"{xirr_res.rate_pct:.1f}%{' p.a.' if xirr_res.annualised else ''}" if xirr_res.rate_pct is not None else "—"
+            lead = (
+                f"{scope_label} net worth is {_fmt_inr_lead(net_worth_opt)}, "
+                f"{gain_word} {abs(total_gain_pct or ZERO):.1f}% on cost. "
+                f"TWR · portfolio is {twr_txt}; XIRR · your money is {xirr_txt}"
+            )
+            if not lead.endswith("."):
+                lead += "."
+
+        # Freshness chips
+        chips: list[FreshnessChipDto] = []
+        chip_sources = [
+            ("cas_cams", "CAMS/KFintech CAS"),
+            ("zerodha_tradebook", "Zerodha"),
+            ("cdsl_dpc9", "CDSL DPC9"),
+        ]
+        for sk, label in chip_sources:
+            last_d = ledger.import_latest_dates.get(sk)
+            age = (today - last_d).days if last_d else None
+            thresh = cfg.staleness_days.get(sk, 35)
+            chips.append(
+                FreshnessChipDto(
+                    source_kind=sk,
+                    label=label,
+                    last_date=last_d.isoformat() if last_d else None,
+                    age_days=age,
+                    stale=(age is None or age > thresh),
+                )
+            )
+        # Feed freshness chips
+        for jname, label, thresh in [
+            ("sync-nav", "AMFI NAV", cfg.staleness_days.get("amfi_nav", 3)),
+            ("sync-bhavcopy", "NSE Bhavcopy", cfg.staleness_days.get("nse_bhavcopy", 4)),
+        ]:
+            jrow = conn.execute(
+                "SELECT substr(finished_at, 1, 10) AS d FROM job_runs WHERE job_name = ? AND status = 'ok' ORDER BY id DESC LIMIT 1",
+                (jname,),
+            ).fetchone()
+            ld = date.fromisoformat(jrow["d"]) if jrow and jrow["d"] else None
+            age = (today - ld).days if ld else None
+            chips.append(
+                FreshnessChipDto(
+                    source_kind=jname,
+                    label=label,
+                    last_date=ld.isoformat() if ld else None,
+                    age_days=age,
+                    stale=(age is None or age > thresh),
+                )
+            )
+
+        # Allocation table
+        lt = compute_look_through(ledger, pan=pan or None, bucket=bucket, holdings_list=holdings_list)
+        alloc_map: dict[str, dict[str, Decimal]] = {}
+        for h in holdings_list:
+            lbl = (
+                "Equity Mutual Funds"
+                if h.kind == "mutual_fund" and h.scheme_basis == "equity_oriented"
+                else (
+                    "Debt & Liquid MFs"
+                    if h.kind == "mutual_fund" and h.scheme_basis == "specified_mf"
+                    else (
+                        "Direct Stocks & ETFs"
+                        if h.kind in ("equity", "etf") and h.scheme_basis == "equity_oriented"
+                        else ("Gold & SGB" if h.kind == "sgb" or "gold" in (h.category or "").lower() else "Provident & Fixed (EPF/PPF)")
+                    )
+                )
+            )
+            entry = alloc_map.setdefault(lbl, {"cost": ZERO, "val": ZERO, "day": ZERO})
+            entry["cost"] += h.cost_basis
+            entry["val"] += h.market_value or ZERO
+            entry["day"] += h.day_change or ZERO
+
+        alloc_rows: list[AllocationRowDto] = []
+        tot_v = sum((v["val"] for v in alloc_map.values()), ZERO)
+        for lbl, d in sorted(alloc_map.items(), key=lambda x: x[1]["val"], reverse=True):
+            ug = d["val"] - d["cost"]
+            ug_pct = (ug / d["cost"] * HUNDRED) if d["cost"] > ZERO else None
+            pct = (d["val"] / tot_v * HUNDRED) if tot_v > ZERO else ZERO
+            alloc_rows.append(
+                AllocationRowDto(
+                    label=lbl,
+                    cost_basis=_s(d["cost"]) or "0.00",
+                    market_value=_s(d["val"]),
+                    pct=f"{pct:.1f}",
+                    day_change=_s(d["day"]) if d["day"] != ZERO else None,
+                    unrealized_gain=_s(ug),
+                    unrealized_gain_pct=_s(ug_pct, 1),
+                )
+            )
+
+        # Recent events (top 12)
+        recent: list[RecentEventDto] = []
+        for ev in reversed(ledger.events):
+            acc = ledger.accounts[ev.account_id]
+            inst = ledger.instruments[ev.instrument_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            if bucket != "all" and inst.bucket != bucket:
+                continue
+            recent.append(
+                RecentEventDto(
+                    id=ev.id,
+                    trade_date=ev.trade_date.isoformat(),
+                    event_type=ev.event_type,
+                    instrument_id=inst.id,
+                    instrument_name=inst.name,
+                    account_label=f"{acc.institution} · {acc.external_id}",
+                    owner_pan=acc.owner_pan,
+                    quantity=f"{ev.quantity:.4f}",
+                    price=_s(ev.price) or "0.00",
+                    amount=_s(ev.amount) or "0.00",
+                    fees=_s(ev.fees) or "0.00",
+                    source_kind=ev.source_kind,
+                )
+            )
+            if len(recent) >= 12:
+                break
+
+        dismissed = {
+            r["note_key"]: (r["action"], r["until_date"])
+            for r in conn.execute("SELECT * FROM dismissed_notes")
+        }
+        notes = compute_risk_notes(
+            ledger, cfg, dismissed=dismissed, pan=pan or None, holdings_list=holdings_list, lookthrough=lt
+        )
+
+        return OverviewResponse(
+            as_of=today.isoformat(),
+            scope_label=scope_label,
+            net_worth=_s(net_worth_opt),
+            total_invested=_s(total_invested) or "0.00",
+            total_gain=_s(total_gain),
+            total_gain_pct=_s(total_gain_pct, 1),
+            day_change=_s(day_change),
+            day_change_pct=_s(day_chg_pct, 1),
+            twr_pct=_s(twr_res.twr_pct, 1),
+            twr_annualised=twr_res.annualised,
+            benchmark_twr_pct=_s(twr_res.benchmark_twr_pct, 1),
+            xirr_pct=_s(xirr_res.rate_pct, 1),
+            xirr_annualised=xirr_res.annualised,
+            xirr_multi_root_warning=xirr_res.multi_root_warning,
+            lead_sentence=lead,
+            freshness_chips=chips,
+            allocation_rows=alloc_rows,
+            twr_series=[
+                TwrPointDto(
+                    as_of=p.as_of.isoformat(),
+                    portfolio_value=_s(p.portfolio_value) or "0.00",
+                    invested=_s(p.invested) or "0.00",
+                    twr_pct=_s(p.twr_pct, 1) or "0.0",
+                    benchmark_pct=_s(p.benchmark_pct, 1),
+                )
+                for p in twr_res.points
+            ],
+            recent_events=recent,
+            risk_notes=[
+                RiskNoteDto(
+                    note_key=n.note_key,
+                    severity=n.severity,
+                    title=n.title,
+                    body=n.body,
+                    link_path=n.link_path,
+                    link_label=n.link_label,
+                )
+                for n in notes
+            ],
+        )
+
+    @app.get("/api/holdings", response_model=list[HoldingDto], tags=["portfolio"])
+    def get_holdings(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
+    ) -> list[HoldingDto]:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rows = compute_holdings(ledger, pan=pan or None, bucket=bucket)
+        return [
+            HoldingDto(
+                instrument_id=h.instrument_id,
+                isin=h.isin,
+                amfi_code=h.amfi_code,
+                ticker=h.ticker,
+                name=h.name,
+                kind=h.kind,
+                bucket=h.bucket,
+                amc=h.amc,
+                category=h.category,
+                sub_category=h.sub_category,
+                plan_type=h.plan_type,
+                sector=h.sector,
+                market_cap=h.market_cap,
+                ter=_s(h.ter),
+                units=f"{h.units:.4f}",
+                avg_cost=_s(h.avg_cost),
+                cost_basis=_s(h.cost_basis) or "0.00",
+                latest_price=_s(h.latest_price),
+                price_date=h.price_date.isoformat() if h.price_date else None,
+                price_source=h.price_source,
+                market_value=_s(h.market_value),
+                day_change=_s(h.day_change),
+                day_change_pct=_s(h.day_change_pct, 1),
+                unrealized_gain=_s(h.unrealized_gain),
+                unrealized_gain_pct=_s(h.unrealized_gain_pct, 1),
+                xirr_pct=_s(h.xirr_pct, 1),
+                xirr_annualised=h.xirr_annualised,
+                owner_pans=list(h.owner_pans),
+                scheme_basis=h.scheme_basis,
+            )
+            for h in rows
+        ]
+
+    @app.get("/api/holdings/{instrument_id}", response_model=HoldingDetailResponse, tags=["portfolio"])
+    def get_holding_detail(
+        instrument_id: int,
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+    ) -> HoldingDetailResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        if instrument_id not in ledger.instruments:
+            raise HTTPException(status_code=404, detail="Instrument not found.")
+        rep = replay_lots(ledger)
+        hs = [h for h in compute_holdings(ledger, rep, pan=pan or None) if h.instrument_id == instrument_id]
+        if not hs:
+            raise HTTPException(status_code=404, detail="No active holding for this instrument in current scope.")
+        h = hs[0]
+        cur_px = h.latest_price
+        lots_out: list[LotDto] = []
+        for lot in rep.open_lots:
+            if lot.instrument_id != instrument_id or lot.remaining_units <= ZERO:
+                continue
+            if pan and lot.owner_pan != pan:
+                continue
+            acc = ledger.accounts[lot.account_id]
+            days = (ledger.as_of - lot.acq_date).days
+            term = "LTCG" if (h.scheme_basis == "equity_oriented" and days > 365) or (h.scheme_basis != "equity_oriented" and days > 730) else "STCG"
+            mv = (lot.remaining_units * cur_px) if cur_px is not None else None
+            cost = lot.remaining_cost + lot.remaining_fees
+            lots_out.append(
+                LotDto(
+                    lot_id=lot.lot_id,
+                    account_id=lot.account_id,
+                    account_label=f"{acc.institution} · {acc.external_id}",
+                    owner_pan=lot.owner_pan,
+                    instrument_id=instrument_id,
+                    instrument_name=h.name,
+                    isin=h.isin,
+                    kind=h.kind,
+                    acq_date=lot.acq_date.isoformat(),
+                    event_type=lot.event_type,
+                    original_units=f"{lot.original_units:.4f}",
+                    remaining_units=f"{lot.remaining_units:.4f}",
+                    unit_cost=_s(lot.unit_cost) or "0.00",
+                    remaining_cost=_s(lot.remaining_cost) or "0.00",
+                    remaining_fees=_s(lot.remaining_fees) or "0.00",
+                    holding_days=days,
+                    term_status=term,
+                    market_value=_s(mv),
+                    unrealized_gain=_s(mv - cost) if mv is not None else None,
+                )
+            )
+
+        evs_out: list[RecentEventDto] = []
+        for ev in reversed(ledger.events):
+            if ev.instrument_id != instrument_id:
+                continue
+            acc = ledger.accounts[ev.account_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            evs_out.append(
+                RecentEventDto(
+                    id=ev.id,
+                    trade_date=ev.trade_date.isoformat(),
+                    event_type=ev.event_type,
+                    instrument_id=instrument_id,
+                    instrument_name=h.name,
+                    account_label=f"{acc.institution} · {acc.external_id}",
+                    owner_pan=acc.owner_pan,
+                    quantity=f"{ev.quantity:.4f}",
+                    price=_s(ev.price) or "0.00",
+                    amount=_s(ev.amount) or "0.00",
+                    fees=_s(ev.fees) or "0.00",
+                    source_kind=ev.source_kind,
+                )
+            )
+
+        px_hist = [
+            PricePointDto(as_of=p.as_of.isoformat(), price=_s(p.price) or "0.00", source=p.source)
+            for p in ledger.prices_by_inst.get(instrument_id, [])[-120:]
+        ]
+        cas = [
+            CorporateActionDto(
+                id=ca.id,
+                action_kind=ca.action_kind,
+                ex_date=ca.ex_date.isoformat(),
+                ratio_num=str(ca.ratio_num),
+                ratio_den=str(ca.ratio_den),
+                source=ca.source,
+            )
+            for ca in ledger.corporate_actions.get(instrument_id, [])
+        ]
+        fmv18 = ledger.nav_2018.get(instrument_id)
+
+        return HoldingDetailResponse(
+            holding=HoldingDto(
+                instrument_id=h.instrument_id,
+                isin=h.isin,
+                amfi_code=h.amfi_code,
+                ticker=h.ticker,
+                name=h.name,
+                kind=h.kind,
+                bucket=h.bucket,
+                amc=h.amc,
+                category=h.category,
+                sub_category=h.sub_category,
+                plan_type=h.plan_type,
+                sector=h.sector,
+                market_cap=h.market_cap,
+                ter=_s(h.ter),
+                units=f"{h.units:.4f}",
+                avg_cost=_s(h.avg_cost),
+                cost_basis=_s(h.cost_basis) or "0.00",
+                latest_price=_s(h.latest_price),
+                price_date=h.price_date.isoformat() if h.price_date else None,
+                price_source=h.price_source,
+                market_value=_s(h.market_value),
+                day_change=_s(h.day_change),
+                day_change_pct=_s(h.day_change_pct, 1),
+                unrealized_gain=_s(h.unrealized_gain),
+                unrealized_gain_pct=_s(h.unrealized_gain_pct, 1),
+                xirr_pct=_s(h.xirr_pct, 1),
+                xirr_annualised=h.xirr_annualised,
+                owner_pans=list(h.owner_pans),
+                scheme_basis=h.scheme_basis,
+            ),
+            lots=lots_out,
+            events=evs_out,
+            price_history=px_hist,
+            corporate_actions=cas,
+            fmv_2018_01_31=_s(fmv18) if fmv18 is not None else None,
+        )
+
+    @app.get("/api/lots", response_model=list[LotDto], tags=["portfolio"])
+    def get_lots(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
+    ) -> list[LotDto]:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rep = replay_lots(ledger)
+        holdings_map = {h.instrument_id: h for h in compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)}
+        out: list[LotDto] = []
+        for lot in rep.open_lots:
+            if pan and lot.owner_pan != pan:
+                continue
+            if lot.remaining_units <= ZERO:
+                continue
+            h = holdings_map.get(lot.instrument_id)
+            if h is None:
+                continue
+            acc = ledger.accounts[lot.account_id]
+            days = (ledger.as_of - lot.acq_date).days
+            term = "LTCG" if (h.scheme_basis == "equity_oriented" and days > 365) or (h.scheme_basis != "equity_oriented" and days > 730) else "STCG"
+            mv = (lot.remaining_units * h.latest_price) if h.latest_price is not None else None
+            cost = lot.remaining_cost + lot.remaining_fees
+            out.append(
+                LotDto(
+                    lot_id=lot.lot_id,
+                    account_id=lot.account_id,
+                    account_label=f"{acc.institution} · {acc.external_id}",
+                    owner_pan=lot.owner_pan,
+                    instrument_id=lot.instrument_id,
+                    instrument_name=h.name,
+                    isin=h.isin,
+                    kind=h.kind,
+                    acq_date=lot.acq_date.isoformat(),
+                    event_type=lot.event_type,
+                    original_units=f"{lot.original_units:.4f}",
+                    remaining_units=f"{lot.remaining_units:.4f}",
+                    unit_cost=_s(lot.unit_cost) or "0.00",
+                    remaining_cost=_s(lot.remaining_cost) or "0.00",
+                    remaining_fees=_s(lot.remaining_fees) or "0.00",
+                    holding_days=days,
+                    term_status=term,
+                    market_value=_s(mv),
+                    unrealized_gain=_s(mv - cost) if mv is not None else None,
+                )
+            )
+        out.sort(key=lambda r: (r.acq_date, r.instrument_name))
+        return out
+
+    @app.get("/api/events", response_model=list[RecentEventDto], tags=["portfolio"])
+    def get_events(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
+        limit: int = Query(default=200, le=1000),
+    ) -> list[RecentEventDto]:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        out: list[RecentEventDto] = []
+        for ev in reversed(ledger.events):
+            acc = ledger.accounts[ev.account_id]
+            inst = ledger.instruments[ev.instrument_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            if bucket != "all" and inst.bucket != bucket:
+                continue
+            out.append(
+                RecentEventDto(
+                    id=ev.id,
+                    trade_date=ev.trade_date.isoformat(),
+                    event_type=ev.event_type,
+                    instrument_id=inst.id,
+                    instrument_name=inst.name,
+                    account_label=f"{acc.institution} · {acc.external_id}",
+                    owner_pan=acc.owner_pan,
+                    quantity=f"{ev.quantity:.4f}",
+                    price=_s(ev.price) or "0.00",
+                    amount=_s(ev.amount) or "0.00",
+                    fees=_s(ev.fees) or "0.00",
+                    source_kind=ev.source_kind,
+                )
+            )
+            if len(out) >= limit:
+                break
+        return out
+
+    @app.get("/api/reconcile", response_model=list[ReconcileRowDto], tags=["reconcile"])
+    def get_reconcile(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+    ) -> list[ReconcileRowDto]:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rows = compute_reconcile(ledger, pan=pan or None)
+        return [
+            ReconcileRowDto(
+                account_id=r.account_id,
+                account_label=r.account_label,
+                owner_pan=r.owner_pan,
+                instrument_id=r.instrument_id,
+                instrument_name=r.instrument_name,
+                isin=r.isin,
+                as_of=r.as_of.isoformat(),
+                source_kind=r.source_kind,
+                reported_units=f"{r.reported_units:.4f}",
+                computed_units=f"{r.computed_units:.4f}",
+                diff_units=f"{r.diff_units:.4f}",
+                reported_value=_s(r.reported_value),
+                status=r.status,
+            )
+            for r in rows
+        ]
+
+    @app.get("/api/gains", response_model=GainsResponse, tags=["tax"])
+    def get_gains(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default="2026-27"),
+        pan: str = Query(...),
+    ) -> GainsResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rep = realized_gains(ledger, fy, pan)
+        return GainsResponse(
+            fy=rep.fy,
+            pan=rep.pan,
+            rows=[
+                RealizedGainRowDto(
+                    sell_event_id=r.sell_event_id,
+                    lot_id=r.lot_id,
+                    account_label=r.account_label,
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    scheme_basis=r.scheme_basis,
+                    acq_date=r.acq_date.isoformat(),
+                    sell_date=r.sell_date.isoformat(),
+                    holding_days=r.holding_days,
+                    units=f"{r.units:.4f}",
+                    actual_cost=_s(r.actual_cost) or "0.00",
+                    fmv_2018_total=_s(r.fmv_2018_total),
+                    grandfathered=r.grandfathered,
+                    cost_of_acquisition=_s(r.cost_of_acquisition) or "0.00",
+                    sale_consideration=_s(r.sale_consideration) or "0.00",
+                    transfer_expenses=_s(r.transfer_expenses) or "0.00",
+                    stt=_s(r.stt) or "0.00",
+                    gain=_s(r.gain) or "0.00",
+                    term=r.term,
+                    section=r.section,
+                    tax_rate_pct=_s(r.tax_rate_pct, 1),
+                    rule_version=r.rule_version,
+                )
+                for r in rep.rows
+            ],
+            stcg_111a_gain=_s(rep.stcg_111a_gain) or "0.00",
+            stcg_slab_gain=_s(rep.stcg_slab_gain) or "0.00",
+            ltcg_112a_gain=_s(rep.ltcg_112a_gain) or "0.00",
+            ltcg_112_gain=_s(rep.ltcg_112_gain) or "0.00",
+            exempt_gain=_s(rep.exempt_gain) or "0.00",
+            ltcg_112a_exemption_limit=_s(rep.ltcg_112a_exemption_limit) or "125000.00",
+            ltcg_112a_exemption_used=_s(rep.ltcg_112a_exemption_used) or "0.00",
+            ltcg_112a_taxable=_s(rep.ltcg_112a_taxable) or "0.00",
+            ltcg_112a_headroom=_s(rep.ltcg_112a_headroom) or "0.00",
+            estimated_stcg_111a_tax=_s(rep.estimated_stcg_111a_tax) or "0.00",
+            estimated_ltcg_112a_tax=_s(rep.estimated_ltcg_112a_tax) or "0.00",
+            estimated_ltcg_112_tax=_s(rep.estimated_ltcg_112_tax) or "0.00",
+        )
+
+    @app.get("/api/gains/schedule-112a.csv", tags=["tax"])
+    def get_schedule_112a_csv(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default="2026-27"),
+        pan: str = Query(...),
+    ) -> PlainTextResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rep = realized_gains(ledger, fy, pan)
+        csv_text = export_schedule_112a_csv(rep)
+        return PlainTextResponse(
+            content=csv_text,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="schedule_112a_{pan}_{fy}.csv"'
+            },
+        )
+
+    @app.get("/api/gains/harvest", response_model=TaxHarvestResponse, tags=["tax"])
+    def get_tax_harvest(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default="2026-27"),
+        pan: str = Query(...),
+    ) -> TaxHarvestResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        res = tax_harvesting(ledger, fy, pan)
+
+        def _map_cand(c) -> HarvestCandidateDto:
+            return HarvestCandidateDto(
+                lot_id=c.lot_id,
+                instrument_id=c.instrument_id,
+                instrument_name=c.instrument_name,
+                isin=c.isin,
+                kind=c.kind,
+                account_label=c.account_label,
+                acq_date=c.acq_date.isoformat(),
+                holding_days=c.holding_days,
+                units=f"{c.units:.4f}",
+                cost_basis=_s(c.cost_basis) or "0.00",
+                market_value=_s(c.market_value) or "0.00",
+                unrealized_gain=_s(c.unrealized_gain) or "0.00",
+                term=c.term,
+                eligible_for=c.eligible_for,
+            )
+
+        return TaxHarvestResponse(
+            fy=res.fy,
+            pan=res.pan,
+            ltcg_112a_realized=_s(res.ltcg_112a_realized) or "0.00",
+            ltcg_112a_limit=_s(res.ltcg_112a_limit) or "125000.00",
+            ltcg_112a_headroom=_s(res.ltcg_112a_headroom) or "0.00",
+            stcg_realized=_s(res.stcg_realized) or "0.00",
+            gain_harvest_candidates=[_map_cand(c) for c in res.gain_harvest_candidates],
+            loss_harvest_candidates=[_map_cand(c) for c in res.loss_harvest_candidates],
+        )
+
+    @app.get("/api/analytics/look-through", response_model=LookThroughResponse, tags=["analytics"])
+    def get_look_through(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
+    ) -> LookThroughResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        lt = compute_look_through(ledger, pan=pan or None, bucket=bucket)
+        return LookThroughResponse(
+            total_equity_value=_s(lt.total_equity_value) or "0.00",
+            total_portfolio_value=_s(lt.total_portfolio_value) or "0.00",
+            effective_stocks=_s(lt.effective_stocks, 1),
+            top_10_concentration_pct=_s(lt.top_10_concentration_pct, 1),
+            underlying_stocks=[
+                UnderlyingStockDto(
+                    isin=u.isin,
+                    name=u.name,
+                    sector=u.sector,
+                    market_cap=u.market_cap,
+                    direct_value=_s(u.direct_value) or "0.00",
+                    mf_value=_s(u.mf_value) or "0.00",
+                    total_value=_s(u.total_value) or "0.00",
+                    direct_pct=_s(u.direct_pct) or "0.00",
+                    mf_pct=_s(u.mf_pct) or "0.00",
+                    total_pct=_s(u.total_pct) or "0.00",
+                    fund_names=list(u.fund_names),
+                )
+                for u in lt.underlying_stocks
+            ],
+            mf_schemes=[
+                {"instrument_id": sid, "name": sname, "market_value": _s(sval)}
+                for sid, sname, sval in lt.mf_schemes
+            ],
+            overlap_matrix=[
+                OverlapCellDto(
+                    scheme_a_id=c.scheme_a_id,
+                    scheme_a_name=c.scheme_a_name,
+                    scheme_b_id=c.scheme_b_id,
+                    scheme_b_name=c.scheme_b_name,
+                    overlap_pct=_s(c.overlap_pct, 1) or "0.0",
+                    common_stocks=c.common_stocks,
+                )
+                for c in lt.overlap_matrix
+            ],
+            asset_allocation=[
+                BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=_s(s.pct, 1) or "0.0")
+                for s in lt.asset_allocation
+            ],
+            sector_allocation=[
+                BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=_s(s.pct, 1) or "0.0")
+                for s in lt.sector_allocation
+            ],
+            market_cap_allocation=[
+                BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=_s(s.pct, 1) or "0.0")
+                for s in lt.market_cap_allocation
+            ],
+            plan_audit=[
+                PlanAuditRowDto(
+                    instrument_id=p.instrument_id,
+                    scheme_name=p.scheme_name,
+                    isin=p.isin,
+                    plan_type=p.plan_type,
+                    market_value=_s(p.market_value) or "0.00",
+                    ter=_s(p.ter),
+                    estimated_annual_drag=_s(p.estimated_annual_drag),
+                )
+                for p in lt.plan_audit
+            ],
+            regular_plan_value=_s(lt.regular_plan_value) or "0.00",
+            estimated_annual_commission_drag=_s(lt.estimated_annual_commission_drag) or "0.00",
+        )
+
+    # --- Inbox / Ingestion ---
+    @app.post("/api/imports/preview", response_model=ImportPreviewResponse, tags=["imports"])
+    def api_import_preview(
+        request: Request,
+        conn: DbDep,
+        file: Annotated[UploadFile, File()],
+        password: Annotated[str | None, Form()] = None,
+        source_kind: Annotated[str | None, Form()] = None,
+        force_reparse: Annotated[bool, Form()] = False,
+    ) -> ImportPreviewResponse:
+        require_full_session(request, conn, cfg)
+        raw = file.file.read()
+        try:
+            prev = preview_import(
+                conn,
+                raw,
+                file.filename or "upload.dat",
+                password=password,
+                source_kind=source_kind or None,
+                force_reparse=force_reparse,
+            )
+        except (IngestionError, Exception) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        token = secrets.token_urlsafe(18)
+        with _PREVIEW_LOCK:
+            now = datetime.now(UTC)
+            expired = [k for k, (_, _, ts) in _PREVIEW_CACHE.items() if now - ts > timedelta(minutes=30)]
+            for k in expired:
+                _PREVIEW_CACHE.pop(k, None)
+            _PREVIEW_CACHE[token] = (prev, raw, now)
+
+        return ImportPreviewResponse(
+            preview_token=token,
+            file_sha256=prev.file_sha256,
+            filename=prev.filename,
+            source_kind=prev.source_kind,
+            parser_version=prev.parser_version,
+            already_imported=prev.already_imported,
+            existing_import_id=prev.existing_import_id,
+            new_count=prev.new_count,
+            duplicate_count=prev.duplicate_count,
+            conflict_count=prev.conflict_count,
+            snapshot_count=len(prev.snapshots),
+            unconfirmed_accounts=[
+                UnconfirmedAccountDto(
+                    account_key=u.account_key,
+                    institution=u.institution,
+                    external_id=u.external_id,
+                    kind=u.kind,
+                    detected_pan=u.detected_pan,
+                    existing_pan=u.existing_pan,
+                    holding_pattern=u.holding_pattern,
+                    needs_confirmation=u.needs_confirmation,
+                    is_secondary_joint_copy=u.is_secondary_joint_copy,
+                )
+                for u in prev.unconfirmed_accounts
+            ],
+            diff_events=[
+                DiffEventDto(
+                    status=d.status,
+                    reason=d.reason,
+                    account_key=d.account_key,
+                    account_label=d.account_label,
+                    instrument_key=d.instrument_key,
+                    instrument_name=d.instrument_name,
+                    isin=d.isin,
+                    event_type=d.event_type,
+                    trade_date=d.trade_date.isoformat(),
+                    quantity=f"{d.quantity:.4f}",
+                    price=_s(d.price) or "0.00",
+                    amount=_s(d.amount) or "0.00",
+                    fees=_s(d.fees) or "0.00",
+                )
+                for d in prev.diff_events
+            ],
+            warnings=prev.warnings,
+        )
+
+    @app.post("/api/imports/commit", response_model=ImportCommitResponse, tags=["imports"])
+    def api_import_commit(
+        body: CommitImportRequest, request: Request, conn: DbDep
+    ) -> ImportCommitResponse:
+        require_full_session(request, conn, cfg)
+        with _PREVIEW_LOCK:
+            entry = _PREVIEW_CACHE.pop(body.preview_token, None)
+        if entry is None:
+            raise HTTPException(status_code=400, detail="Import preview expired. Please upload the file again.")
+        prev, raw, _ = entry
+        try:
+            res = commit_import(
+                conn,
+                cfg,
+                prev,
+                raw,
+                pan_confirmations=body.pan_confirmations,
+                include_conflicts=body.include_conflicts,
+            )
+        except IngestionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ImportCommitResponse(
+            import_file_id=res.import_file_id,
+            file_sha256=res.file_sha256,
+            already_imported=res.already_imported,
+            inserted_events=res.inserted_events,
+            skipped_duplicates=res.skipped_duplicates,
+            inserted_snapshots=res.inserted_snapshots,
+            warnings=res.warnings,
+        )
+
+    @app.get("/api/imports", response_model=list[ImportFileDto], tags=["imports"])
+    def list_imports(request: Request, conn: DbDep) -> list[ImportFileDto]:
+        require_full_session(request, conn, cfg)
+        rows = conn.execute(
+            """
+            SELECT f.id, f.filename, f.source_kind, f.parser_version, f.imported_at, f.status,
+                   (SELECT count(*) FROM ledger_events le WHERE le.import_file_id = f.id AND le.event_type != 'REVERSAL') AS cnt
+            FROM import_files f
+            ORDER BY f.id DESC
+            """
+        ).fetchall()
+        return [
+            ImportFileDto(
+                id=r["id"],
+                filename=r["filename"],
+                source_kind=r["source_kind"],
+                parser_version=r["parser_version"],
+                imported_at=r["imported_at"],
+                status=r["status"],
+                event_count=int(r["cnt"]),
+            )
+            for r in rows
+        ]
+
+    @app.post("/api/imports/{import_file_id}/reverse", tags=["imports"])
+    def api_reverse_import(import_file_id: int, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        cnt = reverse_import(conn, import_file_id)
+        return {"import_file_id": import_file_id, "reversed_events": cnt}
+
+    @app.post("/api/manual-events", tags=["portfolio"])
+    def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        now = datetime.now(UTC).isoformat()
+        pan = body.pan.strip().upper()
+        ext_id = body.account_external_id or f"MANUAL-{pan[-4:]}"
+        acc_kind = "fixed_income" if body.kind in ("epf", "ppf", "custom") else "demat"
+
+        with write_tx(conn):
+            if conn.execute("SELECT 1 FROM pans WHERE pan = ?", (pan,)).fetchone() is None:
+                is_first = conn.execute("SELECT count(*) FROM pans").fetchone()[0] == 0
+                conn.execute(
+                    "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, ?, ?)",
+                    (pan, f"Member {pan[-4:]}", 1 if is_first else 0, now),
+                )
+            acc = conn.execute(
+                "SELECT id FROM accounts WHERE kind = ? AND institution = ? AND external_id = ? AND status = 'active'",
+                (acc_kind, body.account_institution, ext_id),
+            ).fetchone()
+            if acc is None:
+                acc_id = int(
+                    conn.execute(
+                        """
+                        INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, owner_confirmed_at, status, created_at)
+                        VALUES (?, ?, ?, ?, 'single', ?, 'active', ?)
+                        """,
+                        (acc_kind, body.account_institution, ext_id, pan, now, now),
+                    ).lastrowid
+                )
+            else:
+                acc_id = int(acc["id"])
+
+            inst = None
+            if body.isin:
+                inst = conn.execute("SELECT id FROM instruments WHERE isin = ?", (body.isin.upper(),)).fetchone()
+            if inst is None and body.ticker:
+                inst = conn.execute(
+                    "SELECT id FROM instruments WHERE ticker = ? AND kind = ?",
+                    (body.ticker.upper(), body.kind),
+                ).fetchone()
+            if inst is None:
+                inst_id = int(
+                    conn.execute(
+                        """
+                        INSERT INTO instruments (kind, isin, ticker, exchange, name, currency)
+                        VALUES (?, ?, ?, ?, ?, 'INR')
+                        """,
+                        (
+                            body.kind,
+                            body.isin.upper() if body.isin else None,
+                            body.ticker.upper() if body.ticker else None,
+                            "NSE" if body.kind in ("equity", "etf", "sgb") else None,
+                            body.name.strip(),
+                        ),
+                    ).lastrowid
+                )
+                basis = "equity_oriented" if body.kind in ("equity", "etf") else "other"
+                conn.execute(
+                    "INSERT OR IGNORE INTO scheme_classification (instrument_id, effective_from, basis, source) VALUES (?, '1990-01-01', ?, 'manual')",
+                    (inst_id, basis),
+                )
+            else:
+                inst_id = int(inst["id"])
+
+            dkey = hashlib.sha256(
+                f"MANUAL|{acc_id}|{inst_id}|{body.event_type}|{body.trade_date}|{body.quantity}|{body.amount}|{now}".encode()
+            ).hexdigest()[:32]
+            ev_id = int(
+                conn.execute(
+                    """
+                    INSERT INTO ledger_events (
+                        event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees,
+                        currency, source_kind, dedup_key, occurrence_index, detail, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INR', 'manual', ?, 0, '{}', ?)
+                    """,
+                    (
+                        body.event_type.upper(),
+                        acc_id,
+                        inst_id,
+                        body.trade_date,
+                        body.quantity,
+                        body.price,
+                        body.amount,
+                        body.fees,
+                        dkey,
+                        now,
+                    ),
+                ).lastrowid
+            )
+        return {"event_id": ev_id, "instrument_id": inst_id, "account_id": acc_id}
+
+    @app.post("/api/corporate-actions", tags=["portfolio"])
+    def add_corporate_action(body: CorporateActionRequest, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        now = datetime.now(UTC).isoformat()
+        with write_tx(conn):
+            cur = conn.execute(
+                """
+                INSERT INTO corporate_actions (
+                    instrument_id, action_kind, ex_date, ratio_num, ratio_den, detail, source, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 'manual', ?)
+                ON CONFLICT(instrument_id, action_kind, ex_date) DO UPDATE SET
+                    ratio_num = excluded.ratio_num,
+                    ratio_den = excluded.ratio_den,
+                    detail = excluded.detail
+                """,
+                (
+                    body.instrument_id,
+                    body.action_kind.upper(),
+                    body.ex_date,
+                    body.ratio_num,
+                    body.ratio_den,
+                    json.dumps({"retained_cost_pct": body.retained_cost_pct}),
+                    now,
+                ),
+            )
+        return {"id": int(cur.lastrowid), "status": "saved"}
+
+    @app.get("/api/jobs", response_model=list[JobRunDto], tags=["jobs"])
+    def list_jobs(request: Request, conn: DbDep) -> list[JobRunDto]:
+        require_full_session(request, conn, cfg)
+        rows = conn.execute("SELECT * FROM job_runs ORDER BY id DESC LIMIT 40").fetchall()
+        return [
+            JobRunDto(
+                id=r["id"],
+                job_name=r["job_name"],
+                status=r["status"],
+                started_at=r["started_at"],
+                finished_at=r["finished_at"],
+                summary=r["summary"] or "{}",
+                error=r["error"],
+            )
+            for r in rows
+        ]
+
+    @app.post("/api/jobs/{job_name}/run", tags=["jobs"])
+    def trigger_job(job_name: str, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        if job_name not in JOBS:
+            raise HTTPException(status_code=404, detail=f"Unknown job '{job_name}'.")
+        try:
+            res = run_job(cfg, job_name)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {"job_name": res.job_name, "status": res.status, "summary": res.summary}
+
+    @app.post("/api/notes/{note_key:path}/dismiss", tags=["portfolio"])
+    def dismiss_note(note_key: str, body: NoteActionRequest, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        now = datetime.now(UTC).isoformat()
+        until = (
+            (date.today() + timedelta(days=body.snooze_days)).isoformat()
+            if body.action == "snooze"
+            else None
+        )
+        with write_tx(conn):
+            conn.execute(
+                """
+                INSERT INTO dismissed_notes (note_key, action, until_date, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(note_key) DO UPDATE SET
+                    action = excluded.action,
+                    until_date = excluded.until_date,
+                    updated_at = excluded.updated_at
+                """,
+                (note_key, body.action, until, now),
+            )
+        return {"note_key": note_key, "action": body.action, "until_date": until}
+
+    @app.get("/api/instruments/search", tags=["portfolio"])
+    def search_instruments(
+        request: Request,
+        conn: DbDep,
+        q: str = Query(default="", max_length=100),
+    ) -> list[dict]:
+        require_full_session(request, conn, cfg)
+        like = f"%{q.strip()}%"
+        rows = conn.execute(
+            """
+            SELECT id, kind, isin, ticker, exchange, name, plan_type
+            FROM instruments
+            WHERE kind != 'benchmark'
+              AND (? = '%%' OR name LIKE ? OR isin LIKE ? OR ticker LIKE ?)
+            ORDER BY name ASC
+            LIMIT 25
+            """,
+            (like, like, like, like),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    @app.get("/api/export/ledger.csv", tags=["portfolio"])
+    def export_ledger_csv(
+        request: Request,
+        conn: DbDep,
+        pan: str | None = Query(default=None),
+    ) -> PlainTextResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "id",
+                "trade_date",
+                "event_type",
+                "owner_pan",
+                "account",
+                "instrument",
+                "isin",
+                "kind",
+                "quantity",
+                "price",
+                "amount",
+                "fees",
+                "source_kind",
+            ]
+        )
+        for ev in ledger.events:
+            acc = ledger.accounts[ev.account_id]
+            inst = ledger.instruments[ev.instrument_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            writer.writerow(
+                [
+                    ev.id,
+                    ev.trade_date.isoformat(),
+                    ev.event_type,
+                    acc.owner_pan or "",
+                    f"{acc.institution} · {acc.external_id}",
+                    inst.name,
+                    inst.isin or "",
+                    inst.kind,
+                    str(ev.quantity),
+                    str(ev.price),
+                    str(ev.amount),
+                    str(ev.fees),
+                    ev.source_kind,
+                ]
+            )
+        return PlainTextResponse(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="chavanni_ledger.csv"'},
+        )
+
+    # --- Static SPA & fallback ---
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="spa-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str) -> Response:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        index = STATIC_DIR / "index.html"
+        if index.is_file():
+            return FileResponse(index)
+        return PlainTextResponse("Chavanni frontend not built yet. Run pnpm --dir frontend build.", status_code=200)
+
+    return app
