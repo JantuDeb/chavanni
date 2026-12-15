@@ -1,4 +1,4 @@
-"""SQLite WAL database schema — Chavanni v1."""
+-- SQLite WAL database schema — Chavanni v1.
 
 CREATE TABLE IF NOT EXISTS pans (
     pan TEXT PRIMARY KEY,
