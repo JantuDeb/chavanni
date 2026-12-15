@@ -379,28 +379,30 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             onSelectInstrument(h.instrument_id);
           }}
           footerRow={
-            <tr>
-              <td>Total ({holdings.length})</td>
-              <td className="num">—</td>
-              <td className="num">—</td>
-              <td className="num">—</td>
-              <td className="num">
-                <Money value={totalCost} privacy={privacy} />
-              </td>
-              <td className="num">
-                <Money value={totalValue} privacy={privacy} />
-              </td>
-              <td className="num">
-                <Money
-                  value={totalGain}
-                  privacy={privacy}
-                  signed
-                  showArrow
-                  pct={totalGainPct}
-                />
-              </td>
-              <td className="num">—</td>
-            </tr>
+            holdings.length > 0 ? (
+              <tr>
+                <td>Total ({holdings.length})</td>
+                <td className="num">—</td>
+                <td className="num">—</td>
+                <td className="num">—</td>
+                <td className="num">
+                  <Money value={totalCost} privacy={privacy} />
+                </td>
+                <td className="num">
+                  <Money value={totalValue} privacy={privacy} />
+                </td>
+                <td className="num">
+                  <Money
+                    value={totalGain}
+                    privacy={privacy}
+                    signed
+                    showArrow
+                    pct={totalGainPct}
+                  />
+                </td>
+                <td className="num">—</td>
+              </tr>
+            ) : undefined
           }
         />
       )}

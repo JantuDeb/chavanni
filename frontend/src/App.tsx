@@ -49,7 +49,7 @@ export const App: React.FC = () => {
   });
   const [selectedPan, setSelectedPan] = useState("");
   const [selectedBucket, setSelectedBucket] = useState("all");
-  const [selectedPeriod, setSelectedPeriod] = useState("ALL");
+  const [selectedPeriod, setSelectedPeriod] = useState("1Y");
   const [selectedFy, setSelectedFy] = useState("");
   const [selectedInstrumentId, setSelectedInstrumentId] = useState<number | null>(() => {
     const m = window.location.hash.match(/instrument=(\d+)/);

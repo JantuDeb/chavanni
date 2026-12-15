@@ -72,12 +72,12 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
                   <tr key={`${r.account_id}-${r.instrument_id}-${r.as_of}`}>
                     <td>
                       {isMismatch ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[11px] font-semibold whitespace-nowrap">
                           <AlertTriangle className="w-3 h-3" />
                           Mismatch
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[11px] font-semibold whitespace-nowrap">
                           <CheckCircle2 className="w-3 h-3" />✓ Matches
                         </span>
                       )}
@@ -89,7 +89,7 @@ export const ReconcilePage: React.FC<ReconcilePageProps> = ({
                       </div>
                     </td>
                     <td className="text-[12px]">{r.account_label}</td>
-                    <td className="font-mono-code text-[12px]">{r.as_of}</td>
+                    <td className="font-mono-code text-[12px] whitespace-nowrap">{r.as_of}</td>
                     <td className="num">{Number(r.reported_units).toFixed(4)}</td>
                     <td className="num">{Number(r.computed_units).toFixed(4)}</td>
                     <td

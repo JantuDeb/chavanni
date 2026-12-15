@@ -315,6 +315,11 @@ def twr_and_series(
     bench_start = (
         latest_price(ledger, bench_id, eff_start, max_step_back_days=15) if bench_id else None
     )
+    if bench_id and bench_start is None:
+        for bp in ledger.prices_by_inst.get(bench_id, []):
+            if bp.as_of >= eff_start:
+                bench_start = bp
+                break
 
     cumulative_factor = Decimal("1")
     prev_val, _ = _portfolio_value_on(ledger, dates[0], pan=pan, bucket=bucket)

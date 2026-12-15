@@ -67,6 +67,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           name: "Nifty 50",
           type: "line" as const,
           smooth: false,
+          connectNulls: true,
           showSymbol: false,
           lineStyle: { color: tokens.inkMuted, width: 1.5, type: "dashed" as const },
           itemStyle: { color: tokens.inkMuted },

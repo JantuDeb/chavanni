@@ -32,7 +32,14 @@ def verify_schema_version(conn: sqlite3.Connection) -> None:
 
 def connect_rw(db_path: Path, *, check_version: bool = True) -> sqlite3.Connection:
     """Open a read-write SQLite connection with explicit transaction management."""
-    conn = sqlite3.connect(str(db_path), isolation_level=None, timeout=5.0)
+    # check_same_thread=False is safe here because each request/job owns its connection
+    # exclusively, even when AnyIO dispatches FastAPI dependency setup & handler across pool threads.
+    conn = sqlite3.connect(
+        str(db_path),
+        isolation_level=None,
+        timeout=5.0,
+        check_same_thread=False,
+    )
     _configure_common(conn)
     if check_version:
         verify_schema_version(conn)
