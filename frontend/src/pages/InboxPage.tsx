@@ -198,8 +198,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     Drop a statement file here or click to browse
                   </span>
                   <div className="text-[11px] mt-1">
-                    Supports: CAMS / KFintech CAS PDF · Zerodha Console CSV / XLSX · CDSL Easi
-                    DPC9 · Chavanni CSV
+                    Supports: CAMS / KFintech MF CAS PDF · NSDL / CDSL Demat CAS PDF · Zerodha
+                    Console CSV / XLSX · CDSL Easi DPC9 · Chavanni CSV
                   </div>
                 </div>
               )}
@@ -214,7 +214,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Usually PAN or PAN+DOB for CAMS/KFintech"
+                  placeholder="Leave blank to try saved CAS passwords from Settings"
                   className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </label>
@@ -229,7 +229,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 >
                   <option value="">Auto-detect</option>
-                  <option value="cas">CAMS / KFintech CAS PDF</option>
+                  <option value="cas">CAS PDF (CAMS / KFintech / NSDL / CDSL)</option>
                   <option value="zerodha_tradebook">Zerodha Tradebook CSV</option>
                   <option value="zerodha_xlsx">Zerodha Tradebook XLSX</option>
                   <option value="cdsl_dpc9">CDSL Easi DPC9</option>

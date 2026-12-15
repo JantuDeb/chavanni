@@ -240,9 +240,17 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         add_ev("ZRD-MEERA-02", "ITC", "BUY", date(today.year - 2, 8, 18), "450", "442.00", "198900.00", "99.00", "zerodha_tradebook", imp_zrd)
         add_ev("ZRD-MEERA-02", "ICICIBANK", "BUY", date(today.year, 3, 12), "110", "1235.00", "135850.00", "67.00", "zerodha_tradebook", imp_zrd)
 
-        # SGB Primary + Secondary
+        # SGB Primary + Secondary + Half-yearly 2.5% Coupon Interest
         add_ev("ZRD-AARAV-01", "SGB", "SGB_ISSUE", date(2020, 9, 8), "25", "5117.00", "127925.00", "0", "chavanni_csv", None)
         add_ev("ZRD-AARAV-01", "SGB", "BUY", date(2023, 11, 14), "10", "6180.00", "61800.00", "30.00", "zerodha_tradebook", imp_zrd)
+        add_ev("ZRD-AARAV-01", "SGB", "INTEREST", date(today.year, 9, 8), "35", "63.96", "2238.69", "0", "manual", None)
+
+        # FY 2026-27 Equity Dividends (Aarav & Meera)
+        add_ev("ZRD-AARAV-01", "HDFCBANK", "DIVIDEND", date(today.year, 5, 16), "175", "19.50", "3412.50", "0", "manual", None)
+        add_ev("ZRD-AARAV-01", "INFY", "DIVIDEND", date(today.year, 6, 4), "160", "22.00", "3520.00", "0", "manual", None)
+        add_ev("ZRD-AARAV-01", "TCS", "DIVIDEND", date(today.year, 8, 12), "42", "28.00", "1176.00", "0", "manual", None)
+        add_ev("ZRD-MEERA-02", "ITC", "DIVIDEND", date(today.year, 7, 22), "450", "7.50", "3375.00", "0", "manual", None)
+        add_ev("ZRD-MEERA-02", "ICICIBANK", "DIVIDEND", date(today.year, 8, 25), "110", "10.00", "1100.00", "0", "manual", None)
 
         # EPF (>2.5L employee contrib split demo) & PPF
         add_ev("MH/BAN/0045123", "EPF", "CONTRIBUTION", date(today.year - 1, 4, 30), "1", "1", "320000.00", "0", "manual", None, {"employee_amount": "320000.00"})

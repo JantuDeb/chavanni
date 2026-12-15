@@ -467,3 +467,135 @@ class JobRunDto(BaseModel):
 class NoteActionRequest(BaseModel):
     action: str = "dismiss"  # dismiss | snooze
     snooze_days: int = 14
+
+
+class IncomeEventDto(BaseModel):
+    event_id: int
+    trade_date: str
+    event_type: str
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    account_label: str
+    owner_pan: str | None
+    amount: str
+    taxable_amount: str
+    exempt_amount: str
+    tax_bucket: str
+
+
+class InstrumentIncomeDto(BaseModel):
+    instrument_id: int
+    instrument_name: str
+    isin: str | None
+    kind: str
+    events_count: int
+    total_amount: str
+    taxable_amount: str
+    exempt_amount: str
+
+
+class MonthlyIncomePointDto(BaseModel):
+    month_key: str
+    label: str
+    taxable_dividend: str
+    taxable_interest: str
+    exempt_interest: str
+    total: str
+
+
+class IncomeResponse(BaseModel):
+    fy: str
+    pan: str | None
+    total_income: str
+    taxable_dividend: str
+    taxable_interest: str
+    exempt_interest: str
+    monthly_series: list[MonthlyIncomePointDto]
+    by_instrument: list[InstrumentIncomeDto]
+    events: list[IncomeEventDto]
+
+
+class InstrumentSearchDto(BaseModel):
+    id: int
+    kind: str
+    isin: str | None
+    amfi_code: str | None
+    ticker: str | None
+    exchange: str | None
+    name: str
+    plan_type: str | None
+    latest_price: str | None = None
+
+
+class McpTokenDto(BaseModel):
+    id: int
+    label: str
+    token_prefix: str
+    created_at: str
+    last_used_at: str | None
+    revoked_at: str | None
+
+
+class McpTokenCreatedResponse(BaseModel):
+    id: int
+    label: str
+    token_prefix: str
+    token: str
+
+
+class McpTokenCreateRequest(BaseModel):
+    label: str
+
+
+class PasskeyDto(BaseModel):
+    id: int
+    label: str
+    created_at: str
+    last_used_at: str | None
+
+
+class SecretSetRequest(BaseModel):
+    name: str
+    value: str
+
+
+class PanUpsertRequest(BaseModel):
+    pan: str
+    label: str
+    is_primary: bool = False
+
+
+class PanRenameRequest(BaseModel):
+    label: str
+    is_primary: bool | None = None
+
+
+class ReassignPanRequest(BaseModel):
+    owner_pan: str
+
+
+class BackupFileDto(BaseModel):
+    name: str
+    kind: str
+    size_bytes: int
+    modified_at: str
+
+
+class SettingsSummaryResponse(BaseModel):
+    db_path: str
+    schema_version: int
+    db_size_bytes: int
+    journal_mode: str
+    mcp_http_enabled: bool
+    mcp_http_url: str
+    mcp_stdio_command: str
+    preferences: dict[str, str]
+    dismissed_notes_count: int
+    backups: list[BackupFileDto]
+
+
+class PreferencesUpdateRequest(BaseModel):
+    preferences: dict[str, str]
+

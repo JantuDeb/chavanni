@@ -1,17 +1,24 @@
-"""Read-only stdio MCP server backed by DB-enforced read-only SQLite WAL access."""
+"""Read-only stdio and Streamable HTTP MCP server backed by DB-enforced read-only SQLite WAL."""
 
 from __future__ import annotations
 
+import contextlib
+import json
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import uvicorn
 from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
+from starlette.routing import Mount
 
+from chavanni.core.analytics.income import compute_income
 from chavanni.core.analytics.lookthrough import compute_look_through
 from chavanni.core.analytics.returns import portfolio_cashflows, twr_and_series, xirr
 from chavanni.core.config import Config
-from chavanni.core.db.connect import connect_ro
+from chavanni.core.db.connect import connect_ro, connect_rw
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
@@ -21,6 +28,7 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.models import ZERO
 from chavanni.core.secrets import mask_pan
+from chavanni.core.settings import get_app_settings, verify_mcp_token
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
 
 
@@ -45,7 +53,13 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
         invested = sum((h.cost_basis for h in hs), ZERO)
         valued = [h for h in hs if h.market_value is not None]
         net_worth = sum((h.market_value for h in valued), ZERO) if valued else None
-        twr_res = twr_and_series(ledger, date(eff_date.year, 4, 1) if eff_date.month >= 4 else date(eff_date.year - 1, 4, 1), eff_date, pan=pan, bucket=bucket)
+        twr_res = twr_and_series(
+            ledger,
+            date(eff_date.year, 4, 1) if eff_date.month >= 4 else date(eff_date.year - 1, 4, 1),
+            eff_date,
+            pan=pan,
+            bucket=bucket,
+        )
         xirr_res = xirr(portfolio_cashflows(ledger, pan=pan, bucket=bucket, current_value=net_worth))
         gain = (net_worth - invested) if net_worth is not None else None
         return {
@@ -276,9 +290,143 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
             ],
         }
 
+    @mcp.tool()
+    def get_income_summary(pan: str | None = None, fy: str | None = None) -> dict[str, Any]:
+        """Return dividend, SGB coupon, and EPF/PPF interest summary for an Indian FY."""
+        target_fy = fy or indian_fy(date.today())
+        conn = _open_ro()
+        try:
+            ledger = load_ledger(conn)
+        finally:
+            conn.close()
+        rep = compute_income(ledger, target_fy, pan=pan)
+        return {
+            "fy": rep.fy,
+            "scope": mask_pan(pan) if pan else "Family",
+            "total_income": f"{rep.total_income:.2f}",
+            "taxable_dividend": f"{rep.taxable_dividend:.2f}",
+            "taxable_interest": f"{rep.taxable_interest:.2f}",
+            "exempt_interest": f"{rep.exempt_interest:.2f}",
+            "by_instrument": [
+                {
+                    "instrument_name": r.instrument_name,
+                    "kind": r.kind,
+                    "total_amount": f"{r.total_amount:.2f}",
+                    "taxable_amount": f"{r.taxable_amount:.2f}",
+                    "exempt_amount": f"{r.exempt_amount:.2f}",
+                }
+                for r in rep.by_instrument[:20]
+            ],
+        }
+
     return mcp
+
+
+class BearerTokenMcpMiddleware:
+    """ASGI middleware enforcing mcp_http_enabled and Bearer token auth on Streamable HTTP MCP."""
+
+    def __init__(self, app: Any, config: Config) -> None:
+        self.app = app
+        self.config = config
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        auth_hdr = headers.get(b"authorization", b"").decode("latin1")
+        token = ""
+        if auth_hdr.lower().startswith("bearer "):
+            token = auth_hdr[7:].strip()
+
+        conn = connect_rw(self.config.db_path)
+        try:
+            settings = get_app_settings(conn)
+            if settings.get("mcp_http_enabled", "true") != "true":
+                await self._send_json(
+                    send,
+                    503,
+                    {"error": "Network MCP endpoint is disabled in Chavanni Settings."},
+                )
+                return
+            token_id = verify_mcp_token(conn, token) if token else None
+            if token_id is None:
+                await self._send_json(
+                    send,
+                    401,
+                    {"error": "Valid MCP Bearer token required (Authorization: Bearer chv_...)."},
+                    extra_headers=[(b"www-authenticate", b"Bearer")],
+                )
+                return
+        finally:
+            conn.close()
+
+        # Normalize mounted sub-path "" -> "/" for Starlette Streamable HTTP route
+        if not scope.get("path"):
+            scope = dict(scope, path="/")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _send_json(
+        send: Any,
+        status_code: int,
+        payload: dict[str, Any],
+        *,
+        extra_headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        hdrs = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ]
+        if extra_headers:
+            hdrs.extend(extra_headers)
+        await send({"type": "http.response.start", "status": status_code, "headers": hdrs})
+        await send({"type": "http.response.body", "body": body})
+
+
+def create_http_mcp_asgi(config: Config, mcp_server: MCPServer) -> BearerTokenMcpMiddleware:
+    """Create a Bearer-authenticated Streamable HTTP ASGI app for /mcp."""
+    inner = mcp_server.streamable_http_app(
+        streamable_http_path="/",
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+    return BearerTokenMcpMiddleware(inner, config)
 
 
 def run_mcp_stdio(config: Config | None = None) -> None:
     server = create_mcp_server(config)
     server.run(transport="stdio")
+
+
+def run_mcp_http(
+    config: Config | None = None,
+    *,
+    host: str = "0.0.0.0",
+    port: int = 8766,
+) -> None:
+    """Run standalone Streamable HTTP MCP server on the network (Bearer-token protected)."""
+    cfg = config or Config.load()
+    mcp = create_mcp_server(cfg)
+    mcp_asgi = create_http_mcp_asgi(cfg, mcp)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: Starlette):
+        async with mcp.session_manager.run():
+            yield
+
+    app = Starlette(
+        routes=[Mount("/mcp", app=mcp_asgi)],
+        lifespan=lifespan,
+    )
+
+    @app.middleware("http")
+    async def _mcp_exact_path(request: Any, call_next: Any) -> Any:
+        if request.scope.get("path") == "/mcp":
+            request.scope["path"] = "/mcp/"
+        return await call_next(request)
+
+    uvicorn.run(app, host=host, port=port)

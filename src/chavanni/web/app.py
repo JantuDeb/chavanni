@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import io
@@ -28,11 +29,12 @@ from fastapi import (
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from chavanni.core.analytics.income import compute_income, export_income_csv
 from chavanni.core.analytics.lookthrough import compute_look_through
 from chavanni.core.analytics.returns import portfolio_cashflows, twr_and_series, xirr
 from chavanni.core.analytics.risk_notes import compute_risk_notes
 from chavanni.core.config import Config
-from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, write_tx
 from chavanni.core.ingest.models import ImportPreview
 from chavanni.core.ingest.pipeline import (
     IngestionError,
@@ -49,7 +51,16 @@ from chavanni.core.ledger.engine import (
     replay_lots,
 )
 from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.secrets import get_secret, list_secret_names, set_secret
+from chavanni.core.settings import (
+    create_mcp_token,
+    get_app_settings,
+    list_mcp_tokens,
+    revoke_mcp_token,
+    set_app_settings,
+)
 from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains, tax_harvesting
+from chavanni.mcp.server import create_http_mcp_asgi, create_mcp_server
 from chavanni.web.auth import (
     begin_authentication,
     begin_registration,
@@ -67,6 +78,7 @@ from chavanni.web.schemas import (
     AccountDto,
     AllocationRowDto,
     AuthStatusResponse,
+    BackupFileDto,
     BreakdownSliceDto,
     CommitImportRequest,
     CorporateActionDto,
@@ -81,25 +93,40 @@ from chavanni.web.schemas import (
     ImportCommitResponse,
     ImportFileDto,
     ImportPreviewResponse,
+    IncomeEventDto,
+    IncomeResponse,
+    InstrumentIncomeDto,
+    InstrumentSearchDto,
     JobRunDto,
     LoginVerifyRequest,
     LookThroughResponse,
     LotDto,
     ManualEventRequest,
+    McpTokenCreatedResponse,
+    McpTokenCreateRequest,
+    McpTokenDto,
     MetaResponse,
+    MonthlyIncomePointDto,
     NoteActionRequest,
     OverlapCellDto,
     OverviewResponse,
     PanDto,
+    PanRenameRequest,
+    PanUpsertRequest,
+    PasskeyDto,
     PlanAuditRowDto,
+    PreferencesUpdateRequest,
     PricePointDto,
     RealizedGainRowDto,
+    ReassignPanRequest,
     RecentEventDto,
     ReconcileRowDto,
     RecoveryLoginRequest,
     RegisterOptionsRequest,
     RegisterVerifyRequest,
     RiskNoteDto,
+    SecretSetRequest,
+    SettingsSummaryResponse,
     TaxHarvestResponse,
     TwrPointDto,
     UnconfirmedAccountDto,
@@ -161,8 +188,22 @@ DbDep = Annotated[sqlite3.Connection, Depends(get_db)]
 
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or Config.load()
-    app = FastAPI(title="Chavanni API", version="0.1.0")
+    mcp_server = create_mcp_server(cfg)
+    mcp_asgi = create_http_mcp_asgi(cfg, mcp_server)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async with mcp_server.session_manager.run():
+            yield
+
+    app = FastAPI(title="Chavanni API", version="0.1.0", lifespan=lifespan)
     app.state.config = cfg
+
+    @app.middleware("http")
+    async def _mcp_exact_path(request: Request, call_next):
+        if request.scope.get("path") == "/mcp":
+            request.scope["path"] = "/mcp/"
+        return await call_next(request)
 
     # --- Liveness (unauthenticated, minimal disclosure) ---
     @app.get("/api/health", response_model=HealthResponse, tags=["health"])
@@ -352,17 +393,22 @@ def create_app(config: Config | None = None) -> FastAPI:
             if not lead.endswith("."):
                 lead += "."
 
-        # Freshness chips
+        # Freshness chips (honoring live app_settings staleness overrides)
+        prefs = get_app_settings(conn)
+        cas_thresh = int(prefs.get("staleness_cas_days", cfg.staleness_days.get("cas_cams", 35)))
+        brk_thresh = int(prefs.get("staleness_broker_days", cfg.staleness_days.get("zerodha_tradebook", 35)))
+        nav_thresh = int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3)))
+        bhav_thresh = int(prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4)))
+
         chips: list[FreshnessChipDto] = []
         chip_sources = [
-            ("cas_cams", "CAMS/KFintech CAS"),
-            ("zerodha_tradebook", "Zerodha"),
-            ("cdsl_dpc9", "CDSL DPC9"),
+            ("cas_cams", "CAMS/KFintech CAS", cas_thresh),
+            ("zerodha_tradebook", "Zerodha", brk_thresh),
+            ("cdsl_dpc9", "CDSL DPC9", brk_thresh),
         ]
-        for sk, label in chip_sources:
+        for sk, label, thresh in chip_sources:
             last_d = ledger.import_latest_dates.get(sk)
             age = (today - last_d).days if last_d else None
-            thresh = cfg.staleness_days.get(sk, 35)
             chips.append(
                 FreshnessChipDto(
                     source_kind=sk,
@@ -374,8 +420,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
         # Feed freshness chips
         for jname, label, thresh in [
-            ("sync-nav", "AMFI NAV", cfg.staleness_days.get("amfi_nav", 3)),
-            ("sync-bhavcopy", "NSE Bhavcopy", cfg.staleness_days.get("nse_bhavcopy", 4)),
+            ("sync-nav", "AMFI NAV", nav_thresh),
+            ("sync-bhavcopy", "NSE Bhavcopy", bhav_thresh),
         ]:
             jrow = conn.execute(
                 "SELECT substr(finished_at, 1, 10) AS d FROM job_runs WHERE job_name = ? AND status = 'ok' ORDER BY id DESC LIMIT 1",
@@ -1006,17 +1052,48 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> ImportPreviewResponse:
         require_full_session(request, conn, cfg)
         raw = file.file.read()
+        fname = file.filename or "upload.dat"
+        eff_password = password
         try:
             prev = preview_import(
                 conn,
                 raw,
-                file.filename or "upload.dat",
-                password=password,
+                fname,
+                password=eff_password,
                 source_kind=source_kind or None,
                 force_reparse=force_reparse,
             )
-        except (IngestionError, Exception) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as first_exc:
+            # Auto-unlock CAS PDFs using saved cas_password* encrypted secrets if no password given
+            if not eff_password and (fname.lower().endswith(".pdf") or raw[:5] == b"%PDF-"):
+                secret_names = [n for n in list_secret_names(conn) if n.startswith("cas_password")]
+                prev_unlocked = None
+                for sname in secret_names:
+                    try:
+                        cand_pw = get_secret(conn, cfg, sname)
+                    except Exception:
+                        cand_pw = None
+                    if not cand_pw:
+                        continue
+                    try:
+                        prev_unlocked = preview_import(
+                            conn,
+                            raw,
+                            fname,
+                            password=cand_pw,
+                            source_kind=source_kind or None,
+                            force_reparse=force_reparse,
+                        )
+                        prev_unlocked.warnings.append(f"Unlocked using saved secret '{sname}'.")
+                        break
+                    except Exception:
+                        continue
+                if prev_unlocked is not None:
+                    prev = prev_unlocked
+                else:
+                    raise HTTPException(status_code=400, detail=str(first_exc)) from first_exc
+            else:
+                raise HTTPException(status_code=400, detail=str(first_exc)) from first_exc
 
         token = secrets.token_urlsafe(18)
         with _PREVIEW_LOCK:
@@ -1303,26 +1380,326 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
         return {"note_key": note_key, "action": body.action, "until_date": until}
 
-    @app.get("/api/instruments/search", tags=["portfolio"])
+    @app.get("/api/income", response_model=IncomeResponse, tags=["tax"])
+    def get_income(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default="2026-27"),
+        pan: str | None = Query(default=None),
+    ) -> IncomeResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rep = compute_income(ledger, fy, pan=pan or None)
+        return IncomeResponse(
+            fy=rep.fy,
+            pan=rep.pan,
+            total_income=_s(rep.total_income) or "0.00",
+            taxable_dividend=_s(rep.taxable_dividend) or "0.00",
+            taxable_interest=_s(rep.taxable_interest) or "0.00",
+            exempt_interest=_s(rep.exempt_interest) or "0.00",
+            monthly_series=[
+                MonthlyIncomePointDto(
+                    month_key=m.month_key,
+                    label=m.label,
+                    taxable_dividend=_s(m.taxable_dividend) or "0.00",
+                    taxable_interest=_s(m.taxable_interest) or "0.00",
+                    exempt_interest=_s(m.exempt_interest) or "0.00",
+                    total=_s(m.total) or "0.00",
+                )
+                for m in rep.monthly_series
+            ],
+            by_instrument=[
+                InstrumentIncomeDto(
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    events_count=r.events_count,
+                    total_amount=_s(r.total_amount) or "0.00",
+                    taxable_amount=_s(r.taxable_amount) or "0.00",
+                    exempt_amount=_s(r.exempt_amount) or "0.00",
+                )
+                for r in rep.by_instrument
+            ],
+            events=[
+                IncomeEventDto(
+                    event_id=e.event_id,
+                    trade_date=e.trade_date.isoformat(),
+                    event_type=e.event_type,
+                    instrument_id=e.instrument_id,
+                    instrument_name=e.instrument_name,
+                    isin=e.isin,
+                    kind=e.kind,
+                    account_label=e.account_label,
+                    owner_pan=e.owner_pan,
+                    amount=_s(e.amount) or "0.00",
+                    taxable_amount=_s(e.taxable_amount) or "0.00",
+                    exempt_amount=_s(e.exempt_amount) or "0.00",
+                    tax_bucket=e.tax_bucket,
+                )
+                for e in rep.events
+            ],
+        )
+
+    @app.get("/api/income.csv", tags=["tax"])
+    def get_income_csv(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default="2026-27"),
+        pan: str | None = Query(default=None),
+    ) -> PlainTextResponse:
+        require_full_session(request, conn, cfg)
+        ledger = load_ledger(conn)
+        rep = compute_income(ledger, fy, pan=pan or None)
+        return PlainTextResponse(
+            content=export_income_csv(rep),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="income_{pan or "family"}_{fy}.csv"'
+            },
+        )
+
+    @app.get("/api/instruments/search", response_model=list[InstrumentSearchDto], tags=["portfolio"])
     def search_instruments(
         request: Request,
         conn: DbDep,
         q: str = Query(default="", max_length=100),
-    ) -> list[dict]:
+    ) -> list[InstrumentSearchDto]:
         require_full_session(request, conn, cfg)
         like = f"%{q.strip()}%"
         rows = conn.execute(
             """
-            SELECT id, kind, isin, ticker, exchange, name, plan_type
-            FROM instruments
-            WHERE kind != 'benchmark'
-              AND (? = '%%' OR name LIKE ? OR isin LIKE ? OR ticker LIKE ?)
-            ORDER BY name ASC
+            SELECT i.id, i.kind, i.isin, i.amfi_code, i.ticker, i.exchange, i.name, i.plan_type,
+                   (
+                       SELECT p.price FROM prices p
+                       WHERE p.instrument_id = i.id
+                       ORDER BY p.as_of DESC LIMIT 1
+                   ) AS latest_price
+            FROM instruments i
+            WHERE i.kind != 'benchmark'
+              AND (? = '%%' OR i.name LIKE ? OR i.isin LIKE ? OR i.ticker LIKE ? OR i.amfi_code LIKE ?)
+            ORDER BY (CASE WHEN latest_price IS NOT NULL THEN 0 ELSE 1 END), i.name ASC
             LIMIT 25
             """,
-            (like, like, like, like),
+            (like, like, like, like, like),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [
+            InstrumentSearchDto(
+                id=int(r["id"]),
+                kind=r["kind"],
+                isin=r["isin"],
+                amfi_code=r["amfi_code"],
+                ticker=r["ticker"],
+                exchange=r["exchange"],
+                name=r["name"],
+                plan_type=r["plan_type"],
+                latest_price=str(r["latest_price"]) if r["latest_price"] is not None else None,
+            )
+            for r in rows
+        ]
+
+    # --- Settings, MCP Tokens, Passkeys & Secrets ---
+    @app.get("/api/settings/summary", response_model=SettingsSummaryResponse, tags=["settings"])
+    def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryResponse:
+        require_full_session(request, conn, cfg)
+        prefs = get_app_settings(conn)
+        jmode = str(conn.execute("PRAGMA journal_mode").fetchone()[0])
+        dismissed_cnt = int(conn.execute("SELECT count(*) FROM dismissed_notes").fetchone()[0])
+        db_size = cfg.db_path.stat().st_size if cfg.db_path.exists() else 0
+
+        backups: list[BackupFileDto] = []
+        for bkind in ("daily", "monthly"):
+            bdir = cfg.backups_dir / bkind
+            if bdir.is_dir():
+                for p in sorted(bdir.glob("chavanni-*.db"), reverse=True):
+                    st = p.stat()
+                    backups.append(
+                        BackupFileDto(
+                            name=p.name,
+                            kind=bkind,
+                            size_bytes=st.st_size,
+                            modified_at=datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
+                        )
+                    )
+
+        scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+        host = request.headers.get("host") or f"{cfg.hostname}:8765"
+        mcp_url = f"{scheme}://{host}/mcp"
+        repo_root = Path(__file__).resolve().parents[3]
+        stdio_cmd = f"uv run --directory {repo_root} chavanni mcp"
+
+        return SettingsSummaryResponse(
+            db_path=str(cfg.db_path),
+            schema_version=SCHEMA_VERSION,
+            db_size_bytes=db_size,
+            journal_mode=jmode,
+            mcp_http_enabled=(prefs.get("mcp_http_enabled", "true") == "true"),
+            mcp_http_url=mcp_url,
+            mcp_stdio_command=stdio_cmd,
+            preferences=prefs,
+            dismissed_notes_count=dismissed_cnt,
+            backups=backups[:20],
+        )
+
+    @app.patch("/api/settings/preferences", response_model=dict[str, str], tags=["settings"])
+    def update_preferences(
+        body: PreferencesUpdateRequest, request: Request, conn: DbDep
+    ) -> dict[str, str]:
+        require_full_session(request, conn, cfg)
+        try:
+            return set_app_settings(conn, body.preferences)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/settings/pans", response_model=PanDto, tags=["settings"])
+    def upsert_pan(body: PanUpsertRequest, request: Request, conn: DbDep) -> PanDto:
+        require_full_session(request, conn, cfg)
+        pan = body.pan.strip().upper()
+        if len(pan) != 10:
+            raise HTTPException(status_code=400, detail="PAN must be 10 characters.")
+        now = datetime.now(UTC).isoformat()
+        with write_tx(conn):
+            if body.is_primary:
+                conn.execute("UPDATE pans SET is_primary = 0")
+            conn.execute(
+                """
+                INSERT INTO pans (pan, label, is_primary, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(pan) DO UPDATE SET
+                    label = excluded.label,
+                    is_primary = excluded.is_primary
+                """,
+                (pan, body.label.strip() or pan, 1 if body.is_primary else 0, now),
+            )
+        return PanDto(pan=pan, label=body.label.strip() or pan, is_primary=body.is_primary)
+
+    @app.patch("/api/settings/pans/{pan}", response_model=PanDto, tags=["settings"])
+    def rename_pan(
+        pan: str, body: PanRenameRequest, request: Request, conn: DbDep
+    ) -> PanDto:
+        require_full_session(request, conn, cfg)
+        clean_pan = pan.strip().upper()
+        row = conn.execute("SELECT * FROM pans WHERE pan = ?", (clean_pan,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="PAN not found.")
+        is_prim = bool(body.is_primary) if body.is_primary is not None else bool(row["is_primary"])
+        with write_tx(conn):
+            if body.is_primary:
+                conn.execute("UPDATE pans SET is_primary = 0")
+            conn.execute(
+                "UPDATE pans SET label = ?, is_primary = ? WHERE pan = ?",
+                (body.label.strip() or clean_pan, 1 if is_prim else 0, clean_pan),
+            )
+        return PanDto(pan=clean_pan, label=body.label.strip() or clean_pan, is_primary=is_prim)
+
+    @app.post("/api/settings/accounts/{account_id}/reassign-pan", tags=["settings"])
+    def reassign_account_pan(
+        account_id: int, body: ReassignPanRequest, request: Request, conn: DbDep
+    ) -> dict:
+        require_full_session(request, conn, cfg)
+        new_pan = body.owner_pan.strip().upper()
+        row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        now = datetime.now(UTC).isoformat()
+        with write_tx(conn):
+            if conn.execute("SELECT 1 FROM pans WHERE pan = ?", (new_pan,)).fetchone() is None:
+                conn.execute(
+                    "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, 0, ?)",
+                    (new_pan, f"Member {new_pan[-4:]}", now),
+                )
+            conn.execute(
+                "UPDATE accounts SET owner_pan = ?, owner_confirmed_at = ? WHERE id = ?",
+                (new_pan, now, account_id),
+            )
+        return {"account_id": account_id, "owner_pan": new_pan}
+
+    @app.get("/api/settings/mcp-tokens", response_model=list[McpTokenDto], tags=["settings"])
+    def get_mcp_tokens(request: Request, conn: DbDep) -> list[McpTokenDto]:
+        require_full_session(request, conn, cfg)
+        return [McpTokenDto(**r) for r in list_mcp_tokens(conn)]
+
+    @app.post("/api/settings/mcp-tokens", response_model=McpTokenCreatedResponse, tags=["settings"])
+    def post_mcp_token(
+        body: McpTokenCreateRequest, request: Request, conn: DbDep
+    ) -> McpTokenCreatedResponse:
+        require_full_session(request, conn, cfg)
+        tid, prefix, raw = create_mcp_token(conn, body.label)
+        return McpTokenCreatedResponse(
+            id=tid,
+            label=body.label.strip() or "Remote AI Agent",
+            token_prefix=prefix,
+            token=raw,
+        )
+
+    @app.delete("/api/settings/mcp-tokens/{token_id}", tags=["settings"])
+    def delete_mcp_token(token_id: int, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        revoked = revoke_mcp_token(conn, token_id)
+        if not revoked:
+            raise HTTPException(status_code=404, detail="Active token not found.")
+        return {"revoked": True, "id": token_id}
+
+    @app.get("/api/settings/passkeys", response_model=list[PasskeyDto], tags=["settings"])
+    def get_passkeys(request: Request, conn: DbDep) -> list[PasskeyDto]:
+        require_full_session(request, conn, cfg)
+        rows = conn.execute(
+            "SELECT id, label, created_at, last_used_at FROM webauthn_credentials ORDER BY id DESC"
+        ).fetchall()
+        return [
+            PasskeyDto(
+                id=int(r["id"]),
+                label=r["label"],
+                created_at=r["created_at"],
+                last_used_at=r["last_used_at"],
+            )
+            for r in rows
+        ]
+
+    @app.delete("/api/settings/passkeys/{cred_id}", tags=["settings"])
+    def delete_passkey(cred_id: int, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        cnt = int(conn.execute("SELECT count(*) FROM webauthn_credentials").fetchone()[0])
+        if cnt <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete your only passkey. Register a replacement passkey first.",
+            )
+        with write_tx(conn):
+            cur = conn.execute("DELETE FROM webauthn_credentials WHERE id = ?", (cred_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Passkey not found.")
+        return {"deleted": True, "id": cred_id}
+
+    @app.get("/api/settings/secrets", response_model=list[str], tags=["settings"])
+    def get_secrets_names(request: Request, conn: DbDep) -> list[str]:
+        require_full_session(request, conn, cfg)
+        return list_secret_names(conn)
+
+    @app.post("/api/settings/secrets", tags=["settings"])
+    def save_secret(body: SecretSetRequest, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        name = body.name.strip()
+        if not name or not body.value:
+            raise HTTPException(status_code=400, detail="Secret name and value are required.")
+        set_secret(conn, cfg, name, body.value)
+        return {"saved": True, "name": name}
+
+    @app.delete("/api/settings/secrets/{name}", tags=["settings"])
+    def delete_secret(name: str, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        with write_tx(conn):
+            cur = conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Secret not found.")
+        return {"deleted": True, "name": name}
+
+    @app.post("/api/settings/notes/reset", tags=["settings"])
+    def reset_dismissed_notes(request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        with write_tx(conn):
+            cur = conn.execute("DELETE FROM dismissed_notes")
+        return {"cleared": cur.rowcount}
 
     @app.get("/api/export/ledger.csv", tags=["portfolio"])
     def export_ledger_csv(
@@ -1379,6 +1756,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             headers={"Content-Disposition": 'attachment; filename="chavanni_ledger.csv"'},
         )
 
+    # --- Network Streamable HTTP MCP (/mcp, Bearer-token protected) ---
+    app.mount("/mcp", mcp_asgi)
+
     # --- Static SPA & fallback ---
     assets_dir = STATIC_DIR / "assets"
     if assets_dir.is_dir():
@@ -1386,7 +1766,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_fallback(full_path: str) -> Response:
-        if full_path.startswith("api/"):
+        if full_path.startswith("api/") or full_path == "mcp" or full_path.startswith("mcp/"):
             raise HTTPException(status_code=404, detail="Not found")
         index = STATIC_DIR / "index.html"
         if index.is_file():

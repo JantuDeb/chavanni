@@ -16,7 +16,8 @@ from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.jobs import JOBS, run_job
 from chavanni.core.secrets import list_secret_names, set_secret
 from chavanni.core.seed_demo import seed_demo_data
-from chavanni.mcp.server import run_mcp_stdio
+from chavanni.core.settings import create_mcp_token, list_mcp_tokens, revoke_mcp_token
+from chavanni.mcp.server import run_mcp_http, run_mcp_stdio
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, issue_bootstrap_token
 
@@ -31,7 +32,18 @@ def main(argv: list[str] | None = None) -> None:
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=8765)
 
-    sub.add_parser("mcp", help="Run read-only stdio MCP server")
+    p_mcp = sub.add_parser("mcp", help="Run read-only MCP server (stdio by default, or --http)")
+    p_mcp.add_argument("--http", action="store_true", help="Serve Streamable HTTP MCP over network")
+    p_mcp.add_argument("--host", default="0.0.0.0")
+    p_mcp.add_argument("--port", type=int, default=8766)
+
+    p_tok = sub.add_parser("mcp-token", help="Manage Bearer tokens for network MCP")
+    tok_sub = p_tok.add_subparsers(dest="tok_cmd", required=True)
+    p_tok_c = tok_sub.add_parser("create", help="Create a new MCP Bearer token")
+    p_tok_c.add_argument("--label", default="Remote AI Agent")
+    tok_sub.add_parser("list", help="List MCP Bearer tokens")
+    p_tok_r = tok_sub.add_parser("revoke", help="Revoke an MCP Bearer token by ID")
+    p_tok_r.add_argument("token_id", type=int)
 
     p_run = sub.add_parser("run", help="Execute a background sync or backup job")
     p_run.add_argument("job", choices=sorted(JOBS.keys()))
@@ -76,7 +88,32 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.command == "mcp":
-        run_mcp_stdio(cfg)
+        if args.http:
+            cfg.ensure_dirs()
+            migrate(cfg.db_path)
+            run_mcp_http(cfg, host=args.host, port=args.port)
+        else:
+            run_mcp_stdio(cfg)
+        return
+
+    if args.command == "mcp-token":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        conn = connect_rw(cfg.db_path)
+        try:
+            if args.tok_cmd == "create":
+                tid, prefix, raw = create_mcp_token(conn, args.label)
+                print(f"Created MCP token #{tid} ({prefix}...):")
+                print(raw)
+            elif args.tok_cmd == "list":
+                for r in list_mcp_tokens(conn):
+                    status = "REVOKED" if r["revoked_at"] else "ACTIVE"
+                    print(f"#{r['id']} [{status}] {r['label']} ({r['token_prefix']}...) created={r['created_at']}")
+            elif args.tok_cmd == "revoke":
+                ok = revoke_mcp_token(conn, args.token_id)
+                print("Revoked." if ok else "Active token not found.")
+        finally:
+            conn.close()
         return
 
     if args.command == "run":

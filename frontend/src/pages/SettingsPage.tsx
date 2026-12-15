@@ -1,0 +1,883 @@
+import {
+  Check,
+  Copy,
+  Database,
+  KeyRound,
+  Lock,
+  Network,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from "lucide-react";
+import React, { useEffect, useState } from "react";
+import type { components } from "../api/schema";
+
+type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
+type McpTokenDto = components["schemas"]["McpTokenDto"];
+type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
+type PasskeyDto = components["schemas"]["PasskeyDto"];
+type PanDto = components["schemas"]["PanDto"];
+type AccountDto = components["schemas"]["AccountDto"];
+
+export interface SettingsPageProps {
+  summary: SettingsSummaryResponse | null;
+  mcpTokens: McpTokenDto[];
+  passkeys: PasskeyDto[];
+  secretNames: string[];
+  pans: PanDto[];
+  accounts: AccountDto[];
+  onUpdatePreferences: (prefs: Record<string, string>) => Promise<void>;
+  onCreateMcpToken: (label: string) => Promise<McpTokenCreatedResponse>;
+  onRevokeMcpToken: (id: number) => Promise<void>;
+  onUpsertPan: (pan: string, label: string, isPrimary: boolean) => Promise<void>;
+  onReassignAccountPan: (accountId: number, ownerPan: string) => Promise<void>;
+  onDeletePasskey: (id: number) => Promise<void>;
+  onSaveSecret: (name: string, value: string) => Promise<void>;
+  onDeleteSecret: (name: string) => Promise<void>;
+  onRunBackup: () => Promise<void>;
+  onResetNotes: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+}
+
+function bufferToBase64url(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let str = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    str += String.fromCharCode(bytes[i]);
+  }
+  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64urlToBuffer(b64u: string): ArrayBuffer {
+  const pad = b64u.length % 4 === 0 ? "" : "=".repeat(4 - (b64u.length % 4));
+  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + pad;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export const SettingsPage: React.FC<SettingsPageProps> = ({
+  summary,
+  mcpTokens,
+  passkeys,
+  secretNames,
+  pans,
+  accounts,
+  onUpdatePreferences,
+  onCreateMcpToken,
+  onRevokeMcpToken,
+  onUpsertPan,
+  onReassignAccountPan,
+  onDeletePasskey,
+  onSaveSecret,
+  onDeleteSecret,
+  onRunBackup,
+  onResetNotes,
+  onRefresh,
+}) => {
+  const [subTab, setSubTab] = useState<"mcp" | "family" | "security" | "system">("mcp");
+  const [tokenLabel, setTokenLabel] = useState("Remote Claude / Cursor");
+  const [createdToken, setCreatedToken] = useState<McpTokenCreatedResponse | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  // Family PAN form
+  const [panForm, setPanForm] = useState({ pan: "", label: "", isPrimary: false });
+  const [acctPanDraft, setAcctPanDraft] = useState<Record<number, string>>({});
+
+  // Security / Secret form
+  const [passkeyLabel, setPasskeyLabel] = useState("Workstation Passkey");
+  const [secretName, setSecretName] = useState("cas_password_primary");
+  const [secretVal, setSecretVal] = useState("");
+
+  // System preferences draft
+  const [prefDraft, setPrefDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (summary?.preferences) {
+      setPrefDraft(summary.preferences);
+    }
+  }, [summary]);
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      // ignore clipboard errors on non-HTTPS contexts
+    }
+  };
+
+  const handleRegisterExtraPasskey = async () => {
+    setBusy(true);
+    setErrMsg(null);
+    setStatusMsg(null);
+    try {
+      const optRes = await fetch("/api/auth/register/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: passkeyLabel || "Passkey" }),
+      });
+      if (!optRes.ok) throw new Error((await optRes.json()).detail || "Failed to start passkey registration");
+      const { challenge_id, options } = await optRes.json();
+      const publicKey: PublicKeyCredentialCreationOptions = {
+        ...options,
+        challenge: base64urlToBuffer(options.challenge),
+        user: { ...options.user, id: base64urlToBuffer(options.user.id) },
+        excludeCredentials: (options.excludeCredentials || []).map(
+          (c: { id: string; type: PublicKeyCredentialType }) => ({
+            ...c,
+            id: base64urlToBuffer(c.id),
+          })
+        ),
+      };
+      const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+      if (!cred) throw new Error("Passkey creation cancelled.");
+      const resp = cred.response as AuthenticatorAttestationResponse;
+      const verRes = await fetch("/api/auth/register/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challenge_id,
+          label: passkeyLabel || "Passkey",
+          credential: {
+            id: cred.id,
+            rawId: bufferToBase64url(cred.rawId),
+            type: cred.type,
+            response: {
+              attestationObject: bufferToBase64url(resp.attestationObject),
+              clientDataJSON: bufferToBase64url(resp.clientDataJSON),
+            },
+          },
+        }),
+      });
+      if (!verRes.ok) throw new Error((await verRes.json()).detail || "Passkey registration failed");
+      setStatusMsg("New passkey registered.");
+      await onRefresh();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Passkey error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const httpConfigSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        chavanni: {
+          type: "http",
+          url: summary?.mcp_http_url || "https://chavanni.home.example.com/mcp",
+          headers: {
+            Authorization: `Bearer ${createdToken?.token || "<PASTE_CHV_TOKEN>"}`,
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const stdioConfigSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        chavanni: {
+          command: "uv",
+          args: [
+            "run",
+            "--directory",
+            summary?.mcp_stdio_command.split("--directory ")[1]?.split(" chavanni")[0] ||
+              "/home/shantanu/dev/chavanni",
+            "chavanni",
+            "mcp",
+          ],
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold">Settings &amp; MCP Access</h1>
+          <p className="text-[13px] text-[var(--cv-ink-muted)]">
+            Manage remote Streamable HTTP MCP tokens, family PANs, passkeys, encrypted CAS
+            passwords, and database preferences.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] p-0.5">
+          {(
+            [
+              ["mcp", "MCP & Agents", Network],
+              ["family", "Family & PANs", Users],
+              ["security", "Security & Secrets", Lock],
+              ["system", "System & Backups", Database],
+            ] as const
+          ).map(([id, lbl, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setSubTab(id);
+                setErrMsg(null);
+                setStatusMsg(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[3px] text-[13px] ${
+                subTab === id
+                  ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{lbl}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {statusMsg && (
+        <div className="p-2.5 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
+          {statusMsg}
+        </div>
+      )}
+      {errMsg && (
+        <div className="p-2.5 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
+          {errMsg}
+        </div>
+      )}
+
+      {/* 1. MCP & Agents */}
+      {subTab === "mcp" && (
+        <div className="space-y-5">
+          <div className="border border-[var(--cv-rule-strong)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[16px] font-semibold flex items-center gap-2">
+                  <span>Network Streamable HTTP MCP</span>
+                  <span className="px-2 py-0.5 text-[11px] rounded-[3px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]">
+                    Read-only SQLite enforced
+                  </span>
+                </h2>
+                <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
+                  Allows AI clients on other machines to query your portfolio at{" "}
+                  <span className="font-mono-code text-[var(--cv-ink)]">
+                    {summary?.mcp_http_url || "/mcp"}
+                  </span>{" "}
+                  using a Bearer token. Also available standalone via{" "}
+                  <span className="font-mono-code">chavanni mcp --http --port 8766</span>.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const next = summary?.mcp_http_enabled ? "false" : "true";
+                  await onUpdatePreferences({ mcp_http_enabled: next });
+                  setStatusMsg(
+                    next === "true"
+                      ? "Network Streamable HTTP MCP enabled."
+                      : "Network Streamable HTTP MCP disabled."
+                  );
+                }}
+                className={`px-3 py-1.5 rounded-[4px] border text-[13px] font-semibold ${
+                  summary?.mcp_http_enabled
+                    ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                    : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
+                }`}
+              >
+                {summary?.mcp_http_enabled ? "Enabled (click to disable)" : "Disabled (click to enable)"}
+              </button>
+            </div>
+          </div>
+
+          {/* Create Bearer Token */}
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <h3 className="text-[14px] font-semibold">Issue MCP Bearer token</h3>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setErrMsg(null);
+                try {
+                  const res = await onCreateMcpToken(tokenLabel);
+                  setCreatedToken(res);
+                  setTokenLabel("");
+                } catch (err) {
+                  setErrMsg(err instanceof Error ? err.message : "Failed to create token");
+                }
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                required
+                value={tokenLabel}
+                onChange={(e) => setTokenLabel(e.target.value)}
+                placeholder="Client name (e.g. Laptop Claude Code)"
+                className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create token</span>
+              </button>
+            </form>
+
+            {createdToken && (
+              <div className="p-3 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--cv-gain)]">
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4" />
+                    Copy your new MCP Bearer token now (shown once):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("tok", createdToken.token)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border border-[var(--cv-gain)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)]"
+                  >
+                    {copiedKey === "tok" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedKey === "tok" ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+                <div className="font-mono-code text-[13px] p-2 rounded-[4px] bg-[var(--cv-surface-raised)] border border-[var(--cv-rule)] select-all break-all">
+                  {createdToken.token}
+                </div>
+              </div>
+            )}
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Prefix</th>
+                    <th>Created</th>
+                    <th>Last used</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mcpTokens.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                        No MCP tokens issued yet. Create one above for remote agents.
+                      </td>
+                    </tr>
+                  ) : (
+                    mcpTokens.map((t) => (
+                      <tr key={t.id}>
+                        <td className="font-semibold">{t.label}</td>
+                        <td className="font-mono-code text-[12px]">{t.token_prefix}…</td>
+                        <td className="font-mono-code text-[12px]">{t.created_at.slice(0, 10)}</td>
+                        <td className="font-mono-code text-[12px]">
+                          {t.last_used_at ? t.last_used_at.slice(0, 16) : "—"}
+                        </td>
+                        <td>
+                          {t.revoked_at ? (
+                            <span className="text-[var(--cv-ink-muted)]">Revoked</span>
+                          ) : (
+                            <span className="text-[var(--cv-gain)] font-semibold">Active</span>
+                          )}
+                        </td>
+                        <td>
+                          {!t.revoked_at && (
+                            <button
+                              type="button"
+                              onClick={() => onRevokeMcpToken(t.id)}
+                              className="inline-flex items-center gap-1 text-[12px] text-[var(--cv-loss)] hover:underline"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Revoke</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Client Configuration Snippets */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-semibold">Remote Client Config (Streamable HTTP)</h3>
+                <button
+                  type="button"
+                  onClick={() => copyText("http_cfg", httpConfigSnippet)}
+                  className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                >
+                  {copiedKey === "http_cfg" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedKey === "http_cfg" ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+              <pre className="p-2.5 rounded-[4px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] font-mono-code text-[11px] overflow-x-auto">
+                {httpConfigSnippet}
+              </pre>
+            </div>
+
+            <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-semibold">Local Client Config (stdio)</h3>
+                <button
+                  type="button"
+                  onClick={() => copyText("stdio_cfg", stdioConfigSnippet)}
+                  className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                >
+                  {copiedKey === "stdio_cfg" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedKey === "stdio_cfg" ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+              <pre className="p-2.5 rounded-[4px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] font-mono-code text-[11px] overflow-x-auto">
+                {stdioConfigSnippet}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Family & PANs */}
+      {subTab === "family" && (
+        <div className="space-y-5">
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <h2 className="text-[15px] font-semibold">Add or rename family PAN</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setErrMsg(null);
+                try {
+                  await onUpsertPan(panForm.pan, panForm.label, panForm.isPrimary);
+                  setPanForm({ pan: "", label: "", isPrimary: false });
+                  setStatusMsg("Family PAN saved.");
+                } catch (err) {
+                  setErrMsg(err instanceof Error ? err.message : "Failed to save PAN");
+                }
+              }}
+              className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
+            >
+              <label className="block">
+                <span className="text-[12px] text-[var(--cv-ink-muted)]">PAN (10 chars)</span>
+                <input
+                  required
+                  maxLength={10}
+                  value={panForm.pan}
+                  onChange={(e) => setPanForm({ ...panForm, pan: e.target.value.toUpperCase() })}
+                  placeholder="ABCDE1234F"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="text-[12px] text-[var(--cv-ink-muted)]">Member label</span>
+                <input
+                  required
+                  value={panForm.label}
+                  onChange={(e) => setPanForm({ ...panForm, label: e.target.value })}
+                  placeholder="e.g. Aarav (Primary)"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                />
+              </label>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 text-[12px]">
+                  <input
+                    type="checkbox"
+                    checked={panForm.isPrimary}
+                    onChange={(e) => setPanForm({ ...panForm, isPrimary: e.target.checked })}
+                  />
+                  <span>Primary</span>
+                </label>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+                >
+                  Save PAN
+                </button>
+              </div>
+            </form>
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>PAN</th>
+                    <th>Label</th>
+                    <th>Role</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pans.map((p) => (
+                    <tr key={p.pan}>
+                      <td className="font-mono-code font-semibold">{p.pan}</td>
+                      <td>{p.label}</td>
+                      <td>{p.is_primary ? "Primary" : "Member"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <h2 className="text-[15px] font-semibold">Accounts &amp; Folios PAN Routing</h2>
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Kind</th>
+                    <th>Institution</th>
+                    <th>Account / Folio</th>
+                    <th>Owner PAN</th>
+                    <th>Reassign</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {accounts.map((a) => (
+                    <tr key={a.id}>
+                      <td>{a.kind}</td>
+                      <td className="font-semibold">{a.institution}</td>
+                      <td className="font-mono-code text-[12px]">{a.external_id}</td>
+                      <td className="font-mono-code text-[12px]">{a.owner_pan || "Unassigned"}</td>
+                      <td>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={acctPanDraft[a.id] ?? a.owner_pan ?? ""}
+                            onChange={(e) =>
+                              setAcctPanDraft({ ...acctPanDraft, [a.id]: e.target.value })
+                            }
+                            className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
+                          >
+                            <option value="">Select PAN…</option>
+                            {pans.map((p) => (
+                              <option key={p.pan} value={p.pan}>
+                                {p.pan} ({p.label})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const target = acctPanDraft[a.id] ?? a.owner_pan;
+                              if (!target) return;
+                              await onReassignAccountPan(a.id, target);
+                              setStatusMsg(`Updated PAN for ${a.institution} · ${a.external_id}.`);
+                            }}
+                            className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule-strong)] text-[12px]"
+                          >
+                            Apply
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Security & Secrets */}
+      {subTab === "security" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4" />
+                <span>Registered Passkeys</span>
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={passkeyLabel}
+                onChange={(e) => setPasskeyLabel(e.target.value)}
+                placeholder="Passkey label"
+                className="flex-1 px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRegisterExtraPasskey}
+                className="px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+              >
+                Register new passkey
+              </button>
+            </div>
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Created</th>
+                    <th>Last used</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {passkeys.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                        No WebAuthn passkeys registered yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    passkeys.map((pk) => (
+                      <tr key={pk.id}>
+                        <td className="font-semibold">{pk.label}</td>
+                        <td className="font-mono-code text-[12px]">{pk.created_at.slice(0, 10)}</td>
+                        <td className="font-mono-code text-[12px]">
+                          {pk.last_used_at ? pk.last_used_at.slice(0, 16) : "—"}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrMsg(null);
+                              try {
+                                await onDeletePasskey(pk.id);
+                              } catch (err) {
+                                setErrMsg(err instanceof Error ? err.message : "Failed to remove passkey");
+                              }
+                            }}
+                            className="text-[12px] text-[var(--cv-loss)] hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <h2 className="text-[15px] font-semibold">
+              Encrypted Secrets &amp; CAS PDF Passwords (AES-256-GCM)
+            </h2>
+            <p className="text-[12px] text-[var(--cv-ink-muted)]">
+              Secrets prefixed with <span className="font-mono-code">cas_password</span> are tried
+              automatically when uploading password-protected CAMS/KFintech/NSDL/CDSL CAS PDFs.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setErrMsg(null);
+                try {
+                  await onSaveSecret(secretName, secretVal);
+                  setSecretVal("");
+                  setStatusMsg(`Encrypted secret '${secretName}' saved.`);
+                } catch (err) {
+                  setErrMsg(err instanceof Error ? err.message : "Failed to save secret");
+                }
+              }}
+              className="space-y-2"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  required
+                  value={secretName}
+                  onChange={(e) => setSecretName(e.target.value)}
+                  placeholder="cas_password_aarav"
+                  className="px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                />
+                <input
+                  required
+                  type="password"
+                  value={secretVal}
+                  onChange={(e) => setSecretVal(e.target.value)}
+                  placeholder="Secret / CAS password"
+                  className="px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
+              >
+                Save encrypted secret
+              </button>
+            </form>
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Secret name</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {secretNames.length === 0 ? (
+                    <tr>
+                      <td colSpan={2} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                        No encrypted secrets stored.
+                      </td>
+                    </tr>
+                  ) : (
+                    secretNames.map((n) => (
+                      <tr key={n}>
+                        <td className="font-mono-code font-semibold">{n}</td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSecret(n)}
+                            className="text-[12px] text-[var(--cv-loss)] hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. System & Backups */}
+      {subTab === "system" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+              <h2 className="text-[15px] font-semibold">Freshness &amp; Staleness Thresholds (Days)</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await onUpdatePreferences({
+                    staleness_cas_days: prefDraft.staleness_cas_days || "35",
+                    staleness_broker_days: prefDraft.staleness_broker_days || "35",
+                    staleness_nav_days: prefDraft.staleness_nav_days || "3",
+                    staleness_bhavcopy_days: prefDraft.staleness_bhavcopy_days || "4",
+                  });
+                  setStatusMsg("Staleness thresholds updated.");
+                }}
+                className="grid grid-cols-2 gap-3 text-[13px]"
+              >
+                {(
+                  [
+                    ["staleness_cas_days", "CAS statements (days)"],
+                    ["staleness_broker_days", "Zerodha / DPC9 (days)"],
+                    ["staleness_nav_days", "AMFI NAV feed (days)"],
+                    ["staleness_bhavcopy_days", "NSE Bhavcopy (days)"],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <label key={k} className="block">
+                    <span className="text-[12px] text-[var(--cv-ink-muted)]">{lbl}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={prefDraft[k] ?? "35"}
+                      onChange={(e) => setPrefDraft({ ...prefDraft, [k]: e.target.value })}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                    />
+                  </label>
+                ))}
+                <div className="col-span-2 flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+                  >
+                    Save thresholds
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onResetNotes();
+                      setStatusMsg("Dismissed/snoozed margin notes restored.");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restore margin notes ({summary?.dismissed_notes_count || 0})</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3 text-[13px]">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold">Database &amp; Backups</h2>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await onRunBackup();
+                      setStatusMsg("SQLite backup completed and passed integrity_check.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
+                  <span>Run backup now</span>
+                </button>
+              </div>
+              <div className="space-y-1 text-[12px] text-[var(--cv-ink-muted)]">
+                <div>
+                  DB path: <span className="font-mono-code text-[var(--cv-ink)]">{summary?.db_path}</span>
+                </div>
+                <div>
+                  Schema v{summary?.schema_version} · Journal:{" "}
+                  <span className="font-mono-code uppercase">{summary?.journal_mode}</span> · Size:{" "}
+                  {summary ? `${(summary.db_size_bytes / 1024).toFixed(1)} KB` : "—"}
+                </div>
+              </div>
+              <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto max-h-[180px]">
+                <table className="cv-ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Backup file</th>
+                      <th>Tier</th>
+                      <th className="num">Size</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {!summary?.backups.length ? (
+                      <tr>
+                        <td colSpan={3} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                          No backups created yet. Click &ldquo;Run backup now&rdquo; above.
+                        </td>
+                      </tr>
+                    ) : (
+                      summary.backups.map((b) => (
+                        <tr key={`${b.kind}-${b.name}`}>
+                          <td className="font-mono-code text-[12px]">{b.name}</td>
+                          <td>{b.kind}</td>
+                          <td className="num">{(b.size_bytes / 1024).toFixed(1)} KB</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -11,6 +11,7 @@ import {
   Moon,
   MoreHorizontal,
   PieChart,
+  Settings,
   Sun,
 } from "lucide-react";
 import React, { useState } from "react";
@@ -21,7 +22,8 @@ export type NavTab =
   | "tax"
   | "inbox"
   | "reconcile"
-  | "overlap";
+  | "overlap"
+  | "settings";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -56,6 +58,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
   { id: "inbox", label: "Inbox", icon: Inbox },
   { id: "reconcile", label: "Reconcile", icon: ArrowLeftRight },
   { id: "overlap", label: "Overlap & Risk", icon: PieChart },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 const BUCKETS = [
@@ -266,7 +269,9 @@ export const AppShell: React.FC<AppShellProps> = ({
             type="button"
             onClick={() => setMoreOpen((v) => !v)}
             className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] ${
-              activeTab === "reconcile" || activeTab === "overlap"
+              activeTab === "reconcile" ||
+              activeTab === "overlap" ||
+              activeTab === "settings"
                 ? "text-[var(--cv-accent)] font-semibold"
                 : "text-[var(--cv-ink-muted)]"
             }`}

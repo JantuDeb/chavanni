@@ -208,7 +208,25 @@ def preview_import(
             if existing_row is not None:
                 status = "duplicate"
                 reason = f"Matches existing ledger event #{existing_row['id']}"
-            else:
+            elif ev.detail.get("demat_opening_balance"):
+                inst_row = _find_existing_instrument(conn, inst)
+                if inst_row is not None:
+                    has_history = conn.execute(
+                        """
+                        SELECT 1 FROM ledger_events le
+                        WHERE le.account_id = ? AND le.instrument_id = ?
+                          AND NOT EXISTS (
+                              SELECT 1 FROM ledger_events rev
+                              WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+                          )
+                        LIMIT 1
+                        """,
+                        (acc_id, int(inst_row["id"])),
+                    ).fetchone()
+                    if has_history is not None:
+                        status = "duplicate"
+                        reason = "Account already has ledger history (closing balance saved for Reconcile only)"
+            if status == "new":
                 # Check for same-day same-instrument conflict with differing amount/units
                 inst_row = _find_existing_instrument(conn, inst)
                 if inst_row is not None:

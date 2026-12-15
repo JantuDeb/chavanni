@@ -480,6 +480,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Income */
+        get: operations["get_income_api_income_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/income.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Income Csv */
+        get: operations["get_income_csv_api_income_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/search": {
         parameters: {
             query?: never;
@@ -491,6 +525,212 @@ export interface paths {
         get: operations["search_instruments_api_instruments_search_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings Summary */
+        get: operations["get_settings_summary_api_settings_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Preferences */
+        patch: operations["update_preferences_api_settings_preferences_patch"];
+        trace?: never;
+    };
+    "/api/settings/pans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upsert Pan */
+        post: operations["upsert_pan_api_settings_pans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/pans/{pan}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Pan */
+        patch: operations["rename_pan_api_settings_pans__pan__patch"];
+        trace?: never;
+    };
+    "/api/settings/accounts/{account_id}/reassign-pan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reassign Account Pan */
+        post: operations["reassign_account_pan_api_settings_accounts__account_id__reassign_pan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/mcp-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mcp Tokens */
+        get: operations["get_mcp_tokens_api_settings_mcp_tokens_get"];
+        put?: never;
+        /** Post Mcp Token */
+        post: operations["post_mcp_token_api_settings_mcp_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/mcp-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Mcp Token */
+        delete: operations["delete_mcp_token_api_settings_mcp_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Passkeys */
+        get: operations["get_passkeys_api_settings_passkeys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/passkeys/{cred_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Passkey */
+        delete: operations["delete_passkey_api_settings_passkeys__cred_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Secrets Names */
+        get: operations["get_secrets_names_api_settings_secrets_get"];
+        put?: never;
+        /** Save Secret */
+        post: operations["save_secret_api_settings_secrets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Secret */
+        delete: operations["delete_secret_api_settings_secrets__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/notes/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Dismissed Notes */
+        post: operations["reset_dismissed_notes_api_settings_notes_reset_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -565,6 +805,17 @@ export interface components {
              * @default 0
              */
             passkey_count: number;
+        };
+        /** BackupFileDto */
+        BackupFileDto: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Modified At */
+            modified_at: string;
         };
         /** Body_api_import_preview_api_imports_preview_post */
         Body_api_import_preview_api_imports_preview_post: {
@@ -901,6 +1152,96 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** IncomeEventDto */
+        IncomeEventDto: {
+            /** Event Id */
+            event_id: number;
+            /** Trade Date */
+            trade_date: string;
+            /** Event Type */
+            event_type: string;
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin: string | null;
+            /** Kind */
+            kind: string;
+            /** Account Label */
+            account_label: string;
+            /** Owner Pan */
+            owner_pan: string | null;
+            /** Amount */
+            amount: string;
+            /** Taxable Amount */
+            taxable_amount: string;
+            /** Exempt Amount */
+            exempt_amount: string;
+            /** Tax Bucket */
+            tax_bucket: string;
+        };
+        /** IncomeResponse */
+        IncomeResponse: {
+            /** Fy */
+            fy: string;
+            /** Pan */
+            pan: string | null;
+            /** Total Income */
+            total_income: string;
+            /** Taxable Dividend */
+            taxable_dividend: string;
+            /** Taxable Interest */
+            taxable_interest: string;
+            /** Exempt Interest */
+            exempt_interest: string;
+            /** Monthly Series */
+            monthly_series: components["schemas"]["MonthlyIncomePointDto"][];
+            /** By Instrument */
+            by_instrument: components["schemas"]["InstrumentIncomeDto"][];
+            /** Events */
+            events: components["schemas"]["IncomeEventDto"][];
+        };
+        /** InstrumentIncomeDto */
+        InstrumentIncomeDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin: string | null;
+            /** Kind */
+            kind: string;
+            /** Events Count */
+            events_count: number;
+            /** Total Amount */
+            total_amount: string;
+            /** Taxable Amount */
+            taxable_amount: string;
+            /** Exempt Amount */
+            exempt_amount: string;
+        };
+        /** InstrumentSearchDto */
+        InstrumentSearchDto: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Isin */
+            isin: string | null;
+            /** Amfi Code */
+            amfi_code: string | null;
+            /** Ticker */
+            ticker: string | null;
+            /** Exchange */
+            exchange: string | null;
+            /** Name */
+            name: string;
+            /** Plan Type */
+            plan_type: string | null;
+            /** Latest Price */
+            latest_price?: string | null;
+        };
         /** JobRunDto */
         JobRunDto: {
             /** Id */
@@ -1040,6 +1381,37 @@ export interface components {
              */
             fees: string;
         };
+        /** McpTokenCreateRequest */
+        McpTokenCreateRequest: {
+            /** Label */
+            label: string;
+        };
+        /** McpTokenCreatedResponse */
+        McpTokenCreatedResponse: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Token Prefix */
+            token_prefix: string;
+            /** Token */
+            token: string;
+        };
+        /** McpTokenDto */
+        McpTokenDto: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Token Prefix */
+            token_prefix: string;
+            /** Created At */
+            created_at: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+        };
         /** MetaResponse */
         MetaResponse: {
             /** Pans */
@@ -1052,6 +1424,21 @@ export interface components {
             current_fy: string;
             /** As Of */
             as_of: string;
+        };
+        /** MonthlyIncomePointDto */
+        MonthlyIncomePointDto: {
+            /** Month Key */
+            month_key: string;
+            /** Label */
+            label: string;
+            /** Taxable Dividend */
+            taxable_dividend: string;
+            /** Taxable Interest */
+            taxable_interest: string;
+            /** Exempt Interest */
+            exempt_interest: string;
+            /** Total */
+            total: string;
         };
         /** NoteActionRequest */
         NoteActionRequest: {
@@ -1133,6 +1520,36 @@ export interface components {
             /** Is Primary */
             is_primary: boolean;
         };
+        /** PanRenameRequest */
+        PanRenameRequest: {
+            /** Label */
+            label: string;
+            /** Is Primary */
+            is_primary?: boolean | null;
+        };
+        /** PanUpsertRequest */
+        PanUpsertRequest: {
+            /** Pan */
+            pan: string;
+            /** Label */
+            label: string;
+            /**
+             * Is Primary
+             * @default false
+             */
+            is_primary: boolean;
+        };
+        /** PasskeyDto */
+        PasskeyDto: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Created At */
+            created_at: string;
+            /** Last Used At */
+            last_used_at: string | null;
+        };
         /** PlanAuditRowDto */
         PlanAuditRowDto: {
             /** Instrument Id */
@@ -1149,6 +1566,13 @@ export interface components {
             ter: string | null;
             /** Estimated Annual Drag */
             estimated_annual_drag: string | null;
+        };
+        /** PreferencesUpdateRequest */
+        PreferencesUpdateRequest: {
+            /** Preferences */
+            preferences: {
+                [key: string]: string;
+            };
         };
         /** PricePointDto */
         PricePointDto: {
@@ -1209,6 +1633,11 @@ export interface components {
             tax_rate_pct: string | null;
             /** Rule Version */
             rule_version: string;
+        };
+        /** ReassignPanRequest */
+        ReassignPanRequest: {
+            /** Owner Pan */
+            owner_pan: string;
         };
         /** RecentEventDto */
         RecentEventDto: {
@@ -1311,6 +1740,38 @@ export interface components {
             link_path: string;
             /** Link Label */
             link_label: string;
+        };
+        /** SecretSetRequest */
+        SecretSetRequest: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+        };
+        /** SettingsSummaryResponse */
+        SettingsSummaryResponse: {
+            /** Db Path */
+            db_path: string;
+            /** Schema Version */
+            schema_version: number;
+            /** Db Size Bytes */
+            db_size_bytes: number;
+            /** Journal Mode */
+            journal_mode: string;
+            /** Mcp Http Enabled */
+            mcp_http_enabled: boolean;
+            /** Mcp Http Url */
+            mcp_http_url: string;
+            /** Mcp Stdio Command */
+            mcp_stdio_command: string;
+            /** Preferences */
+            preferences: {
+                [key: string]: string;
+            };
+            /** Dismissed Notes Count */
+            dismissed_notes_count: number;
+            /** Backups */
+            backups: components["schemas"]["BackupFileDto"][];
         };
         /** TaxHarvestResponse */
         TaxHarvestResponse: {
@@ -2257,6 +2718,70 @@ export interface operations {
             };
         };
     };
+    get_income_api_income_get: {
+        parameters: {
+            query?: {
+                fy?: string;
+                pan?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_income_csv_api_income_csv_get: {
+        parameters: {
+            query?: {
+                fy?: string;
+                pan?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_instruments_api_instruments_search_get: {
         parameters: {
             query?: {
@@ -2274,9 +2799,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["InstrumentSearchDto"][];
                 };
             };
             /** @description Validation Error */
@@ -2286,6 +2809,415 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_summary_api_settings_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSummaryResponse"];
+                };
+            };
+        };
+    };
+    update_preferences_api_settings_preferences_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upsert_pan_api_settings_pans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_pan_api_settings_pans__pan__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pan: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reassign_account_pan_api_settings_accounts__account_id__reassign_pan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReassignPanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mcp_tokens_api_settings_mcp_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokenDto"][];
+                };
+            };
+        };
+    };
+    post_mcp_token_api_settings_mcp_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokenCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_mcp_token_api_settings_mcp_tokens__token_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_passkeys_api_settings_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyDto"][];
+                };
+            };
+        };
+    };
+    delete_passkey_api_settings_passkeys__cred_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cred_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_secrets_names_api_settings_secrets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    save_secret_api_settings_secrets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretSetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_secret_api_settings_secrets__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_dismissed_notes_api_settings_notes_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

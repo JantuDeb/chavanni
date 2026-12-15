@@ -1,11 +1,13 @@
 import { Download } from "lucide-react";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
+import { LedgerChart } from "../charts/LedgerChart";
 import { Money } from "../components/money/Money";
 
 type PanDto = components["schemas"]["PanDto"];
 type GainsResponse = components["schemas"]["GainsResponse"];
 type TaxHarvestResponse = components["schemas"]["TaxHarvestResponse"];
+type IncomeResponse = components["schemas"]["IncomeResponse"];
 
 export interface TaxPageProps {
   pans: PanDto[];
@@ -16,7 +18,9 @@ export interface TaxPageProps {
   onSelectFy: (fy: string) => void;
   gains: GainsResponse | null;
   harvest: TaxHarvestResponse | null;
+  income: IncomeResponse | null;
   privacy: boolean;
+  themeKey: string;
 }
 
 export const TaxPage: React.FC<TaxPageProps> = ({
@@ -28,13 +32,226 @@ export const TaxPage: React.FC<TaxPageProps> = ({
   onSelectFy,
   gains,
   harvest,
+  income,
   privacy,
+  themeKey,
 }) => {
-  const [tab, setTab] = useState<"realized" | "harvest">("realized");
+  const [tab, setTab] = useState<"realized" | "harvest" | "income">("realized");
 
-  if (!selectedPan) {
+  const incomeChartOption = useMemo(
+    () => (tokens: ReturnType<typeof import("../charts/theme").readChartTokens>) => {
+      const pts = income?.monthly_series || [];
+      return {
+        tooltip: {
+          trigger: "axis" as const,
+          backgroundColor: tokens.surfaceRaised,
+          borderColor: tokens.rule,
+          textStyle: { color: tokens.ink, fontSize: 12 },
+        },
+        legend: {
+          top: 0,
+          right: 0,
+          textStyle: { color: tokens.inkMuted, fontSize: 11 },
+        },
+        grid: { left: 56, right: 16, top: 28, bottom: 26 },
+        xAxis: {
+          type: "category" as const,
+          data: pts.map((m) => m.label),
+          axisLabel: { color: tokens.inkMuted, fontSize: 11 },
+        },
+        yAxis: {
+          type: "value" as const,
+          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "₹{value}" },
+          splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
+        },
+        series: [
+          {
+            name: "Dividends",
+            type: "bar" as const,
+            stack: "inc",
+            itemStyle: { color: tokens.accent },
+            data: pts.map((m) => Number(m.taxable_dividend)),
+          },
+          {
+            name: "Taxable Interest / SGB",
+            type: "bar" as const,
+            stack: "inc",
+            itemStyle: { color: tokens.loss },
+            data: pts.map((m) => Number(m.taxable_interest)),
+          },
+          {
+            name: "Exempt Interest",
+            type: "bar" as const,
+            stack: "inc",
+            itemStyle: { color: tokens.gain },
+            data: pts.map((m) => Number(m.exempt_interest)),
+          },
+        ],
+      };
+    },
+    [income]
+  );
+
+  const renderIncomeView = () => {
+    if (!income) return null;
     return (
       <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-3 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+            <div className="text-[12px] text-[var(--cv-ink-muted)]">
+              Total Income (FY {income.fy})
+            </div>
+            <div className="text-[18px] font-semibold mt-0.5">
+              <Money value={income.total_income} privacy={privacy} decimals={2} />
+            </div>
+          </div>
+          <div className="p-3 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+            <div className="text-[12px] text-[var(--cv-ink-muted)]">
+              Taxable IFOS (Dividends + SGB / Taxable EPF)
+            </div>
+            <div className="text-[18px] font-semibold mt-0.5">
+              <Money
+                value={Number(income.taxable_dividend) + Number(income.taxable_interest)}
+                privacy={privacy}
+                decimals={2}
+              />
+            </div>
+            <div className="text-[11px] text-[var(--cv-ink-muted)] mt-0.5">
+              Dividends: <Money value={income.taxable_dividend} privacy={privacy} /> · Interest:{" "}
+              <Money value={income.taxable_interest} privacy={privacy} />
+            </div>
+          </div>
+          <div className="p-3 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+            <div className="text-[12px] text-[var(--cv-ink-muted)]">
+              Exempt Interest (PPF / Exempt EPF)
+            </div>
+            <div className="text-[18px] font-semibold mt-0.5 text-[var(--cv-gain)]">
+              <Money value={income.exempt_interest} privacy={privacy} decimals={2} />
+            </div>
+          </div>
+        </div>
+
+        <LedgerChart
+          title="Monthly Dividend & Interest Cashflow (Apr–Mar)"
+          ariaSummary="Stacked bar chart of monthly dividends, taxable interest, and exempt interest."
+          height={220}
+          themeKey={themeKey}
+          buildOption={incomeChartOption}
+          tableHeaders={["Month", "Dividends (₹)", "Taxable Int (₹)", "Exempt Int (₹)", "Total (₹)"]}
+          tableRows={income.monthly_series.map((m) => [
+            m.label,
+            privacy ? "₹ •••••" : m.taxable_dividend,
+            privacy ? "₹ •••••" : m.taxable_interest,
+            privacy ? "₹ •••••" : m.exempt_interest,
+            privacy ? "₹ •••••" : m.total,
+          ])}
+        />
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <section className="space-y-2">
+            <h3 className="text-[15px] font-semibold">By Instrument</h3>
+            <div className="border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Instrument</th>
+                    <th className="num">Payouts</th>
+                    <th className="num">Taxable</th>
+                    <th className="num">Exempt</th>
+                    <th className="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {income.by_instrument.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center py-5 text-[var(--cv-ink-muted)]">
+                        No dividend or interest payouts in FY {income.fy}.
+                      </td>
+                    </tr>
+                  ) : (
+                    income.by_instrument.map((r) => (
+                      <tr key={r.instrument_id}>
+                        <td className="font-semibold">{r.instrument_name}</td>
+                        <td className="num">{r.events_count}</td>
+                        <td className="num">
+                          <Money value={r.taxable_amount} privacy={privacy} decimals={2} />
+                        </td>
+                        <td className="num">
+                          <Money value={r.exempt_amount} privacy={privacy} decimals={2} />
+                        </td>
+                        <td className="num font-semibold">
+                          <Money value={r.total_amount} privacy={privacy} decimals={2} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="text-[15px] font-semibold">Payout Ledger ({income.events.length})</h3>
+            <div className="border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] overflow-x-auto max-h-[320px]">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Instrument</th>
+                    <th>Type</th>
+                    <th className="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {income.events.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="text-center py-5 text-[var(--cv-ink-muted)]">
+                        No payouts recorded.
+                      </td>
+                    </tr>
+                  ) : (
+                    income.events.map((e) => (
+                      <tr key={e.event_id}>
+                        <td className="font-mono-code text-[12px] whitespace-nowrap">{e.trade_date}</td>
+                        <td className="font-semibold">{e.instrument_name}</td>
+                        <td className="text-[12px]">{e.event_type}</td>
+                        <td className="num">
+                          <Money value={e.amount} privacy={privacy} decimals={2} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  };
+
+  if (!selectedPan && tab !== "income") {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setTab("realized")}
+              className="px-3 py-1 rounded-[3px] text-[13px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+            >
+              Capital Gains &amp; 112A (Select PAN)
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("income")}
+              className="px-3 py-1 rounded-[3px] text-[13px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+            >
+              Dividends &amp; Interest (Family)
+            </button>
+          </div>
+        </div>
+
         <div className="border border-[var(--cv-rule-strong)] rounded-[6px] bg-[var(--cv-surface-raised)] p-6 max-w-xl space-y-3">
           <h1 className="text-[20px] font-semibold">Select a PAN for Tax &amp; Schedule 112A</h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
@@ -71,9 +288,11 @@ export const TaxPage: React.FC<TaxPageProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-[20px] font-semibold">Tax &amp; Schedule 112A</h1>
+          <h1 className="text-[20px] font-semibold">
+            {tab === "income" ? "Dividends & Interest Income" : "Tax & Schedule 112A"}
+          </h1>
           <span className="font-mono-code text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
-            PAN {selectedPan}
+            {selectedPan ? `PAN ${selectedPan}` : "Family Scope"}
           </span>
           <select
             aria-label="Financial Year"
@@ -89,17 +308,29 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           </select>
         </div>
 
-        <a
-          href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan=${encodeURIComponent(selectedPan)}`}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export Schedule 112A CSV</span>
-        </a>
+        {tab === "income" ? (
+          <a
+            href={`/api/income.csv?fy=${encodeURIComponent(selectedFy)}${
+              selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
+            }`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Income CSV</span>
+          </a>
+        ) : (
+          <a
+            href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan=${encodeURIComponent(selectedPan)}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Schedule 112A CSV</span>
+          </a>
+        )}
       </div>
 
-      {/* Exemption Summary Strip */}
-      {gains && (
+      {/* Exemption Summary Strip (when single PAN & gains tab) */}
+      {tab !== "income" && gains && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-3 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
             <div className="text-[12px] text-[var(--cv-ink-muted)]">Equity LTCG (112A)</div>
@@ -107,10 +338,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               <Money value={gains.ltcg_112a_gain} privacy={privacy} signed showArrow />
             </div>
             <div className="mt-2 h-1.5 rounded-full bg-[var(--cv-surface-sunken)] overflow-hidden">
-              <div
-                className="h-full bg-[var(--cv-accent)]"
-                style={{ width: `${pctUsed}%` }}
-              />
+              <div className="h-full bg-[var(--cv-accent)]" style={{ width: `${pctUsed}%` }} />
             </div>
             <div className="text-[11px] text-[var(--cv-ink-muted)] mt-1">
               Headroom: <Money value={gains.ltcg_112a_headroom} privacy={privacy} /> of ₹1.25 L
@@ -156,7 +384,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] p-0.5 w-fit">
+      <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] p-0.5 w-fit">
         <button
           type="button"
           onClick={() => setTab("realized")}
@@ -179,7 +407,20 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         >
           Tax harvesting
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("income")}
+          className={`px-3 py-1 rounded-[3px] text-[13px] ${
+            tab === "income"
+              ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+              : "text-[var(--cv-ink-muted)]"
+          }`}
+        >
+          Dividends &amp; Interest ({income?.events.length || 0})
+        </button>
       </div>
+
+      {tab === "income" && renderIncomeView()}
 
       {tab === "realized" && gains && (
         <div className="border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] overflow-x-auto">

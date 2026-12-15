@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
@@ -6,6 +7,7 @@ import { RightPanel } from "../shell/RightPanel";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 type PanDto = components["schemas"]["PanDto"];
+type InstrumentSearchDto = components["schemas"]["InstrumentSearchDto"];
 
 export interface HoldingDetailPanelProps {
   detail: HoldingDetailResponse | null;
@@ -275,6 +277,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<InstrumentSearchDto[]>([]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const firstInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mForm, setMForm] = useState({
@@ -301,9 +306,33 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
   useEffect(() => {
     if (open) {
       setFormErr(null);
+      setSearchQuery("");
+      setSearchResults([]);
       setTimeout(() => firstInputRef.current?.focus(), 50);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/instruments/search?q=${encodeURIComponent(q)}`);
+        if (res.ok) {
+          const rows = (await res.json()) as InstrumentSearchDto[];
+          setSearchResults(rows);
+          setDropdownOpen(true);
+        }
+      } catch {
+        // ignore transient search errors
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [open, searchQuery]);
 
   const submitManual = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -338,6 +367,58 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       onClose={onClose}
     >
       <form onSubmit={submitManual} className="space-y-3 text-[13px]">
+        <div className="relative">
+          <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
+            Search NSE / AMFI catalog (autocomplete)
+          </span>
+          <div className="relative mt-1">
+            <Search className="w-3.5 h-3.5 text-[var(--cv-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onFocus={() => searchResults.length > 0 && setDropdownOpen(true)}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Type stock, MF, ISIN, or ticker…"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
+            />
+          </div>
+          {dropdownOpen && searchResults.length > 0 && (
+            <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
+              {searchResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMForm((prev) => ({
+                      ...prev,
+                      kind: item.kind,
+                      name: item.name,
+                      isin: item.isin || "",
+                      ticker: item.ticker || "",
+                      price: item.latest_price || prev.price,
+                    }));
+                    setSearchQuery(item.name);
+                    setDropdownOpen(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--cv-surface-sunken)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[12px] truncate">{item.name}</div>
+                    <div className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                      {item.kind.toUpperCase()} · {item.isin || item.ticker || "—"}
+                    </div>
+                  </div>
+                  {item.latest_price && (
+                    <span className="font-mono-code text-[11px] text-[var(--cv-accent)] shrink-0">
+                      ₹{Number(item.latest_price).toFixed(2)}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <label className="block">
           <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">PAN</span>
           <input
@@ -376,6 +457,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
               <option value="BUY">BUY</option>
               <option value="SELL">SELL</option>
               <option value="OPENING_LOT">OPENING_LOT</option>
+              <option value="DIVIDEND">DIVIDEND</option>
               <option value="SGB_ISSUE">SGB_ISSUE</option>
               <option value="CONTRIBUTION">CONTRIBUTION</option>
               <option value="INTEREST">INTEREST</option>

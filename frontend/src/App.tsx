@@ -8,6 +8,7 @@ import { InboxPage } from "./pages/InboxPage";
 import { OverlapRiskPage } from "./pages/OverlapRiskPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ReconcilePage } from "./pages/ReconcilePage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { TaxPage } from "./pages/TaxPage";
 
 type AuthStatusResponse = components["schemas"]["AuthStatusResponse"];
@@ -24,6 +25,11 @@ type LookThroughResponse = components["schemas"]["LookThroughResponse"];
 type ImportFileDto = components["schemas"]["ImportFileDto"];
 type JobRunDto = components["schemas"]["JobRunDto"];
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
+type IncomeResponse = components["schemas"]["IncomeResponse"];
+type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
+type McpTokenDto = components["schemas"]["McpTokenDto"];
+type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
+type PasskeyDto = components["schemas"]["PasskeyDto"];
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -44,7 +50,7 @@ export const App: React.FC = () => {
   const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
   const [tab, setTab] = useState<NavTab>(() => {
     const h = window.location.hash.replace("#", "").split("?")[0] as NavTab;
-    return ["overview", "holdings", "tax", "inbox", "reconcile", "overlap"].includes(h)
+    return ["overview", "holdings", "tax", "inbox", "reconcile", "overlap", "settings"].includes(h)
       ? h
       : "overview";
   });
@@ -72,10 +78,15 @@ export const App: React.FC = () => {
   const [holdingDetail, setHoldingDetail] = useState<HoldingDetailResponse | null>(null);
   const [gains, setGains] = useState<GainsResponse | null>(null);
   const [harvest, setHarvest] = useState<TaxHarvestResponse | null>(null);
+  const [income, setIncome] = useState<IncomeResponse | null>(null);
   const [reconcileRows, setReconcileRows] = useState<ReconcileRowDto[]>([]);
   const [lookThrough, setLookThrough] = useState<LookThroughResponse | null>(null);
   const [imports, setImports] = useState<ImportFileDto[]>([]);
   const [jobs, setJobs] = useState<JobRunDto[]>([]);
+  const [settingsSummary, setSettingsSummary] = useState<SettingsSummaryResponse | null>(null);
+  const [mcpTokens, setMcpTokens] = useState<McpTokenDto[]>([]);
+  const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
+  const [secretNames, setSecretNames] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -157,7 +168,7 @@ export const App: React.FC = () => {
       const ovQs = new URLSearchParams(qs);
       ovQs.set("period", selectedPeriod);
 
-      const [ov, hs, ltList, evList, rec, ltRes, impList, jobList] = await Promise.all([
+      const [ov, hs, ltList, evList, rec, ltRes, impList, jobList, incRes, setSum, tokList, pkList, secList] = await Promise.all([
         apiJson<OverviewResponse>(`/api/overview?${ovQs.toString()}`),
         apiJson<HoldingDto[]>(`/api/holdings?${qs}`),
         apiJson<LotDto[]>(`/api/lots?${qs}`),
@@ -166,6 +177,15 @@ export const App: React.FC = () => {
         apiJson<LookThroughResponse>(`/api/analytics/look-through?${qs}`),
         apiJson<ImportFileDto[]>("/api/imports"),
         apiJson<JobRunDto[]>("/api/jobs"),
+        apiJson<IncomeResponse>(
+          `/api/income?fy=${encodeURIComponent(fyToUse)}${
+            selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
+          }`
+        ),
+        apiJson<SettingsSummaryResponse>("/api/settings/summary"),
+        apiJson<McpTokenDto[]>("/api/settings/mcp-tokens"),
+        apiJson<PasskeyDto[]>("/api/settings/passkeys"),
+        apiJson<string[]>("/api/settings/secrets"),
       ]);
 
       setOverview(ov);
@@ -176,6 +196,11 @@ export const App: React.FC = () => {
       setLookThrough(ltRes);
       setImports(impList);
       setJobs(jobList);
+      setIncome(incRes);
+      setSettingsSummary(setSum);
+      setMcpTokens(tokList);
+      setPasskeys(pkList);
+      setSecretNames(secList);
 
       if (selectedPan && fyToUse) {
         const [gRes, hRes] = await Promise.all([
@@ -367,7 +392,9 @@ export const App: React.FC = () => {
           onSelectFy={setSelectedFy}
           gains={gains}
           harvest={harvest}
+          income={income}
           privacy={privacy}
+          themeKey={resolvedTheme}
         />
       )}
 
@@ -424,6 +451,81 @@ export const App: React.FC = () => {
 
       {tab === "overlap" && lookThrough && (
         <OverlapRiskPage data={lookThrough} privacy={privacy} themeKey={resolvedTheme} />
+      )}
+
+      {tab === "settings" && (
+        <SettingsPage
+          summary={settingsSummary}
+          mcpTokens={mcpTokens}
+          passkeys={passkeys}
+          secretNames={secretNames}
+          pans={pans}
+          accounts={meta?.accounts || []}
+          onUpdatePreferences={async (prefs) => {
+            await apiJson("/api/settings/preferences", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preferences: prefs }),
+            });
+            await refreshData();
+          }}
+          onCreateMcpToken={async (label) => {
+            const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ label }),
+            });
+            await refreshData();
+            return res;
+          }}
+          onRevokeMcpToken={async (id) => {
+            await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
+            await refreshData();
+          }}
+          onUpsertPan={async (pan, label, isPrimary) => {
+            await apiJson("/api/settings/pans", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pan, label, is_primary: isPrimary }),
+            });
+            await refreshData();
+          }}
+          onReassignAccountPan={async (accountId, ownerPan) => {
+            await apiJson(`/api/settings/accounts/${accountId}/reassign-pan`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ owner_pan: ownerPan }),
+            });
+            await refreshData();
+          }}
+          onDeletePasskey={async (id) => {
+            await apiJson(`/api/settings/passkeys/${id}`, { method: "DELETE" });
+            await refreshData();
+          }}
+          onSaveSecret={async (name, value) => {
+            await apiJson("/api/settings/secrets", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name, value }),
+            });
+            await refreshData();
+          }}
+          onDeleteSecret={async (name) => {
+            await apiJson(`/api/settings/secrets/${encodeURIComponent(name)}`, {
+              method: "DELETE",
+            });
+            await refreshData();
+          }}
+          onRunBackup={async () => {
+            await apiJson("/api/jobs/backup/run", { method: "POST" });
+            await refreshData();
+          }}
+          onResetNotes={async () => {
+            await apiJson("/api/settings/notes/reset", { method: "POST" });
+            await refreshData();
+          }}
+          onRefresh={refreshData}
+        />
       )}
     </AppShell>
   );
