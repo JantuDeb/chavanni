@@ -113,8 +113,36 @@ def parse_nav_all(text: str) -> list[AmfiRow]:
         isin_g = parts[1] if parts[1] and parts[1] != "-" else None
         isin_r = parts[2] if parts[2] and parts[2] != "-" else None
         scheme_name = parts[3]
-        nav_str = parts[4]
-        date_str = parts[5]
+
+        if len(parts) >= 8:
+            # 2026 8-column AMFI format:
+            # Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+            plan_col = parts[4]
+            option_col = parts[5]
+            nav_str = parts[6]
+            date_str = parts[7]
+            plan_low = plan_col.lower()
+            opt_low = option_col.lower()
+            if "regular" in plan_low:
+                plan_type = "regular"
+            elif "direct" in plan_low:
+                plan_type = "direct"
+            else:
+                plan_type, _ = _infer_plan_option(scheme_name)
+            if "idcw" in opt_low or "dividend" in opt_low:
+                option_type = "idcw"
+            elif "growth" in opt_low:
+                option_type = "growth"
+            else:
+                _, option_type = _infer_plan_option(scheme_name)
+            if plan_col and plan_col.lower() not in scheme_name.lower():
+                scheme_name = f"{scheme_name} - {plan_col}"
+            if option_col and option_col.lower() not in scheme_name.lower():
+                scheme_name = f"{scheme_name} - {option_col}"
+        else:
+            nav_str = parts[4]
+            date_str = parts[5]
+            plan_type, option_type = _infer_plan_option(scheme_name)
 
         if not amfi_code.isdigit() or not (isin_g or isin_r):
             continue
@@ -129,7 +157,6 @@ def parse_nav_all(text: str) -> list[AmfiRow]:
         except ValueError:
             continue
 
-        plan_type, option_type = _infer_plan_option(scheme_name)
         rows.append(
             AmfiRow(
                 amfi_code=amfi_code,

@@ -98,13 +98,18 @@ def test_amfi_nav_and_nse_bhavcopy_parsers_and_backup(tmp_path: Path) -> None:
         "Open Ended Schemes(Equity Scheme - Flexi Cap Fund)\n"
         "PPFAS Mutual Fund\n"
         "122639;INF879O01027;-;Parag Parikh Flexi Cap Fund - Direct Plan - Growth;85.1234;15-Dec-2026\n"
+        "135759;INF846K01WJ1;-;Axis Flexi Cap Fund;Regular Plan;Growth Option;27.7615;15-Dec-2026\n"
     )
     rows = parse_nav_all(amfi_txt)
-    assert len(rows) == 1
+    assert len(rows) == 2
     assert rows[0].nav == Decimal("85.1234")
     assert rows[0].nav_date == date(2026, 12, 15)
+    assert rows[0].plan_type == "direct"
+    assert rows[1].nav == Decimal("27.7615")
+    assert rows[1].plan_type == "regular"
+    assert rows[1].option_type == "growth"
     res = sync_amfi_nav(conn, raw_text=amfi_txt)
-    assert res["prices_upserted"] == 1
+    assert res["prices_upserted"] == 2
 
     bhav_csv = (
         "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,ClsPric,PrvsClsgPric\n"
