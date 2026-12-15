@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+echo "==> Running ruff lint..."
+uv run ruff check src tests
+
+echo "==> Running pytest..."
+uv run pytest
+
+echo "==> Checking OpenAPI TypeScript schema drift..."
+TMP_OPENAPI="$(mktemp)"
+TMP_TYPES="$(mktemp)"
+trap 'rm -f "$TMP_OPENAPI" "$TMP_TYPES"' EXIT
+
+uv run chavanni export-openapi --output "$TMP_OPENAPI"
+pnpm --dir frontend exec openapi-typescript "$TMP_OPENAPI" -o "$TMP_TYPES"
+
+if [ ! -f frontend/src/api/schema.d.ts ]; then
+  echo "ERROR: frontend/src/api/schema.d.ts missing"
+  exit 1
+fi
+
+if ! diff -u frontend/src/api/schema.d.ts "$TMP_TYPES"; then
+  echo "ERROR: OpenAPI TypeScript types drifted. Run:"
+  echo "  uv run chavanni export-openapi --output /tmp/openapi.json && pnpm --dir frontend exec openapi-typescript /tmp/openapi.json -o frontend/src/api/schema.d.ts"
+  exit 1
+fi
+
+echo "==> Running frontend typecheck and build..."
+pnpm --dir frontend typecheck
+pnpm --dir frontend build
+
+echo "==> All checks passed!"
