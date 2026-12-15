@@ -1,0 +1,100 @@
+import * as echarts from "echarts";
+import React, { useEffect, useRef, useState } from "react";
+import { readChartTokens } from "./theme";
+
+export interface LedgerChartProps {
+  title: string;
+  ariaSummary: string;
+  height?: number;
+  themeKey: string;
+  buildOption: (tokens: ReturnType<typeof readChartTokens>) => echarts.EChartsOption;
+  tableHeaders: string[];
+  tableRows: Array<Array<string | number>>;
+}
+
+export const LedgerChart: React.FC<LedgerChartProps> = ({
+  title,
+  ariaSummary,
+  height = 240,
+  themeKey,
+  buildOption,
+  tableHeaders,
+  tableRows,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<echarts.ECharts | null>(null);
+  const [showTable, setShowTable] = useState(false);
+
+  useEffect(() => {
+    if (showTable || !containerRef.current) return;
+    const el = containerRef.current;
+    const chart = echarts.init(el, undefined, { renderer: "svg" });
+    chartRef.current = chart;
+
+    const apply = () => {
+      const tokens = readChartTokens();
+      chart.setOption(buildOption(tokens), true);
+    };
+    apply();
+
+    const ro = new ResizeObserver(() => {
+      chart.resize();
+    });
+    ro.observe(el);
+
+    return () => {
+      ro.disconnect();
+      chart.dispose();
+      chartRef.current = null;
+    };
+  }, [showTable, themeKey, buildOption]);
+
+  return (
+    <section className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-3">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">{title}</h3>
+        <button
+          type="button"
+          onClick={() => setShowTable((v) => !v)}
+          className="text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+        >
+          {showTable ? "Show chart" : "Show as table"}
+        </button>
+      </div>
+
+      {showTable ? (
+        <div className="overflow-x-auto max-h-[260px]">
+          <table className="cv-ledger-table">
+            <thead>
+              <tr>
+                {tableHeaders.map((h, i) => (
+                  <th key={h} className={i > 0 ? "num" : ""}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row, idx) => (
+                <tr key={idx}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} className={ci > 0 ? "num" : ""}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          role="img"
+          aria-label={ariaSummary}
+          style={{ width: "100%", height: `${height}px` }}
+        />
+      )}
+    </section>
+  );
+};

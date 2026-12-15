@@ -10,6 +10,7 @@ htmlcov/
 
 frontend/node_modules/
 frontend/dist/
+.pnpm-store/
 src/chavanni/web/static/
 
 *.db

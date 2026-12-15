@@ -1,0 +1,399 @@
+import React, { useCallback, useEffect, useState } from "react";
+import type { components } from "./api/schema";
+import { AppShell, type NavTab, type ThemeMode } from "./components/shell/AppShell";
+import { AuthScreen } from "./pages/AuthScreen";
+import { HoldingsPage } from "./pages/HoldingsPage";
+import { InboxPage } from "./pages/InboxPage";
+import { OverlapRiskPage } from "./pages/OverlapRiskPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { ReconcilePage } from "./pages/ReconcilePage";
+import { TaxPage } from "./pages/TaxPage";
+
+type AuthStatusResponse = components["schemas"]["AuthStatusResponse"];
+type MetaResponse = components["schemas"]["MetaResponse"];
+type OverviewResponse = components["schemas"]["OverviewResponse"];
+type HoldingDto = components["schemas"]["HoldingDto"];
+type LotDto = components["schemas"]["LotDto"];
+type RecentEventDto = components["schemas"]["RecentEventDto"];
+type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
+type GainsResponse = components["schemas"]["GainsResponse"];
+type TaxHarvestResponse = components["schemas"]["TaxHarvestResponse"];
+type ReconcileRowDto = components["schemas"]["ReconcileRowDto"];
+type LookThroughResponse = components["schemas"]["LookThroughResponse"];
+type ImportFileDto = components["schemas"]["ImportFileDto"];
+type JobRunDto = components["schemas"]["JobRunDto"];
+type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) msg = String(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}
+
+export const App: React.FC = () => {
+  const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
+  const [tab, setTab] = useState<NavTab>(() => {
+    const h = window.location.hash.replace("#", "").split("?")[0] as NavTab;
+    return ["overview", "holdings", "tax", "inbox", "reconcile", "overlap"].includes(h)
+      ? h
+      : "overview";
+  });
+  const [selectedPan, setSelectedPan] = useState("");
+  const [selectedBucket, setSelectedBucket] = useState("all");
+  const [selectedPeriod, setSelectedPeriod] = useState("ALL");
+  const [selectedFy, setSelectedFy] = useState("");
+  const [selectedInstrumentId, setSelectedInstrumentId] = useState<number | null>(() => {
+    const m = window.location.hash.match(/instrument=(\d+)/);
+    return m ? Number(m[1]) : null;
+  });
+
+  const [privacy, setPrivacy] = useState(false);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    return (localStorage.getItem("chavanni_theme") as ThemeMode) || "system";
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
+
+  const [meta, setMeta] = useState<MetaResponse | null>(null);
+  const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [holdings, setHoldings] = useState<HoldingDto[]>([]);
+  const [lots, setLots] = useState<LotDto[]>([]);
+  const [events, setEvents] = useState<RecentEventDto[]>([]);
+  const [holdingDetail, setHoldingDetail] = useState<HoldingDetailResponse | null>(null);
+  const [gains, setGains] = useState<GainsResponse | null>(null);
+  const [harvest, setHarvest] = useState<TaxHarvestResponse | null>(null);
+  const [reconcileRows, setReconcileRows] = useState<ReconcileRowDto[]>([]);
+  const [lookThrough, setLookThrough] = useState<LookThroughResponse | null>(null);
+  const [imports, setImports] = useState<ImportFileDto[]>([]);
+  const [jobs, setJobs] = useState<JobRunDto[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  // Sync URL hash for deep-linking right panel & screen
+  useEffect(() => {
+    const base = `#${tab}`;
+    const nextHash =
+      tab === "holdings" && selectedInstrumentId
+        ? `${base}?instrument=${selectedInstrumentId}`
+        : base;
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", nextHash);
+    }
+  }, [tab, selectedInstrumentId]);
+
+  // Apply light/dark/system theme
+  useEffect(() => {
+    localStorage.setItem("chavanni_theme", themeMode);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const target = themeMode === "system" ? (mq.matches ? "dark" : "light") : themeMode;
+      document.documentElement.setAttribute("data-theme", target);
+      setResolvedTheme(target);
+    };
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [themeMode]);
+
+  // Global keyboard shortcut: 'P' toggles privacy
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        (e.key === "p" || e.key === "P") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        document.activeElement?.tagName !== "INPUT" &&
+        document.activeElement?.tagName !== "TEXTAREA" &&
+        document.activeElement?.tagName !== "SELECT"
+      ) {
+        setPrivacy((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const loadAuth = useCallback(async () => {
+    try {
+      const res = await apiJson<AuthStatusResponse>("/api/auth/status");
+      setAuth(res);
+    } catch {
+      setBannerError("Cannot reach Chavanni server.");
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAuth();
+  }, [loadAuth]);
+
+  const scopeQs = useCallback(() => {
+    const p = new URLSearchParams();
+    if (selectedPan) p.set("pan", selectedPan);
+    if (selectedBucket && selectedBucket !== "all") p.set("bucket", selectedBucket);
+    return p.toString();
+  }, [selectedPan, selectedBucket]);
+
+  const refreshData = useCallback(async () => {
+    if (!auth?.authenticated || auth.scope !== "full") return;
+    setBannerError(null);
+    try {
+      const m = await apiJson<MetaResponse>("/api/meta");
+      setMeta(m);
+      const fyToUse = selectedFy || m.current_fy;
+      if (!selectedFy) setSelectedFy(m.current_fy);
+
+      const qs = scopeQs();
+      const ovQs = new URLSearchParams(qs);
+      ovQs.set("period", selectedPeriod);
+
+      const [ov, hs, ltList, evList, rec, ltRes, impList, jobList] = await Promise.all([
+        apiJson<OverviewResponse>(`/api/overview?${ovQs.toString()}`),
+        apiJson<HoldingDto[]>(`/api/holdings?${qs}`),
+        apiJson<LotDto[]>(`/api/lots?${qs}`),
+        apiJson<RecentEventDto[]>(`/api/events?${qs}`),
+        apiJson<ReconcileRowDto[]>(`/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`),
+        apiJson<LookThroughResponse>(`/api/analytics/look-through?${qs}`),
+        apiJson<ImportFileDto[]>("/api/imports"),
+        apiJson<JobRunDto[]>("/api/jobs"),
+      ]);
+
+      setOverview(ov);
+      setHoldings(hs);
+      setLots(ltList);
+      setEvents(evList);
+      setReconcileRows(rec);
+      setLookThrough(ltRes);
+      setImports(impList);
+      setJobs(jobList);
+
+      if (selectedPan && fyToUse) {
+        const [gRes, hRes] = await Promise.all([
+          apiJson<GainsResponse>(
+            `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`
+          ),
+          apiJson<TaxHarvestResponse>(
+            `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`
+          ),
+        ]);
+        setGains(gRes);
+        setHarvest(hRes);
+      } else {
+        setGains(null);
+        setHarvest(null);
+      }
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Failed to load portfolio data");
+    }
+  }, [auth, scopeQs, selectedPeriod, selectedPan, selectedFy]);
+
+  useEffect(() => {
+    refreshData();
+  }, [refreshData]);
+
+  useEffect(() => {
+    if (!auth?.authenticated || selectedInstrumentId === null) {
+      setHoldingDetail(null);
+      return;
+    }
+    const qs = selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : "";
+    apiJson<HoldingDetailResponse>(`/api/holdings/${selectedInstrumentId}${qs}`)
+      .then(setHoldingDetail)
+      .catch(() => setHoldingDetail(null));
+  }, [auth, selectedInstrumentId, selectedPan, holdings]);
+
+  if (auth === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[14px]">
+        Loading Chavanni…
+      </div>
+    );
+  }
+
+  if (!auth.authenticated || auth.scope !== "full") {
+    return (
+      <AuthScreen
+        hasPasskeys={auth.has_passkeys}
+        rpId={auth.rp_id}
+        onAuthenticated={loadAuth}
+      />
+    );
+  }
+
+  const pans = meta?.pans || [];
+
+  return (
+    <AppShell
+      activeTab={tab}
+      onSelectTab={(t) => {
+        setTab(t);
+        if (t !== "holdings") setSelectedInstrumentId(null);
+      }}
+      pans={pans}
+      selectedPan={selectedPan}
+      onSelectPan={setSelectedPan}
+      selectedBucket={selectedBucket}
+      onSelectBucket={setSelectedBucket}
+      selectedPeriod={selectedPeriod}
+      onSelectPeriod={setSelectedPeriod}
+      privacy={privacy}
+      onTogglePrivacy={() => setPrivacy((v) => !v)}
+      themeMode={themeMode}
+      onCycleTheme={() =>
+        setThemeMode((m) => (m === "system" ? "light" : m === "light" ? "dark" : "system"))
+      }
+      onLogout={async () => {
+        await fetch("/api/auth/logout", { method: "POST" });
+        await loadAuth();
+      }}
+    >
+      {bannerError && (
+        <div
+          role="alert"
+          className="mb-4 p-3 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
+        >
+          {bannerError}
+        </div>
+      )}
+
+      {tab === "overview" && overview && (
+        <OverviewPage
+          data={overview}
+          privacy={privacy}
+          themeKey={resolvedTheme}
+          syncing={syncing}
+          onNavigate={(nextTab, extra) => {
+            if (extra?.pan) setSelectedPan(extra.pan);
+            if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
+            setTab(nextTab);
+          }}
+          onDismissNote={async (noteKey, action) => {
+            await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action, snooze_days: 14 }),
+            });
+            await refreshData();
+          }}
+          onSyncAll={async () => {
+            setSyncing(true);
+            try {
+              await apiJson("/api/jobs/sync-all/run", { method: "POST" });
+              await refreshData();
+            } catch (e) {
+              setBannerError(e instanceof Error ? e.message : "Sync failed");
+            } finally {
+              setSyncing(false);
+            }
+          }}
+        />
+      )}
+
+      {tab === "holdings" && (
+        <HoldingsPage
+          holdings={holdings}
+          lots={lots}
+          events={events}
+          pans={pans}
+          privacy={privacy}
+          themeKey={resolvedTheme}
+          selectedDetail={holdingDetail}
+          onSelectInstrument={setSelectedInstrumentId}
+          onAddManualEvent={async (payload) => {
+            await apiJson("/api/manual-events", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            await refreshData();
+          }}
+          onAddCorporateAction={async (payload) => {
+            await apiJson("/api/corporate-actions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            await refreshData();
+          }}
+        />
+      )}
+
+      {tab === "tax" && (
+        <TaxPage
+          pans={pans}
+          selectedPan={selectedPan}
+          onSelectPan={setSelectedPan}
+          availableFys={meta?.available_fys || ["2026-27"]}
+          selectedFy={selectedFy || meta?.current_fy || "2026-27"}
+          onSelectFy={setSelectedFy}
+          gains={gains}
+          harvest={harvest}
+          privacy={privacy}
+        />
+      )}
+
+      {tab === "inbox" && (
+        <InboxPage
+          imports={imports}
+          jobs={jobs}
+          pans={pans}
+          privacy={privacy}
+          onPreview={async (fd) =>
+            apiJson<ImportPreviewResponse>("/api/imports/preview", {
+              method: "POST",
+              body: fd,
+            })
+          }
+          onCommit={async (token, panConfirmations, includeConflicts) => {
+            const res = await apiJson<{
+              inserted_events: number;
+              skipped_duplicates: number;
+              inserted_snapshots: number;
+            }>("/api/imports/commit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                preview_token: token,
+                pan_confirmations: panConfirmations,
+                include_conflicts: includeConflicts,
+              }),
+            });
+            await refreshData();
+            return res;
+          }}
+          onReverseImport={async (id) => {
+            await apiJson(`/api/imports/${id}/reverse`, { method: "POST" });
+            await refreshData();
+          }}
+          onRunJob={async (jobName) => {
+            await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+            await refreshData();
+          }}
+        />
+      )}
+
+      {tab === "reconcile" && (
+        <ReconcilePage
+          rows={reconcileRows}
+          privacy={privacy}
+          onFixOpeningLot={(row) => {
+            setSelectedInstrumentId(row.instrument_id);
+            setTab("holdings");
+          }}
+        />
+      )}
+
+      {tab === "overlap" && lookThrough && (
+        <OverlapRiskPage data={lookThrough} privacy={privacy} themeKey={resolvedTheme} />
+      )}
+    </AppShell>
+  );
+};

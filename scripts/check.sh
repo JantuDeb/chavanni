@@ -16,7 +16,7 @@ TMP_TYPES="$(mktemp)"
 trap 'rm -f "$TMP_OPENAPI" "$TMP_TYPES"' EXIT
 
 uv run chavanni export-openapi --output "$TMP_OPENAPI"
-pnpm --dir frontend exec openapi-typescript "$TMP_OPENAPI" -o "$TMP_TYPES"
+./frontend/node_modules/.bin/openapi-typescript "$TMP_OPENAPI" -o "$TMP_TYPES"
 
 if [ ! -f frontend/src/api/schema.d.ts ]; then
   echo "ERROR: frontend/src/api/schema.d.ts missing"

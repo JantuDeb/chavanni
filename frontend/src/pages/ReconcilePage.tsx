@@ -1,0 +1,127 @@
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import React from "react";
+import type { components } from "../api/schema";
+import { Money } from "../components/money/Money";
+
+type ReconcileRowDto = components["schemas"]["ReconcileRowDto"];
+
+export interface ReconcilePageProps {
+  rows: ReconcileRowDto[];
+  privacy: boolean;
+  onFixOpeningLot: (row: ReconcileRowDto) => void;
+}
+
+export const ReconcilePage: React.FC<ReconcilePageProps> = ({
+  rows,
+  privacy,
+  onFixOpeningLot,
+}) => {
+  const mismatchCount = rows.filter((r) => r.status === "mismatch").length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-[20px] font-semibold">Reconcile statements vs computed ledger</h1>
+          <p className="text-[13px] text-[var(--cv-ink-muted)]">
+            Compares closing unit balances from CAMS/KFintech CAS and CDSL DPC9 statements against
+            FIFO ledger replay as of each statement date.
+          </p>
+        </div>
+        <span
+          className={`px-2.5 py-1 rounded-[4px] border text-[12px] font-semibold ${
+            mismatchCount > 0
+              ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
+              : "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+          }`}
+        >
+          {mismatchCount > 0
+            ? `${mismatchCount} mismatch${mismatchCount > 1 ? "es" : ""} found`
+            : "All statements match"}
+        </span>
+      </div>
+
+      <div className="border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] overflow-x-auto">
+        <table className="cv-ledger-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Instrument</th>
+              <th>Account</th>
+              <th>As of</th>
+              <th className="num">Statement units</th>
+              <th className="num">Computed units</th>
+              <th className="num">Difference</th>
+              <th className="num">Statement value</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="text-center py-6 text-[var(--cv-ink-muted)]">
+                  No statement closing snapshots recorded yet. Upload a CAS PDF or CDSL DPC9 in
+                  Inbox.
+                </td>
+              </tr>
+            ) : (
+              rows.map((r) => {
+                const diff = Number(r.diff_units);
+                const isMismatch = r.status === "mismatch";
+                return (
+                  <tr key={`${r.account_id}-${r.instrument_id}-${r.as_of}`}>
+                    <td>
+                      {isMismatch ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[11px] font-semibold">
+                          <AlertTriangle className="w-3 h-3" />
+                          Mismatch
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[11px] font-semibold">
+                          <CheckCircle2 className="w-3 h-3" />✓ Matches
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="font-semibold">{r.instrument_name}</div>
+                      <div className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                        {r.isin || r.source_kind}
+                      </div>
+                    </td>
+                    <td className="text-[12px]">{r.account_label}</td>
+                    <td className="font-mono-code text-[12px]">{r.as_of}</td>
+                    <td className="num">{Number(r.reported_units).toFixed(4)}</td>
+                    <td className="num">{Number(r.computed_units).toFixed(4)}</td>
+                    <td
+                      className={`num font-semibold ${
+                        isMismatch ? "text-[var(--cv-loss)]" : "text-[var(--cv-ink-muted)]"
+                      }`}
+                    >
+                      {isMismatch
+                        ? `${diff > 0 ? "▲ +" : "▼ −"}${Math.abs(diff).toFixed(4)}`
+                        : "0.0000"}
+                    </td>
+                    <td className="num">
+                      <Money value={r.reported_value} privacy={privacy} />
+                    </td>
+                    <td>
+                      {isMismatch && (
+                        <button
+                          type="button"
+                          onClick={() => onFixOpeningLot(r)}
+                          className="text-[12px] text-[var(--cv-accent)] font-semibold hover:underline"
+                        >
+                          Inspect / fix
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
