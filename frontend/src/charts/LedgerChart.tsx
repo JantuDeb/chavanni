@@ -4,6 +4,7 @@ import { readChartTokens } from "./theme";
 
 export interface LedgerChartProps {
   title: string;
+  subtitle?: string;
   ariaSummary: string;
   height?: number;
   themeKey: string;
@@ -15,6 +16,7 @@ export interface LedgerChartProps {
 
 export const LedgerChart: React.FC<LedgerChartProps> = ({
   title,
+  subtitle,
   ariaSummary,
   height = 240,
   themeKey,
@@ -57,26 +59,31 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
   }, [showTable, themeKey, buildOption]);
 
   return (
-    <section className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">{title}</h3>
-        <div className="flex flex-wrap items-center gap-2">
+    <section className="cv-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+        <div className="min-w-0">
+          <h3 className="text-[13px] font-semibold tracking-tight text-[var(--cv-ink)]">{title}</h3>
+          {subtitle && (
+            <p className="text-[11px] text-[var(--cv-ink-muted)] mt-0.5">{subtitle}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {headerExtra}
           <button
             type="button"
             aria-pressed={showTable}
             onClick={() => setShowTable((v) => !v)}
-            className="text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
           >
-            {showTable ? `Show chart (${tableRows.length})` : "Show as table"}
+            {showTable ? `Chart (${tableRows.length})` : "Show as table"}
           </button>
         </div>
       </div>
 
       {showTable ? (
-        <div className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[4px]">
-          <table className="cv-ledger-table">
-            <thead className="sticky top-0 z-10">
+        <div className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[6px]">
+          <table className="cv-ledger-table cv-ledger-table-compact">
+            <thead>
               <tr>
                 {tableHeaders.map((h, i) => (
                   <th key={h} className={i > 0 ? "num" : ""}>

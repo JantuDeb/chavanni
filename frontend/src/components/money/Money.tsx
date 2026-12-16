@@ -31,6 +31,7 @@ export interface MoneyProps {
   showArrow?: boolean;
   pct?: string | number | null;
   currency?: "INR" | "USD";
+  neutralZero?: boolean;
   className?: string;
 }
 
@@ -43,11 +44,15 @@ export const Money: React.FC<MoneyProps> = ({
   showArrow = false,
   pct,
   currency = "INR",
+  neutralZero = false,
   className = "",
 }) => {
   if (value === null || value === undefined || value === "") {
     return (
-      <span className={`text-[var(--cv-ink-muted)] ${className}`} title="Price or value unavailable">
+      <span
+        className={`text-[var(--cv-ink-muted)] whitespace-nowrap ${className}`}
+        title="Price or value unavailable"
+      >
         —
       </span>
     );
@@ -55,34 +60,37 @@ export const Money: React.FC<MoneyProps> = ({
 
   const num = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(num)) {
-    return <span className={`text-[var(--cv-ink-muted)] ${className}`}>—</span>;
+    return <span className={`text-[var(--cv-ink-muted)] whitespace-nowrap ${className}`}>—</span>;
   }
 
   const symbol = currency === "USD" ? "$" : "₹";
   const isPos = num > 0.0001;
   const isNeg = num < -0.0001;
+  const isZero = !isPos && !isNeg;
 
-  const pctNum =
-    pct !== null && pct !== undefined && pct !== "" ? Number(pct) : null;
+  const pctNum = pct !== null && pct !== undefined && pct !== "" ? Number(pct) : null;
   const pctStr =
     pctNum !== null && Number.isFinite(pctNum)
       ? ` (${pctNum > 0 ? "+" : pctNum < 0 ? "−" : ""}${Math.abs(pctNum).toFixed(1)}%)`
       : "";
 
-  const toneClass = signed
-    ? isPos
-      ? "text-[var(--cv-gain)]"
-      : isNeg
-      ? "text-[var(--cv-loss)]"
-      : "text-[var(--cv-ink-muted)]"
-    : "";
+  const toneClass =
+    neutralZero && isZero
+      ? "text-[var(--cv-ink-muted)]"
+      : signed
+      ? isPos
+        ? "text-[var(--cv-gain)]"
+        : isNeg
+        ? "text-[var(--cv-loss)]"
+        : "text-[var(--cv-ink-muted)]"
+      : "";
 
   const arrow = showArrow ? (isPos ? "▲ " : isNeg ? "▼ " : "") : "";
 
   if (privacy) {
     return (
       <span
-        className={`inline-block font-mono-code ${toneClass} ${className}`}
+        className={`inline-block font-mono-code whitespace-nowrap ${toneClass} ${className}`}
         aria-label="amount hidden"
       >
         {arrow}
@@ -96,7 +104,7 @@ export const Money: React.FC<MoneyProps> = ({
   const formatted = formatIndianNumber(num, { decimals, compact });
 
   return (
-    <span className={`${toneClass} ${className}`}>
+    <span className={`whitespace-nowrap ${toneClass} ${className}`}>
       {arrow}
       {signPrefix}
       {symbol}
@@ -120,7 +128,7 @@ export const ReturnBadge: React.FC<ReturnBadgeProps> = ({
   compact = false,
 }) => {
   if (ratePct === null || ratePct === undefined || ratePct === "") {
-    return <span className="text-[var(--cv-ink-muted)]">—</span>;
+    return <span className="text-[var(--cv-ink-muted)] whitespace-nowrap">—</span>;
   }
   const num = Number(ratePct);
   const pos = num > 0;
@@ -135,15 +143,15 @@ export const ReturnBadge: React.FC<ReturnBadgeProps> = ({
   const subLabel = kind === "TWR" ? "portfolio" : "your money";
 
   return (
-    <span className="inline-flex items-baseline gap-1.5">
-      <span className={`font-semibold ${tone}`}>
+    <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+      <span className={`font-semibold whitespace-nowrap ${tone}`}>
         {glyph}
         {sign}
         {Math.abs(num).toFixed(1)}%
         {annualised ? " p.a." : ""}
       </span>
       {!compact && (
-        <span className="text-[11px] text-[var(--cv-ink-muted)]">
+        <span className="text-[11px] text-[var(--cv-ink-muted)] whitespace-nowrap">
           {kind} · {subLabel}
         </span>
       )}

@@ -1,11 +1,14 @@
-import { AlertTriangle, Pencil, Search, Trash2 } from "lucide-react";
+import * as echarts from "echarts";
+import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
+import { InfoTip } from "../common/InfoTip";
 import { Money, ReturnBadge } from "../money/Money";
 import { RightPanel } from "../shell/RightPanel";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
+type HoldingDto = components["schemas"]["HoldingDto"];
 type PanDto = components["schemas"]["PanDto"];
 type InstrumentSearchDto = components["schemas"]["InstrumentSearchDto"];
 
@@ -16,6 +19,14 @@ export interface EventEditPayload {
   price: string;
   amount: string;
   fees: string;
+}
+
+export interface ManualPrefill {
+  kind: string;
+  name: string;
+  isin: string;
+  ticker: string;
+  price: string;
 }
 
 const EDIT_EVENT_TYPES = [
@@ -42,6 +53,7 @@ export interface HoldingDetailPanelProps {
   privacy: boolean;
   themeKey: string;
   onClose: () => void;
+  onQuickAddTransaction: (holding: HoldingDto) => void;
   onAddCorporateAction: (payload: Record<string, unknown>) => Promise<void>;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number) => Promise<void>;
@@ -54,6 +66,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   privacy,
   themeKey,
   onClose,
+  onQuickAddTransaction,
   onAddCorporateAction,
   onEditEvent,
   onDeleteEvent,
@@ -78,6 +91,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     fees: "0",
   });
   const [confirmDeleteEvId, setConfirmDeleteEvId] = useState<number | null>(null);
+  const [dangerOpen, setDangerOpen] = useState(false);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
   const [ignoreOnImport, setIgnoreOnImport] = useState(true);
   const [mutBusy, setMutBusy] = useState(false);
@@ -86,6 +100,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   useEffect(() => {
     setEditingEvId(null);
     setConfirmDeleteEvId(null);
+    setDangerOpen(false);
     setRemoveConfirmOpen(false);
     setIgnoreOnImport(true);
     setMutErr(null);
@@ -93,35 +108,42 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
 
   const detailPriceOption = useMemo(() => {
     const hist = detail?.price_history || [];
-    return (tokens: ReturnType<typeof import("../../charts/theme").readChartTokens>) => ({
-      tooltip: {
-        trigger: "axis" as const,
-        backgroundColor: tokens.surfaceRaised,
-        borderColor: tokens.rule,
-        textStyle: { color: tokens.ink, fontSize: 12 },
-      },
-      grid: { left: 48, right: 12, top: 12, bottom: 24 },
-      xAxis: {
-        type: "category" as const,
-        data: hist.map((p) => p.as_of),
-        axisLabel: { color: tokens.inkMuted, fontSize: 10 },
-      },
-      yAxis: {
-        type: "value" as const,
-        scale: true,
-        axisLabel: { color: tokens.inkMuted, fontSize: 10 },
-        splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
-      },
-      series: [
-        {
-          name: "Price / NAV",
-          type: "line" as const,
-          showSymbol: false,
-          lineStyle: { color: tokens.accent, width: 2 },
-          data: hist.map((p) => Number(p.price)),
+    return (tokens: ReturnType<typeof import("../../charts/theme").readChartTokens>) => {
+      const areaGrad = new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        { offset: 0, color: tokens.isDark ? "rgba(56,178,150,0.2)" : "rgba(15,92,77,0.16)" },
+        { offset: 1, color: tokens.isDark ? "rgba(56,178,150,0.0)" : "rgba(15,92,77,0.0)" },
+      ]);
+      return {
+        tooltip: {
+          trigger: "axis" as const,
+          backgroundColor: tokens.surfaceRaised,
+          borderColor: tokens.rule,
+          textStyle: { color: tokens.ink, fontSize: 12 },
         },
-      ],
-    });
+        grid: { left: 48, right: 12, top: 12, bottom: 24 },
+        xAxis: {
+          type: "category" as const,
+          data: hist.map((p) => p.as_of),
+          axisLabel: { color: tokens.inkMuted, fontSize: 10 },
+        },
+        yAxis: {
+          type: "value" as const,
+          scale: true,
+          axisLabel: { color: tokens.inkMuted, fontSize: 10 },
+          splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
+        },
+        series: [
+          {
+            name: "Price / NAV",
+            type: "line" as const,
+            showSymbol: false,
+            lineStyle: { color: tokens.accent, width: 2 },
+            areaStyle: { color: areaGrad },
+            data: hist.map((p) => Number(p.price)),
+          },
+        ],
+      };
+    };
   }, [detail]);
 
   return (
@@ -139,15 +161,19 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     >
       {detail && (
         <div className="space-y-4 text-[13px]">
-          <div className="grid grid-cols-2 gap-2 p-3 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
-            <div>
-              <div className="text-[11px] text-[var(--cv-ink-muted)]">Market value</div>
+          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-[8px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
+            <div className="space-y-0.5">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+                Market value
+              </div>
               <div className="text-[16px] font-semibold">
                 <Money value={detail.holding.market_value} privacy={privacy} decimals={2} />
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-[var(--cv-ink-muted)]">Unrealized P&amp;L</div>
+            <div className="space-y-0.5">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+                Unrealized P&amp;L
+              </div>
               <div className="text-[14px] font-semibold">
                 <Money
                   value={detail.holding.unrealized_gain}
@@ -159,25 +185,44 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                 />
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-[var(--cv-ink-muted)]">Cost basis</div>
-              <div>
+            <div className="space-y-0.5">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+                Cost basis
+              </div>
+              <div className="text-[13px] font-medium">
                 <Money value={detail.holding.cost_basis} privacy={privacy} decimals={2} />
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-[var(--cv-ink-muted)]">Return</div>
-              <ReturnBadge
-                kind="XIRR"
-                ratePct={detail.holding.xirr_pct}
-                annualised={detail.holding.xirr_annualised}
-              />
+            <div className="space-y-0.5">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+                XIRR Return
+              </div>
+              <div className="whitespace-nowrap">
+                <ReturnBadge
+                  kind="XIRR"
+                  ratePct={detail.holding.xirr_pct}
+                  annualised={detail.holding.xirr_annualised}
+                  compact
+                />
+              </div>
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => onQuickAddTransaction(detail.holding)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[6px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[12px] font-semibold hover:bg-[var(--cv-accent)] hover:text-[var(--cv-accent-ink)] transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Record transaction for this holding</span>
+          </button>
+
           {detail.fmv_2018_01_31 && (
-            <div className="p-2 rounded-[4px] border border-[var(--cv-rule)] text-[12px]">
-              31 Jan 2018 Grandfathering FMV:{" "}
+            <div className="p-2.5 rounded-[6px] border border-[var(--cv-gold)]/40 bg-[var(--cv-gold-soft)]/50 text-[12px] flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[var(--cv-ink)]">
+                <span>31 Jan 2018 FMV</span>
+                <InfoTip term="GRANDFATHERING" align="left" />
+              </span>
               <span className="font-semibold font-mono-code">₹{detail.fmv_2018_01_31}</span>
             </div>
           )}
@@ -199,12 +244,12 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <h4 className="font-semibold">Open FIFO lots ({detail.lots.length})</h4>
+              <h4 className="font-semibold text-[13px]">Open FIFO lots ({detail.lots.length})</h4>
               {(detail.holding.kind === "equity" || detail.holding.kind === "etf") && (
                 <button
                   type="button"
                   onClick={() => setCaFormOpen((v) => !v)}
-                  className="text-[11px] text-[var(--cv-accent)] hover:underline"
+                  className="text-[11px] font-semibold text-[var(--cv-accent)] hover:underline"
                 >
                   + Add split / bonus
                 </button>
@@ -228,7 +273,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     );
                   }
                 }}
-                className="p-2.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-2"
+                className="p-2.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-2"
               >
                 {caError && (
                   <div className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
@@ -239,7 +284,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                   <select
                     value={caForm.action_kind}
                     onChange={(e) => setCaForm({ ...caForm, action_kind: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   >
                     <option value="SPLIT">Split</option>
                     <option value="BONUS">Bonus</option>
@@ -248,34 +293,34 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     type="date"
                     value={caForm.ex_date}
                     onChange={(e) => setCaForm({ ...caForm, ex_date: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     type="text"
                     placeholder="New (e.g. 2)"
                     value={caForm.ratio_num}
                     onChange={(e) => setCaForm({ ...caForm, ratio_num: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     type="text"
                     placeholder="Old (e.g. 1)"
                     value={caForm.ratio_den}
                     onChange={(e) => setCaForm({ ...caForm, ratio_den: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
+                  className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
                 >
                   Save corporate action
                 </button>
               </form>
             )}
 
-            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
-              <table className="cv-ledger-table">
+            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto">
+              <table className="cv-ledger-table cv-ledger-table-compact">
                 <thead>
                   <tr>
                     <th>Acq</th>
@@ -296,7 +341,17 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                       <td className="num">
                         <Money value={l.remaining_cost} privacy={privacy} decimals={2} />
                       </td>
-                      <td>{l.term_status}</td>
+                      <td>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[3px] ${
+                            l.term_status === "LTCG"
+                              ? "bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                              : "bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
+                          }`}
+                        >
+                          {l.term_status}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -305,9 +360,9 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <h4 className="font-semibold">Transactions ({detail.events.length})</h4>
+            <h4 className="font-semibold text-[13px]">Transactions ({detail.events.length})</h4>
             {mutErr && (
-              <div className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+              <div className="p-2 rounded-[5px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
                 {mutErr}
               </div>
             )}
@@ -327,7 +382,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     setMutBusy(false);
                   }
                 }}
-                className="p-2.5 rounded-[4px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] space-y-2 text-[12px]"
+                className="p-2.5 rounded-[6px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] space-y-2 text-[12px]"
               >
                 <div className="font-semibold">Edit transaction #{editingEvId}</div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -335,7 +390,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     aria-label="Edit event type"
                     value={evDraft.event_type}
                     onChange={(e) => setEvDraft({ ...evDraft, event_type: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   >
                     {EDIT_EVENT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -349,7 +404,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     required
                     value={evDraft.trade_date}
                     onChange={(e) => setEvDraft({ ...evDraft, trade_date: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     aria-label="Edit quantity"
@@ -358,7 +413,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     placeholder="Units"
                     value={evDraft.quantity}
                     onChange={(e) => setEvDraft({ ...evDraft, quantity: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     aria-label="Edit price"
@@ -367,7 +422,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     placeholder="Price"
                     value={evDraft.price}
                     onChange={(e) => setEvDraft({ ...evDraft, price: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     aria-label="Edit amount"
@@ -376,7 +431,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     placeholder="Amount"
                     value={evDraft.amount}
                     onChange={(e) => setEvDraft({ ...evDraft, amount: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                   <input
                     aria-label="Edit fees"
@@ -385,21 +440,21 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     placeholder="Fees"
                     value={evDraft.fees}
                     onChange={(e) => setEvDraft({ ...evDraft, fees: e.target.value })}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                   />
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="submit"
                     disabled={mutBusy}
-                    className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
                   >
                     {mutBusy ? "Saving…" : "Save changes"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingEvId(null)}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
                   >
                     Cancel
                   </button>
@@ -407,8 +462,8 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
               </form>
             )}
 
-            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-auto max-h-[300px]">
-              <table className="cv-ledger-table">
+            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-auto max-h-[300px]">
+              <table className="cv-ledger-table cv-ledger-table-compact">
                 <thead>
                   <tr>
                     <th>Date</th>
@@ -507,70 +562,84 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             </div>
           </div>
 
-          {/* Remove entire instrument */}
+          {/* Collapsible Danger Zone */}
           <div className="pt-2 border-t border-[var(--cv-rule)] space-y-2">
-            {!removeConfirmOpen ? (
-              <button
-                type="button"
-                onClick={() => setRemoveConfirmOpen(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-loss)] text-[var(--cv-loss)] text-[12px] font-semibold hover:bg-[var(--cv-loss-soft)]"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Remove holding &amp; all transactions</span>
-              </button>
-            ) : (
-              <div className="p-2.5 rounded-[4px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[12px]">
-                <div className="font-semibold flex items-center gap-1.5 text-[var(--cv-loss)]">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Remove all {detail.events.length} transaction
-                    {detail.events.length === 1 ? "" : "s"} for {detail.holding.name}?
-                  </span>
+            <button
+              type="button"
+              onClick={() => setDangerOpen((v) => !v)}
+              className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
+            >
+              {dangerOpen ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+              <span>Danger zone · Remove holding</span>
+            </button>
+
+            {dangerOpen &&
+              (!removeConfirmOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setRemoveConfirmOpen(true)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-loss)] text-[var(--cv-loss)] text-[12px] font-semibold hover:bg-[var(--cv-loss-soft)]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove holding &amp; all transactions</span>
+                </button>
+              ) : (
+                <div className="p-2.5 rounded-[6px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[12px]">
+                  <div className="font-semibold flex items-center gap-1.5 text-[var(--cv-loss)]">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Remove all {detail.events.length} transaction
+                      {detail.events.length === 1 ? "" : "s"} for {detail.holding.name}?
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--cv-ink-muted)]">
+                    Clears this holding{selectedPan ? ` (PAN ${selectedPan})` : ""} from
+                    calculations and reconciliation snapshots using append-only REVERSAL records.
+                  </p>
+                  <label className="flex items-center gap-1.5 text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={ignoreOnImport}
+                      onChange={(e) => setIgnoreOnImport(e.target.checked)}
+                    />
+                    <span>Ignore in future CAS / broker imports</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={mutBusy}
+                      onClick={async () => {
+                        setMutBusy(true);
+                        setMutErr(null);
+                        try {
+                          await onRemoveInstrument(detail.holding.instrument_id, ignoreOnImport);
+                          setRemoveConfirmOpen(false);
+                        } catch (err) {
+                          setMutErr(
+                            err instanceof Error ? err.message : "Failed to remove holding"
+                          );
+                        } finally {
+                          setMutBusy(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
+                    >
+                      {mutBusy ? "Removing…" : `Remove all ${detail.events.length}`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRemoveConfirmOpen(false)}
+                      className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
-                <p className="text-[11px] text-[var(--cv-ink-muted)]">
-                  Clears this holding{selectedPan ? ` (PAN ${selectedPan})` : ""} from calculations
-                  and reconciliation snapshots using append-only REVERSAL records.
-                </p>
-                <label className="flex items-center gap-1.5 text-[11px]">
-                  <input
-                    type="checkbox"
-                    checked={ignoreOnImport}
-                    onChange={(e) => setIgnoreOnImport(e.target.checked)}
-                  />
-                  <span>Ignore in future CAS / broker imports</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={mutBusy}
-                    onClick={async () => {
-                      setMutBusy(true);
-                      setMutErr(null);
-                      try {
-                        await onRemoveInstrument(detail.holding.instrument_id, ignoreOnImport);
-                        setRemoveConfirmOpen(false);
-                      } catch (err) {
-                        setMutErr(
-                          err instanceof Error ? err.message : "Failed to remove holding"
-                        );
-                      } finally {
-                        setMutBusy(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
-                  >
-                    {mutBusy ? "Removing…" : `Remove all ${detail.events.length}`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRemoveConfirmOpen(false)}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
+              ))}
           </div>
         </div>
       )}
@@ -581,6 +650,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
 export interface ManualEventPanelProps {
   open: boolean;
   pans: PanDto[];
+  prefill?: ManualPrefill | null;
   onClose: () => void;
   onAddManualEvent: (payload: Record<string, string>) => Promise<void>;
 }
@@ -588,6 +658,7 @@ export interface ManualEventPanelProps {
 export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
   open,
   pans,
+  prefill = null,
   onClose,
   onAddManualEvent,
 }) => {
@@ -596,7 +667,8 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<InstrumentSearchDto[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const firstInputRef = useRef<HTMLInputElement | null>(null);
+  const [customPanMode, setCustomPanMode] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mForm, setMForm] = useState({
     pan: pans[0]?.pan || "",
@@ -622,16 +694,31 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
   useEffect(() => {
     if (open) {
       setFormErr(null);
-      setSearchQuery("");
       setSearchResults([]);
-      setTimeout(() => firstInputRef.current?.focus(), 50);
+      setCustomPanMode(pans.length === 0);
+      if (prefill) {
+        setSearchQuery(prefill.name);
+        setMForm((prev) => ({
+          ...prev,
+          kind: prefill.kind,
+          name: prefill.name,
+          isin: prefill.isin,
+          ticker: prefill.ticker,
+          price: prefill.price,
+          event_type:
+            prefill.kind === "epf" || prefill.kind === "ppf" ? "CONTRIBUTION" : "BUY",
+        }));
+      } else {
+        setSearchQuery("");
+      }
+      setTimeout(() => searchInputRef.current?.focus(), 50);
     }
-  }, [open]);
+  }, [open, prefill, pans.length]);
 
   useEffect(() => {
     if (!open) return;
     const q = searchQuery.trim();
-    if (!q) {
+    if (!q || (prefill && q === prefill.name)) {
       setSearchResults([]);
       return;
     }
@@ -648,7 +735,16 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       }
     }, 180);
     return () => clearTimeout(timer);
-  }, [open, searchQuery]);
+  }, [open, searchQuery, prefill]);
+
+  const computedAmount = useMemo(() => {
+    const q = Number(mForm.quantity || "0");
+    const p = Number(mForm.price || "0");
+    if (Number.isFinite(q) && Number.isFinite(p) && q > 0 && p > 0) {
+      return q * p;
+    }
+    return null;
+  }, [mForm.quantity, mForm.price]);
 
   const submitManual = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -687,21 +783,22 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       <form onSubmit={submitManual} className="space-y-3 text-[13px]">
         <div className="relative">
           <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-            Search NSE / AMFI catalog (autocomplete)
+            Search NSE / AMFI catalog
           </span>
           <div className="relative mt-1">
             <Search className="w-3.5 h-3.5 text-[var(--cv-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
+              ref={searchInputRef}
               type="search"
               value={searchQuery}
               onFocus={() => searchResults.length > 0 && setDropdownOpen(true)}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Type stock, MF, ISIN, or ticker…"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
             />
           </div>
           {dropdownOpen && searchResults.length > 0 && (
-            <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
+            <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
               {searchResults.map((item) => (
                 <button
                   key={item.id}
@@ -714,11 +811,15 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                       isin: item.isin || "",
                       ticker: item.ticker || "",
                       price: item.latest_price || prev.price,
+                      event_type:
+                        item.kind === "epf" || item.kind === "ppf"
+                          ? "CONTRIBUTION"
+                          : prev.event_type,
                     }));
                     setSearchQuery(item.name);
                     setDropdownOpen(false);
                   }}
-                  className="w-full text-left px-2.5 py-2 hover:bg-[var(--cv-surface-sunken)] flex items-center justify-between gap-2"
+                  className="w-full text-left px-3 py-2 hover:bg-[var(--cv-surface-sunken)] flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-[12px] truncate">{item.name}</div>
@@ -738,23 +839,72 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         </div>
 
         <label className="block">
-          <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">PAN</span>
-          <input
-            ref={firstInputRef}
-            required
-            value={mForm.pan}
-            onChange={(e) => setMForm({ ...mForm, pan: e.target.value.toUpperCase() })}
-            placeholder="ABCDE1234F"
-            className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
-          />
+          <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">Owner PAN</span>
+          {pans.length > 0 && !customPanMode ? (
+            <select
+              value={mForm.pan}
+              onChange={(e) => {
+                if (e.target.value === "__custom__") {
+                  setCustomPanMode(true);
+                  setMForm({ ...mForm, pan: "" });
+                } else {
+                  setMForm({ ...mForm, pan: e.target.value });
+                }
+              }}
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+            >
+              {pans.map((p) => (
+                <option key={p.pan} value={p.pan}>
+                  {p.label} · {p.pan}
+                </option>
+              ))}
+              <option value="__custom__">Enter another PAN…</option>
+            </select>
+          ) : (
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                required
+                maxLength={10}
+                value={mForm.pan}
+                onChange={(e) => setMForm({ ...mForm, pan: e.target.value.toUpperCase() })}
+                placeholder="ABCDE1234F"
+                className="flex-1 px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+              />
+              {pans.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomPanMode(false);
+                    setMForm({ ...mForm, pan: pans[0].pan });
+                  }}
+                  className="text-[11px] text-[var(--cv-accent)] hover:underline shrink-0"
+                >
+                  Use saved
+                </button>
+              )}
+            </div>
+          )}
         </label>
+
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">Asset kind</span>
             <select
               value={mForm.kind}
-              onChange={(e) => setMForm({ ...mForm, kind: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              onChange={(e) => {
+                const nextKind = e.target.value;
+                setMForm((prev) => ({
+                  ...prev,
+                  kind: nextKind,
+                  event_type:
+                    nextKind === "epf" || nextKind === "ppf"
+                      ? "CONTRIBUTION"
+                      : nextKind === "sgb"
+                      ? "SGB_ISSUE"
+                      : prev.event_type,
+                }));
+              }}
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               <option value="equity">Indian Stock</option>
               <option value="etf">ETF</option>
@@ -770,7 +920,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
             <select
               value={mForm.event_type}
               onChange={(e) => setMForm({ ...mForm, event_type: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               <option value="BUY">BUY</option>
               <option value="SELL">SELL</option>
@@ -783,6 +933,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
             </select>
           </label>
         </div>
+
         <label className="block">
           <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
             Instrument name
@@ -792,42 +943,48 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
             value={mForm.name}
             onChange={(e) => setMForm({ ...mForm, name: e.target.value })}
             placeholder="e.g. HDFC Bank Ltd or PPF"
-            className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+            className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
           />
         </label>
+
+        {mForm.kind !== "epf" && mForm.kind !== "ppf" && (
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
+                ISIN (optional)
+              </span>
+              <input
+                value={mForm.isin}
+                onChange={(e) => setMForm({ ...mForm, isin: e.target.value.toUpperCase() })}
+                placeholder="INE040A01034"
+                className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
+                Ticker (optional)
+              </span>
+              <input
+                value={mForm.ticker}
+                onChange={(e) => setMForm({ ...mForm, ticker: e.target.value.toUpperCase() })}
+                placeholder="HDFCBANK"
+                className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+              />
+            </label>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-              ISIN (optional)
+              Trade date
             </span>
-            <input
-              value={mForm.isin}
-              onChange={(e) => setMForm({ ...mForm, isin: e.target.value.toUpperCase() })}
-              placeholder="INE040A01034"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
-            />
-          </label>
-          <label className="block">
-            <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-              Ticker (optional)
-            </span>
-            <input
-              value={mForm.ticker}
-              onChange={(e) => setMForm({ ...mForm, ticker: e.target.value.toUpperCase() })}
-              placeholder="HDFCBANK"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
-            />
-          </label>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">Trade date</span>
             <input
               required
               type="date"
               value={mForm.trade_date}
               onChange={(e) => setMForm({ ...mForm, trade_date: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
           <label className="block">
@@ -836,19 +993,22 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
               required
               value={mForm.quantity}
               onChange={(e) => setMForm({ ...mForm, quantity: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
         </div>
+
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">Price / NAV</span>
+            <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
+              Price / NAV
+            </span>
             <input
               required
               value={mForm.price}
               onChange={(e) => setMForm({ ...mForm, price: e.target.value })}
               placeholder="1750.00"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
           <label className="block">
@@ -859,13 +1019,22 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
               value={mForm.amount}
               onChange={(e) => setMForm({ ...mForm, amount: e.target.value })}
               placeholder="Auto qty × price"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
         </div>
 
+        {!mForm.amount && computedAmount !== null && (
+          <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            Computed total:{" "}
+            <span className="font-semibold font-mono-code text-[var(--cv-ink)]">
+              ₹{computedAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </div>
+        )}
+
         {formErr && (
-          <div className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+          <div className="p-2 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
             {formErr}
           </div>
         )}
@@ -873,7 +1042,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-2 px-3 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+          className="w-full py-2 px-3 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold transition-colors"
         >
           {busy ? "Recording event…" : "Append ledger event"}
         </button>

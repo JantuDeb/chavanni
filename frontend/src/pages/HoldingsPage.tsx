@@ -1,10 +1,12 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { AlertTriangle, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { ChevronRight, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
+import { InfoTip } from "../components/common/InfoTip";
 import { LedgerTable } from "../components/common/LedgerTable";
 import type { EventEditPayload } from "../components/holdings/HoldingsPanels";
 import { Money, ReturnBadge } from "../components/money/Money";
+import { eventTypePillClass } from "./OverviewPage";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
 type LotDto = components["schemas"]["LotDto"];
@@ -15,6 +17,7 @@ export interface HoldingsPageProps {
   lots: LotDto[];
   events: RecentEventDto[];
   selectedPan?: string;
+  selectedInstrumentId?: number | null;
   privacy: boolean;
   onSelectInstrument: (id: number | null) => void;
   onOpenManualPanel: () => void;
@@ -43,11 +46,15 @@ const EDIT_EVENT_TYPES = [
   "RSU_VEST",
 ];
 
+type PosFilter = "all" | "profit" | "loss" | "regular";
+type EvFilter = "all" | "buys" | "sells" | "income" | "other";
+
 export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   holdings,
   lots,
   events,
   selectedPan,
+  selectedInstrumentId = null,
   privacy,
   onSelectInstrument,
   onOpenManualPanel,
@@ -55,9 +62,10 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   onEditEvent,
   onDeleteEvent,
   onBulkDeleteEvents,
-  onRemoveInstrument,
 }) => {
   const [subTab, setSubTab] = useState<"positions" | "lots" | "events">("positions");
+  const [posFilter, setPosFilter] = useState<PosFilter>("all");
+  const [evFilter, setEvFilter] = useState<EvFilter>("all");
   const [selectedEventIds, setSelectedEventIds] = useState<Set<number>>(() => new Set());
   const [editingEv, setEditingEv] = useState<RecentEventDto | null>(null);
   const [editDraft, setEditDraft] = useState<EventEditPayload>({
@@ -70,11 +78,49 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   });
   const [confirmDeleteEvId, setConfirmDeleteEvId] = useState<number | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
-  const [removeTarget, setRemoveTarget] = useState<HoldingDto | null>(null);
-  const [removeIgnore, setRemoveIgnore] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const totalCost = useMemo(
+    () => holdings.reduce((s, h) => s + Number(h.cost_basis), 0),
+    [holdings]
+  );
+  const totalValue = useMemo(
+    () => holdings.reduce((s, h) => s + (h.market_value !== null ? Number(h.market_value) : 0), 0),
+    [holdings]
+  );
+  const totalGain = totalValue - totalCost;
+  const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : null;
+
+  const hasRegularPlans = useMemo(
+    () => holdings.some((h) => h.plan_type === "regular"),
+    [holdings]
+  );
+
+  const filteredHoldings = useMemo(() => {
+    if (posFilter === "profit") {
+      return holdings.filter((h) => h.unrealized_gain !== null && Number(h.unrealized_gain) > 0);
+    }
+    if (posFilter === "loss") {
+      return holdings.filter((h) => h.unrealized_gain !== null && Number(h.unrealized_gain) < 0);
+    }
+    if (posFilter === "regular") {
+      return holdings.filter((h) => h.plan_type === "regular");
+    }
+    return holdings;
+  }, [holdings, posFilter]);
+
+  const filteredEvents = useMemo(() => {
+    if (evFilter === "all") return events;
+    return events.filter((e) => {
+      const t = e.event_type.toUpperCase();
+      if (evFilter === "buys") return t === "BUY" || t === "SWITCH_IN" || t === "OPENING_LOT" || t === "SGB_ISSUE" || t === "RSU_VEST";
+      if (evFilter === "sells") return t === "SELL" || t === "SWITCH_OUT" || t === "REDEMPTION";
+      if (evFilter === "income") return t === "DIVIDEND" || t === "DIVIDEND_REINVEST" || t === "INTEREST";
+      return !["BUY", "SWITCH_IN", "OPENING_LOT", "SGB_ISSUE", "RSU_VEST", "SELL", "SWITCH_OUT", "REDEMPTION", "DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"].includes(t);
+    });
+  }, [events, evFilter]);
 
   const posColumns = useMemo<ColumnDef<HoldingDto, unknown>[]>(
     () => [
@@ -84,11 +130,11 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         cell: ({ row }) => {
           const h = row.original;
           return (
-            <div className="min-w-[200px]">
+            <div className="min-w-[165px]">
               <div className="font-semibold text-[var(--cv-ink)] flex items-center gap-1.5">
-                <span className="truncate max-w-[280px]">{h.name}</span>
+                <span className="truncate max-w-[215px]">{h.name}</span>
                 {h.plan_type === "regular" && (
-                  <span className="px-1.5 py-0.2 rounded-[3px] text-[10px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
+                  <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0">
                     Regular
                   </span>
                 )}
@@ -97,6 +143,29 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 {h.isin || h.ticker || h.kind.toUpperCase()}
                 {h.sub_category ? ` · ${h.sub_category}` : ""}
               </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "weight",
+        accessorFn: (r) =>
+          totalValue > 0 && r.market_value !== null
+            ? (Number(r.market_value) / totalValue) * 100
+            : 0,
+        header: "Weight",
+        cell: ({ row }) => {
+          const mv = row.original.market_value !== null ? Number(row.original.market_value) : 0;
+          const wt = totalValue > 0 ? (mv / totalValue) * 100 : 0;
+          return (
+            <div className="inline-flex items-center justify-end gap-1.5">
+              <div className="w-6 h-1.5 rounded-full bg-[var(--cv-surface-sunken)] overflow-hidden hidden min-[1400px]:block">
+                <div
+                  className="h-full rounded-full bg-[var(--cv-accent)]"
+                  style={{ width: `${Math.min(100, wt * 4)}%` }}
+                />
+              </div>
+              <span className="text-[12px] font-medium w-10 text-right">{wt.toFixed(1)}%</span>
             </div>
           );
         },
@@ -117,24 +186,30 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         id: "avg_cost",
         accessorFn: (r) => (r.avg_cost !== null ? Number(r.avg_cost) : -1),
         header: "Avg cost",
-        cell: ({ row }) => (
-          <Money value={row.original.avg_cost} privacy={privacy} decimals={2} />
-        ),
+        cell: ({ row }) =>
+          row.original.kind === "epf" || row.original.kind === "ppf" ? (
+            <span className="text-[var(--cv-ink-muted)]">—</span>
+          ) : (
+            <Money value={row.original.avg_cost} privacy={privacy} decimals={2} />
+          ),
       },
       {
         id: "latest_price",
         accessorFn: (r) => (r.latest_price !== null ? Number(r.latest_price) : -1),
         header: "Price / NAV",
-        cell: ({ row }) => (
-          <div>
-            <Money value={row.original.latest_price} privacy={false} decimals={2} />
-            {row.original.price_date && (
-              <div className="text-[10px] text-[var(--cv-ink-muted)]">
-                {row.original.price_date}
-              </div>
-            )}
-          </div>
-        ),
+        cell: ({ row }) =>
+          row.original.kind === "epf" || row.original.kind === "ppf" ? (
+            <span className="text-[var(--cv-ink-muted)]">—</span>
+          ) : (
+            <div>
+              <Money value={row.original.latest_price} privacy={false} decimals={2} />
+              {row.original.price_date && (
+                <div className="text-[10px] text-[var(--cv-ink-muted)]">
+                  {row.original.price_date}
+                </div>
+              )}
+            </div>
+          ),
       },
       {
         id: "cost_basis",
@@ -169,40 +244,26 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {
         id: "xirr_pct",
         accessorFn: (r) => (r.xirr_pct !== null ? Number(r.xirr_pct) : -999),
-        header: "XIRR · your money",
-        cell: ({ row }) => (
-          <ReturnBadge
-            kind="XIRR"
-            ratePct={row.original.xirr_pct}
-            annualised={row.original.xirr_annualised}
-            compact
-          />
+        header: () => (
+          <span className="inline-flex items-center gap-1">
+            <span>XIRR</span>
+            <InfoTip term="XIRR" align="right" />
+          </span>
         ),
-      },
-      {
-        id: "actions",
-        header: "Action",
         cell: ({ row }) => (
-          <button
-            type="button"
-            aria-label={`Remove holding ${row.original.name}`}
-            title="Remove holding & all transactions"
-            onClick={(e) => {
-              e.stopPropagation();
-              setActionErr(null);
-              setActionMsg(null);
-              setRemoveTarget(row.original);
-              setRemoveIgnore(true);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border border-[var(--cv-rule)] text-[11px] text-[var(--cv-ink-muted)] hover:border-[var(--cv-loss)] hover:text-[var(--cv-loss)]"
-          >
-            <Trash2 className="w-3 h-3" />
-            <span>Remove</span>
-          </button>
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <ReturnBadge
+              kind="XIRR"
+              ratePct={row.original.xirr_pct}
+              annualised={row.original.xirr_annualised}
+              compact
+            />
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--cv-ink-muted)]" />
+          </div>
         ),
       },
     ],
-    [privacy]
+    [privacy, totalValue]
   );
 
   const lotColumns = useMemo<ColumnDef<LotDto, unknown>[]>(
@@ -242,9 +303,9 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         header: "Term",
         cell: ({ row }) => (
           <span
-            className={`px-1.5 py-0.5 text-[11px] rounded-[3px] border ${
+            className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[4px] border whitespace-nowrap ${
               row.original.term_status === "LTCG"
-                ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                ? "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
                 : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
             }`}
           >
@@ -261,6 +322,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {
         id: "select",
         header: "Sel",
+        enableSorting: false,
         cell: ({ row }) => {
           const id = row.original.id;
           const checked = selectedEventIds.has(id);
@@ -282,8 +344,28 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           );
         },
       },
-      { accessorKey: "trade_date", header: "Date" },
-      { accessorKey: "event_type", header: "Event" },
+      {
+        accessorKey: "trade_date",
+        header: "Date",
+        cell: ({ row }) => (
+          <span className="font-mono-code text-[12px] whitespace-nowrap">
+            {row.original.trade_date}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "event_type",
+        header: "Event",
+        cell: ({ row }) => (
+          <span
+            className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[4px] border whitespace-nowrap ${eventTypePillClass(
+              row.original.event_type
+            )}`}
+          >
+            {row.original.event_type}
+          </span>
+        ),
+      },
       {
         accessorKey: "instrument_name",
         header: "Instrument",
@@ -312,6 +394,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {
         id: "ev_actions",
         header: "Actions",
+        enableSorting: false,
         cell: ({ row }) => {
           const ev = row.original;
           if (confirmDeleteEvId === ev.id) {
@@ -343,14 +426,14 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                       setActionBusy(false);
                     }
                   }}
-                  className="px-1.5 py-0.5 rounded-[3px] bg-[var(--cv-error)] text-white font-semibold"
+                  className="px-1.5 py-0.5 rounded-[4px] bg-[var(--cv-error)] text-white font-semibold"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteEvId(null)}
-                  className="px-1.5 py-0.5 rounded-[3px] border border-[var(--cv-rule)]"
+                  className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
                 >
                   Cancel
                 </button>
@@ -380,7 +463,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                     fees: ev.fees,
                   });
                 }}
-                className="p-1 rounded-[3px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:border-[var(--cv-accent)]"
+                className="p-1 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:border-[var(--cv-accent)]"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -394,7 +477,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   setActionMsg(null);
                   setConfirmDeleteEvId(ev.id);
                 }}
-                className="p-1 rounded-[3px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]"
+                className="p-1 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -406,24 +489,16 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     [privacy, selectedEventIds, confirmDeleteEvId, actionBusy, onDeleteEvent]
   );
 
-  const totalCost = holdings.reduce((s, h) => s + Number(h.cost_basis), 0);
-  const totalValue = holdings.reduce(
-    (s, h) => s + (h.market_value !== null ? Number(h.market_value) : 0),
-    0
-  );
-  const totalGain = totalValue - totalCost;
-  const totalGainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : null;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] p-0.5">
+        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
           {(["positions", "lots", "events"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setSubTab(t)}
-              className={`px-3 py-1 rounded-[3px] text-[13px] capitalize ${
+              className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
                 subTab === t
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                   : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -441,19 +516,19 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpenInbox}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import CAS / Excel</span>
-          </button>
-          <button
-            type="button"
             onClick={onOpenManualPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add transaction / asset</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenInbox}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CAS / Excel</span>
           </button>
           <a
             href={
@@ -462,7 +537,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 : "/api/export/ledger.csv"
             }
             download="chavanni_ledger.csv"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
@@ -470,80 +545,66 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         </div>
       </div>
 
+      {/* Scope Totals Ribbon */}
+      {subTab === "positions" && holdings.length > 0 && (
+        <div className="cv-card px-4 py-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 text-[13px]">
+          <div className="min-w-[110px]">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+              Invested
+            </div>
+            <div className="text-[16px] font-semibold mt-0.5">
+              <Money value={totalCost} privacy={privacy} />
+            </div>
+          </div>
+          <div className="min-w-[110px]">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+              Current Value
+            </div>
+            <div className="text-[16px] font-semibold mt-0.5">
+              <Money value={totalValue} privacy={privacy} />
+            </div>
+          </div>
+          <div className="min-w-[160px]">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+              Unrealized P&amp;L
+            </div>
+            <div className="text-[16px] font-semibold mt-0.5">
+              <Money value={totalGain} privacy={privacy} signed showArrow pct={totalGainPct} />
+            </div>
+          </div>
+          <div className="min-w-[130px]">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+              Positions
+            </div>
+            <div className="text-[16px] font-semibold mt-0.5">
+              {holdings.length}{" "}
+              <span className="text-[12px] font-normal text-[var(--cv-ink-muted)]">
+                · click row
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {actionMsg && (
-        <div className="p-2.5 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
+        <div className="p-2.5 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
           {actionMsg}
         </div>
       )}
       {actionErr && (
-        <div className="p-2.5 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
+        <div className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
           {actionErr}
-        </div>
-      )}
-
-      {removeTarget && (
-        <div className="p-3 rounded-[4px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[13px]">
-          <div className="font-semibold flex items-center gap-1.5 text-[var(--cv-loss)]">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Remove {removeTarget.name} &amp; all its transactions?</span>
-          </div>
-          <p className="text-[12px] text-[var(--cv-ink-muted)]">
-            Reverses every transaction for this holding
-            {selectedPan ? ` (PAN ${selectedPan})` : ""} and clears its reconciliation snapshots so
-            it disappears from holdings, returns, and reports.
-          </p>
-          <label className="flex items-center gap-2 text-[12px]">
-            <input
-              type="checkbox"
-              checked={removeIgnore}
-              onChange={(e) => setRemoveIgnore(e.target.checked)}
-            />
-            <span>Ignore this instrument in future CAS / broker imports</span>
-          </label>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={async () => {
-                setActionBusy(true);
-                setActionErr(null);
-                try {
-                  const targetName = removeTarget.name;
-                  await onRemoveInstrument(removeTarget.instrument_id, removeIgnore);
-                  setRemoveTarget(null);
-                  setActionMsg(
-                    removeIgnore
-                      ? `Removed '${targetName}' and added to Ignored Instruments.`
-                      : `Removed '${targetName}'.`
-                  );
-                } catch (err) {
-                  setActionErr(
-                    err instanceof Error ? err.message : "Failed to remove instrument"
-                  );
-                } finally {
-                  setActionBusy(false);
-                }
-              }}
-              className="px-3 py-1.5 rounded-[4px] bg-[var(--cv-loss)] text-white text-[12px] font-semibold disabled:opacity-50"
-            >
-              {actionBusy ? "Removing…" : "Remove all transactions"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setRemoveTarget(null)}
-              className="px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-            >
-              Cancel
-            </button>
-          </div>
         </div>
       )}
 
       {subTab === "positions" && (
         <LedgerTable
-          data={holdings}
+          data={filteredHoldings}
           columns={posColumns}
+          getRowId={(r) => r.instrument_id}
+          selectedRowId={selectedInstrumentId}
           numericColumnIds={[
+            "weight",
             "units",
             "avg_cost",
             "latest_price",
@@ -553,29 +614,70 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             "xirr_pct",
           ]}
           onRowClick={(h) => onSelectInstrument(h.instrument_id)}
+          renderToolbar={() => (
+            <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-0.5 text-[12px]">
+              {(
+                [
+                  ["all", "All"],
+                  ["profit", "In profit"],
+                  ["loss", "In loss"],
+                  ...(hasRegularPlans ? [["regular", "Regular plans"] as const] : []),
+                ] as Array<[PosFilter, string]>
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPosFilter(id)}
+                  className={`px-2.5 py-1 rounded-[4px] transition-colors ${
+                    posFilter === id
+                      ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                      : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
           footerRow={
-            holdings.length > 0 ? (
+            filteredHoldings.length > 0 ? (
               <tr>
-                <td>Total ({holdings.length})</td>
-                <td className="num">—</td>
-                <td className="num">—</td>
-                <td className="num">—</td>
+                <td>Total ({filteredHoldings.length})</td>
                 <td className="num">
-                  <Money value={totalCost} privacy={privacy} />
+                  {posFilter === "all" ? "100.0%" : "—"}
                 </td>
+                <td className="num">—</td>
+                <td className="num">—</td>
+                <td className="num">—</td>
                 <td className="num">
-                  <Money value={totalValue} privacy={privacy} />
+                  <Money
+                    value={filteredHoldings.reduce((s, h) => s + Number(h.cost_basis), 0)}
+                    privacy={privacy}
+                  />
                 </td>
                 <td className="num">
                   <Money
-                    value={totalGain}
+                    value={filteredHoldings.reduce(
+                      (s, h) => s + (h.market_value !== null ? Number(h.market_value) : 0),
+                      0
+                    )}
                     privacy={privacy}
-                    signed
-                    showArrow
-                    pct={totalGainPct}
                   />
                 </td>
-                <td className="num">—</td>
+                <td className="num">
+                  {(() => {
+                    const fc = filteredHoldings.reduce((s, h) => s + Number(h.cost_basis), 0);
+                    const fv = filteredHoldings.reduce(
+                      (s, h) => s + (h.market_value !== null ? Number(h.market_value) : 0),
+                      0
+                    );
+                    const fg = fv - fc;
+                    const fp = fc > 0 ? (fg / fc) * 100 : null;
+                    return (
+                      <Money value={fg} privacy={privacy} signed showArrow pct={fp} />
+                    );
+                  })()}
+                </td>
                 <td className="num">—</td>
               </tr>
             ) : undefined
@@ -587,6 +689,8 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         <LedgerTable
           data={lots}
           columns={lotColumns}
+          getRowId={(r) => r.lot_id}
+          selectedRowId={null}
           numericColumnIds={["remaining_units", "remaining_cost", "market_value", "holding_days"]}
           onRowClick={(l) => onSelectInstrument(l.instrument_id)}
         />
@@ -602,7 +706,9 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 setActionErr(null);
                 try {
                   await onEditEvent(editingEv.id, editDraft);
-                  setActionMsg(`Updated transaction #${editingEv.id} (${editingEv.instrument_name}).`);
+                  setActionMsg(
+                    `Updated transaction #${editingEv.id} (${editingEv.instrument_name}).`
+                  );
                   setEditingEv(null);
                 } catch (err) {
                   setActionErr(
@@ -612,7 +718,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   setActionBusy(false);
                 }
               }}
-              className="p-3 rounded-[4px] border border-[var(--cv-accent)] bg-[var(--cv-surface-raised)] space-y-2 text-[13px]"
+              className="cv-card p-3.5 border-[var(--cv-accent)] space-y-2.5 text-[13px]"
             >
               <div className="font-semibold">
                 Edit transaction #{editingEv.id} · {editingEv.instrument_name}
@@ -622,7 +728,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   aria-label="Event type"
                   value={editDraft.event_type}
                   onChange={(e) => setEditDraft({ ...editDraft, event_type: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 >
                   {EDIT_EVENT_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -636,7 +742,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   required
                   value={editDraft.trade_date}
                   onChange={(e) => setEditDraft({ ...editDraft, trade_date: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 />
                 <input
                   aria-label="Units"
@@ -645,7 +751,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   placeholder="Units"
                   value={editDraft.quantity}
                   onChange={(e) => setEditDraft({ ...editDraft, quantity: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 />
                 <input
                   aria-label="Price"
@@ -654,7 +760,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   placeholder="Price"
                   value={editDraft.price}
                   onChange={(e) => setEditDraft({ ...editDraft, price: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 />
                 <input
                   aria-label="Amount"
@@ -663,7 +769,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   placeholder="Amount"
                   value={editDraft.amount}
                   onChange={(e) => setEditDraft({ ...editDraft, amount: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 />
                 <input
                   aria-label="Fees"
@@ -672,21 +778,21 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   placeholder="Fees"
                   value={editDraft.fees}
                   onChange={(e) => setEditDraft({ ...editDraft, fees: e.target.value })}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
                   disabled={actionBusy}
-                  className="px-3 py-1 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
                 >
                   {actionBusy ? "Saving…" : "Save changes"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditingEv(null)}
-                  className="px-3 py-1 rounded-[4px] border border-[var(--cv-rule)] text-[12px]"
+                  className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule)] text-[12px]"
                 >
                   Cancel
                 </button>
@@ -695,12 +801,38 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           )}
 
           <LedgerTable
-            data={events}
+            data={filteredEvents}
             columns={eventColumns}
+            getRowId={(r) => r.id}
             numericColumnIds={["quantity", "price", "amount"]}
             onRowClick={(e) => onSelectInstrument(e.instrument_id)}
             renderToolbar={(filtered) => (
-              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-0.5">
+                  {(
+                    [
+                      ["all", "All"],
+                      ["buys", "Buys"],
+                      ["sells", "Sells"],
+                      ["income", "Div & Int"],
+                      ["other", "PF / Other"],
+                    ] as const
+                  ).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setEvFilter(id)}
+                      className={`px-2 py-0.5 rounded-[4px] ${
+                        evFilter === id
+                          ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                          : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
                 {filtered.length > 0 && (
                   <button
                     type="button"
@@ -708,7 +840,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                       setConfirmBulkDelete(false);
                       setSelectedEventIds(new Set(filtered.map((r) => r.id)));
                     }}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
+                    className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
                   >
                     Select visible ({filtered.length})
                   </button>
@@ -721,7 +853,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                         setConfirmBulkDelete(false);
                         setSelectedEventIds(new Set());
                       }}
-                      className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                      className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                     >
                       Clear
                     </button>
@@ -729,7 +861,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmBulkDelete(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] text-[var(--cv-loss)] font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] text-[var(--cv-loss)] font-semibold"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete selected ({selectedEventIds.size})</span>
@@ -758,14 +890,14 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                               setActionBusy(false);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
                         >
                           {actionBusy ? "Deleting…" : `Confirm delete (${selectedEventIds.size})`}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmBulkDelete(false)}
-                          className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                          className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
                         >
                           Cancel
                         </button>

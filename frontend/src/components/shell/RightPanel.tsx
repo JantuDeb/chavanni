@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
 import { X } from "lucide-react";
+import React, { useEffect } from "react";
 
 export interface RightPanelProps {
   open: boolean;
@@ -30,31 +30,42 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   if (!open) return null;
 
   return (
-    <aside
-      aria-label={title}
-      className="cv-panel-slide fixed top-[48px] bottom-0 right-0 z-30 w-full sm:w-[440px] min-[1440px]:sticky min-[1440px]:top-[48px] min-[1440px]:h-[calc(100vh-48px)] min-[1440px]:z-auto min-[1440px]:shrink-0 bg-[var(--cv-surface-raised)] border-l border-[var(--cv-rule-strong)] shadow-[var(--cv-shadow-raised)] flex flex-col"
-    >
-      <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--cv-rule)] shrink-0">
-        <div className="min-w-0">
-          <h2 className="text-[16px] font-semibold leading-snug text-[var(--cv-ink)] truncate">
-            {title}
-          </h2>
-          {subtitle && (
-            <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5 truncate">
-              {subtitle}
-            </p>
-          )}
+    <>
+      {/* Translucent click-outside backdrop in overlay mode (<1440px) */}
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 top-[52px] z-20 bg-black/25 min-[1440px]:hidden"
+      />
+      <aside
+        aria-label={title}
+        className="cv-panel-slide fixed top-[52px] bottom-0 right-0 z-30 w-full sm:w-[448px] min-[1440px]:sticky min-[1440px]:top-[52px] min-[1440px]:h-[calc(100vh-52px)] min-[1440px]:z-auto min-[1440px]:shrink-0 bg-[var(--cv-surface-raised)] border-l border-[var(--cv-rule-strong)] shadow-[var(--cv-shadow-raised)] flex flex-col"
+      >
+        <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--cv-rule)] bg-[var(--cv-surface)]/50 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold leading-snug text-[var(--cv-ink)] truncate">
+              {title}
+            </h2>
+            {subtitle && (
+              <p className="text-[11px] font-mono-code text-[var(--cv-ink-muted)] mt-0.5 truncate">
+                {subtitle}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <kbd className="cv-kbd hidden sm:inline-flex">Esc</kbd>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel"
+              className="p-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close panel"
-          className="p-1.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto p-4">{children}</div>
-    </aside>
+        <div className="flex-1 overflow-y-auto p-4">{children}</div>
+      </aside>
+    </>
   );
 };

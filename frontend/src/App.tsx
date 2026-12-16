@@ -1,12 +1,13 @@
-import { RefreshCw } from "lucide-react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "./api/schema";
+import { CommandPalette } from "./components/common/CommandPalette";
 import {
   HoldingDetailPanel,
   ManualEventPanel,
   type EventEditPayload,
+  type ManualPrefill,
 } from "./components/holdings/HoldingsPanels";
-import { AppShell, type NavTab, type ThemeMode } from "./components/shell/AppShell";
+import { AppShell, type NavBadge, type NavTab, type ThemeMode } from "./components/shell/AppShell";
 import { AuthScreen } from "./pages/AuthScreen";
 import { HoldingsPage } from "./pages/HoldingsPage";
 import { InboxPage } from "./pages/InboxPage";
@@ -62,15 +63,22 @@ const TAB_LOADING_LABELS: Record<NavTab, string> = {
 };
 
 const LoadingCard: React.FC<{ message: string }> = ({ message }) => (
-  <div
-    role="status"
-    aria-live="polite"
-    className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-8 flex flex-col items-center justify-center gap-3 text-center"
-  >
-    <RefreshCw className="w-5 h-5 text-[var(--cv-accent)] animate-spin" />
-    <div className="text-[14px] font-semibold text-[var(--cv-ink)]">{message}</div>
-    <div className="text-[12px] text-[var(--cv-ink-muted)]">
-      Calculating directly from your local SQLite ledger.
+  <div role="status" aria-live="polite" className="space-y-4 animate-pulse">
+    <div className="cv-card p-5 space-y-3">
+      <div className="h-3 w-36 rounded bg-[var(--cv-surface-sunken)]" />
+      <div className="h-8 w-56 rounded bg-[var(--cv-surface-sunken)]" />
+      <div className="h-4 w-full max-w-lg rounded bg-[var(--cv-surface-sunken)]" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="cv-card h-24 p-4" />
+      <div className="cv-card h-24 p-4" />
+      <div className="cv-card h-24 p-4" />
+    </div>
+    <div className="cv-card p-6 text-center space-y-1">
+      <div className="text-[13px] font-semibold text-[var(--cv-ink)]">{message}</div>
+      <div className="text-[12px] text-[var(--cv-ink-muted)]">
+        Calculating directly from your local SQLite ledger.
+      </div>
     </div>
   </div>
 );
@@ -92,6 +100,10 @@ export const App: React.FC = () => {
     return m ? Number(m[1]) : null;
   });
   const [manualPanelOpen, setManualPanelOpen] = useState(false);
+  const [manualPrefill, setManualPrefill] = useState<ManualPrefill | null>(null);
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [privacy, setPrivacy] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -128,6 +140,7 @@ export const App: React.FC = () => {
   const tabKeyRef = useRef<Partial<Record<NavTab, string>>>({});
   const inflightTabPromiseRef = useRef<Map<string, Promise<void>>>(new Map());
   const activeLoadCountRef = useRef(0);
+  const gChordRef = useRef<number>(0);
 
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
@@ -155,19 +168,58 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener("change", apply);
   }, [themeMode]);
 
-  // Global keyboard shortcut: 'P' toggles privacy
+  // Global keyboard shortcuts: Cmd/Ctrl+K, P privacy, ? shortcuts, g+<key> nav chords
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        (e.key === "p" || e.key === "P") &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA" &&
-        document.activeElement?.tagName !== "SELECT"
-      ) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setPaletteOpen((v) => !v);
+        return;
+      }
+
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "p" || e.key === "P") {
         setPrivacy((v) => !v);
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        setPaletteOpen(false);
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      const now = Date.now();
+      if (e.key === "g") {
+        gChordRef.current = now;
+        return;
+      }
+      if (now - gChordRef.current < 900) {
+        const map: Record<string, NavTab> = {
+          o: "overview",
+          h: "holdings",
+          t: "tax",
+          i: "inbox",
+          r: "reconcile",
+          l: "overlap",
+          s: "settings",
+        };
+        const target = map[e.key.toLowerCase()];
+        if (target) {
+          e.preventDefault();
+          gChordRef.current = 0;
+          setTab(target);
+          if (target !== "holdings") {
+            setSelectedInstrumentId(null);
+            setManualPanelOpen(false);
+          }
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -362,7 +414,7 @@ export const App: React.FC = () => {
       inflightTabPromiseRef.current.set(provisionalSig, p);
       await p;
     },
-    [auth, scopeQs, selectedPeriod, selectedPan, selectedFy]
+    [auth, scopeQs, selectedPeriod, selectedPan, selectedBucket, selectedFy]
   );
 
   const refreshData = useCallback(async () => {
@@ -385,7 +437,9 @@ export const App: React.FC = () => {
     }
     const ac = new AbortController();
     const qs = selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : "";
-    apiJson<HoldingDetailResponse>(`/api/holdings/${selectedInstrumentId}${qs}`, { signal: ac.signal })
+    apiJson<HoldingDetailResponse>(`/api/holdings/${selectedInstrumentId}${qs}`, {
+      signal: ac.signal,
+    })
       .then((res) => {
         if (!ac.signal.aborted) setHoldingDetail(res);
       })
@@ -394,6 +448,27 @@ export const App: React.FC = () => {
       });
     return () => ac.abort();
   }, [auth, selectedInstrumentId, selectedPan, dataEpoch]);
+
+  const handleSyncAll = useCallback(async () => {
+    setSyncing(true);
+    setBannerError(null);
+    try {
+      const res = await apiJson<{ summary?: { sync_benchmark?: { error?: string } } }>(
+        "/api/jobs/sync-all/run",
+        { method: "POST" }
+      );
+      await refreshData();
+      if (res?.summary?.sync_benchmark?.error) {
+        setBannerError(
+          `AMFI & NSE synced, but Nifty 50 benchmark failed: ${res.summary.sync_benchmark.error}`
+        );
+      }
+    } catch (e) {
+      setBannerError(e instanceof Error ? e.message : "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }, [refreshData]);
 
   const handleEditEvent = useCallback(
     async (eventId: number, payload: EventEditPayload) => {
@@ -446,6 +521,23 @@ export const App: React.FC = () => {
     [refreshData, selectedInstrumentId, selectedPan]
   );
 
+  const navBadges = useMemo<Partial<Record<NavTab, NavBadge>>>(() => {
+    const out: Partial<Record<NavTab, NavBadge>> = {};
+    const staleCount = overview?.freshness_chips.filter((c) => c.stale).length || 0;
+    if (staleCount > 0) {
+      out.inbox = { count: staleCount, tone: "warning" };
+    }
+    const reconcileMismatches = loadedTabs.reconcile
+      ? reconcileRows.filter((r) => r.status === "mismatch").length
+      : overview?.risk_notes.some((n) => n.note_key.includes("reconcile"))
+      ? 1
+      : 0;
+    if (reconcileMismatches > 0) {
+      out.reconcile = { count: reconcileMismatches, tone: "warning" };
+    }
+    return out;
+  }, [overview, reconcileRows, loadedTabs.reconcile]);
+
   if (auth === null) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[14px]">
@@ -460,6 +552,10 @@ export const App: React.FC = () => {
         hasPasskeys={auth.has_passkeys}
         rpId={auth.rp_id}
         scope={auth.scope}
+        themeMode={themeMode}
+        onCycleTheme={() =>
+          setThemeMode((m) => (m === "system" ? "light" : m === "light" ? "dark" : "system"))
+        }
         onAuthenticated={loadAuth}
       />
     );
@@ -472,7 +568,11 @@ export const App: React.FC = () => {
       <ManualEventPanel
         open={true}
         pans={pans}
-        onClose={() => setManualPanelOpen(false)}
+        prefill={manualPrefill}
+        onClose={() => {
+          setManualPanelOpen(false);
+          setManualPrefill(null);
+        }}
         onAddManualEvent={async (payload) => {
           await apiJson("/api/manual-events", {
             method: "POST",
@@ -489,6 +589,17 @@ export const App: React.FC = () => {
         privacy={privacy}
         themeKey={resolvedTheme}
         onClose={() => setSelectedInstrumentId(null)}
+        onQuickAddTransaction={(holding) => {
+          setSelectedInstrumentId(null);
+          setManualPrefill({
+            kind: holding.kind,
+            name: holding.name,
+            isin: holding.isin || "",
+            ticker: holding.ticker || "",
+            price: holding.latest_price || "",
+          });
+          setManualPanelOpen(true);
+        }}
         onAddCorporateAction={async (payload) => {
           await apiJson("/api/corporate-actions", {
             method: "POST",
@@ -518,14 +629,21 @@ export const App: React.FC = () => {
       onSelectPan={setSelectedPan}
       selectedBucket={selectedBucket}
       onSelectBucket={setSelectedBucket}
-      selectedPeriod={selectedPeriod}
-      onSelectPeriod={setSelectedPeriod}
       privacy={privacy}
       onTogglePrivacy={() => setPrivacy((v) => !v)}
       themeMode={themeMode}
       onCycleTheme={() =>
         setThemeMode((m) => (m === "system" ? "light" : m === "light" ? "dark" : "system"))
       }
+      onOpenCommandPalette={() => {
+        setShortcutsOpen(false);
+        setPaletteOpen(true);
+      }}
+      onOpenShortcuts={() => {
+        setPaletteOpen(false);
+        setShortcutsOpen(true);
+      }}
+      badges={navBadges}
       onLogout={async () => {
         try {
           await fetch("/api/auth/logout", { method: "POST" });
@@ -563,10 +681,44 @@ export const App: React.FC = () => {
       loading={tabLoading}
       rightPanel={activeRightPanel}
     >
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        shortcutsOpen={shortcutsOpen}
+        onCloseShortcuts={() => setShortcutsOpen(false)}
+        pans={pans}
+        selectedPan={selectedPan}
+        privacy={privacy}
+        themeMode={themeMode}
+        holdings={holdings}
+        onNavigate={(nextTab, extra) => {
+          setTab(nextTab);
+          if (extra?.instrumentId) {
+            setManualPanelOpen(false);
+            setSelectedInstrumentId(extra.instrumentId);
+          } else if (nextTab !== "holdings") {
+            setSelectedInstrumentId(null);
+            setManualPanelOpen(false);
+          }
+        }}
+        onSelectPan={setSelectedPan}
+        onOpenManual={() => {
+          setTab("holdings");
+          setSelectedInstrumentId(null);
+          setManualPrefill(null);
+          setManualPanelOpen(true);
+        }}
+        onSyncAll={handleSyncAll}
+        onTogglePrivacy={() => setPrivacy((v) => !v)}
+        onCycleTheme={() =>
+          setThemeMode((m) => (m === "system" ? "light" : m === "light" ? "dark" : "system"))
+        }
+      />
+
       {bannerError && (
         <div
           role="alert"
-          className="mb-4 p-3 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
+          className="mb-4 p-3 rounded-[8px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
         >
           {bannerError}
         </div>
@@ -582,6 +734,14 @@ export const App: React.FC = () => {
               privacy={privacy}
               themeKey={resolvedTheme}
               syncing={syncing}
+              selectedPeriod={selectedPeriod}
+              onSelectPeriod={setSelectedPeriod}
+              onOpenManual={() => {
+                setTab("holdings");
+                setSelectedInstrumentId(null);
+                setManualPrefill(null);
+                setManualPanelOpen(true);
+              }}
               onNavigate={(nextTab, extra) => {
                 if (extra?.pan) setSelectedPan(extra.pan);
                 if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
@@ -599,26 +759,7 @@ export const App: React.FC = () => {
                   setBannerError(e instanceof Error ? e.message : "Failed to update note");
                 }
               }}
-              onSyncAll={async () => {
-                setSyncing(true);
-                setBannerError(null);
-                try {
-                  const res = await apiJson<{ summary?: { sync_benchmark?: { error?: string } } }>(
-                    "/api/jobs/sync-all/run",
-                    { method: "POST" }
-                  );
-                  await refreshData();
-                  if (res?.summary?.sync_benchmark?.error) {
-                    setBannerError(
-                      `AMFI & NSE synced, but Nifty 50 benchmark failed: ${res.summary.sync_benchmark.error}`
-                    );
-                  }
-                } catch (e) {
-                  setBannerError(e instanceof Error ? e.message : "Sync failed");
-                } finally {
-                  setSyncing(false);
-                }
-              }}
+              onSyncAll={handleSyncAll}
             />
           )}
 
@@ -628,6 +769,7 @@ export const App: React.FC = () => {
               lots={lots}
               events={events}
               selectedPan={selectedPan}
+              selectedInstrumentId={selectedInstrumentId}
               privacy={privacy}
               onSelectInstrument={(id) => {
                 setManualPanelOpen(false);
@@ -635,6 +777,7 @@ export const App: React.FC = () => {
               }}
               onOpenManualPanel={() => {
                 setSelectedInstrumentId(null);
+                setManualPrefill(null);
                 setManualPanelOpen(true);
               }}
               onOpenInbox={() => {
@@ -672,6 +815,7 @@ export const App: React.FC = () => {
               pans={pans}
               accounts={meta?.accounts || []}
               privacy={privacy}
+              onNavigateSettings={() => setTab("settings")}
               onPreview={async (fd) =>
                 apiJson<ImportPreviewResponse>("/api/imports/preview", {
                   method: "POST",
@@ -734,96 +878,96 @@ export const App: React.FC = () => {
           )}
 
           {tab === "settings" && (
-        <SettingsPage
-          summary={settingsSummary}
-          mcpTokens={mcpTokens}
-          passkeys={passkeys}
-          secretNames={secretNames}
-          pans={pans}
-          accounts={meta?.accounts || []}
-          onUpdatePreferences={async (prefs) => {
-            await apiJson("/api/settings/preferences", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ preferences: prefs }),
-            });
-            await refreshData();
-          }}
-          onCreateMcpToken={async (label) => {
-            const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ label }),
-            });
-            await refreshData();
-            return res;
-          }}
-          onRevokeMcpToken={async (id) => {
-            await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
-            await refreshData();
-          }}
-          onUpsertPan={async (pan, label, isPrimary) => {
-            await apiJson("/api/settings/pans", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ pan, label, is_primary: isPrimary }),
-            });
-            await refreshData();
-          }}
-          onReassignAccountPan={async (accountId, ownerPan) => {
-            await apiJson(`/api/settings/accounts/${accountId}/reassign-pan`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ owner_pan: ownerPan }),
-            });
-            await refreshData();
-          }}
-          onDeletePasskey={async (id) => {
-            await apiJson(`/api/settings/passkeys/${id}`, { method: "DELETE" });
-            await refreshData();
-          }}
-          onSaveSecret={async (name, value) => {
-            await apiJson("/api/settings/secrets", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name, value }),
-            });
-            await refreshData();
-          }}
-          onDeleteSecret={async (name) => {
-            await apiJson(`/api/settings/secrets/${encodeURIComponent(name)}`, {
-              method: "DELETE",
-            });
-            await refreshData();
-          }}
-          onUpdateSchedule={async (jobName, enabled, cron) => {
-            await apiJson(`/api/settings/schedules/${encodeURIComponent(jobName)}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ enabled, cron }),
-            });
-            await refreshData();
-          }}
-          onRunJob={async (jobName) => {
-            await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
-            await refreshData();
-          }}
-          onRestoreIgnoredInstrument={async (instrumentId) => {
-            await apiJson(`/api/settings/ignored-instruments/${instrumentId}`, {
-              method: "DELETE",
-            });
-            await refreshData();
-          }}
-          onRunBackup={async () => {
-            await apiJson("/api/jobs/backup/run", { method: "POST" });
-            await refreshData();
-          }}
-          onResetNotes={async () => {
-            await apiJson("/api/settings/notes/reset", { method: "POST" });
-            await refreshData();
-          }}
-          onRefresh={refreshData}
-        />
+            <SettingsPage
+              summary={settingsSummary}
+              mcpTokens={mcpTokens}
+              passkeys={passkeys}
+              secretNames={secretNames}
+              pans={pans}
+              accounts={meta?.accounts || []}
+              onUpdatePreferences={async (prefs) => {
+                await apiJson("/api/settings/preferences", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ preferences: prefs }),
+                });
+                await refreshData();
+              }}
+              onCreateMcpToken={async (label) => {
+                const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ label }),
+                });
+                await refreshData();
+                return res;
+              }}
+              onRevokeMcpToken={async (id) => {
+                await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
+                await refreshData();
+              }}
+              onUpsertPan={async (pan, label, isPrimary) => {
+                await apiJson("/api/settings/pans", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ pan, label, is_primary: isPrimary }),
+                });
+                await refreshData();
+              }}
+              onReassignAccountPan={async (accountId, ownerPan) => {
+                await apiJson(`/api/settings/accounts/${accountId}/reassign-pan`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ owner_pan: ownerPan }),
+                });
+                await refreshData();
+              }}
+              onDeletePasskey={async (id) => {
+                await apiJson(`/api/settings/passkeys/${id}`, { method: "DELETE" });
+                await refreshData();
+              }}
+              onSaveSecret={async (name, value) => {
+                await apiJson("/api/settings/secrets", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ name, value }),
+                });
+                await refreshData();
+              }}
+              onDeleteSecret={async (name) => {
+                await apiJson(`/api/settings/secrets/${encodeURIComponent(name)}`, {
+                  method: "DELETE",
+                });
+                await refreshData();
+              }}
+              onUpdateSchedule={async (jobName, enabled, cron) => {
+                await apiJson(`/api/settings/schedules/${encodeURIComponent(jobName)}`, {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ enabled, cron }),
+                });
+                await refreshData();
+              }}
+              onRunJob={async (jobName) => {
+                await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+                await refreshData();
+              }}
+              onRestoreIgnoredInstrument={async (instrumentId) => {
+                await apiJson(`/api/settings/ignored-instruments/${instrumentId}`, {
+                  method: "DELETE",
+                });
+                await refreshData();
+              }}
+              onRunBackup={async () => {
+                await apiJson("/api/jobs/backup/run", { method: "POST" });
+                await refreshData();
+              }}
+              onResetNotes={async () => {
+                await apiJson("/api/settings/notes/reset", { method: "POST" });
+                await refreshData();
+              }}
+              onRefresh={refreshData}
+            />
           )}
         </>
       )}

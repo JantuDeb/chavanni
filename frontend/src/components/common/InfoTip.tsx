@@ -1,0 +1,122 @@
+import { HelpCircle } from "lucide-react";
+import React, { useId, useState } from "react";
+
+export const GLOSSARY = {
+  TWR: {
+    term: "TWR (Time-Weighted Return)",
+    explanation:
+      "Measures pure investment performance by stripping out the timing and size of your deposits and withdrawals — ideal for comparing directly against Nifty 50 TRI.",
+  },
+  XIRR: {
+    term: "XIRR (Extended Internal Rate of Return)",
+    explanation:
+      "Your money-weighted annualized return, accounting for the exact dates and amounts of every SIP, purchase, dividend, and redemption.",
+  },
+  SEC_112A: {
+    term: "Section 112A (Equity LTCG)",
+    explanation:
+      "Long-term capital gains (> 12 months) on Indian equities and equity mutual funds. Up to ₹1.25 Lakh per PAN per financial year is exempt; gains above ₹1.25 L are taxed at 12.5%.",
+  },
+  SEC_111A: {
+    term: "Section 111A (Equity STCG)",
+    explanation:
+      "Short-term capital gains (≤ 12 months) on listed Indian equities and equity-oriented mutual funds, taxed at 20% under FY 2026-27 rules.",
+  },
+  SEC_50AA: {
+    term: "Section 50AA (Debt & Specified MFs)",
+    explanation:
+      "Gains on debt mutual funds and specified funds acquired on or after 1 Apr 2023 are treated as short-term capital gains and taxed at your slab rate regardless of holding period.",
+  },
+  GRANDFATHERING: {
+    term: "31 Jan 2018 Grandfathering",
+    explanation:
+      "For equity shares and equity MFs bought before 1 Feb 2018, the cost of acquisition is stepped up to the Fair Market Value on 31 Jan 2018 (capped at sale price, adjusted for post-2018 splits).",
+  },
+  EFFECTIVE_STOCKS: {
+    term: "Effective Stocks (1 / Σw²)",
+    explanation:
+      "Inverse Herfindahl index of your true look-through equity portfolio. Even if you own 80 stocks, if 5 stocks hold 80% of your money, effective stocks may only be ~7–10. Higher means better diversification.",
+  },
+  SEBI_OVERLAP: {
+    term: "SEBI Feb-2026 Pairwise Overlap",
+    explanation:
+      "Computed as Σ min(wA, wB) across common underlying equity stocks between two mutual fund schemes, excluding hedged equity / arbitrage positions. Above 40% signals redundant holdings.",
+  },
+  IFOS: {
+    term: "IFOS (Income from Other Sources)",
+    explanation:
+      "Dividends, SGB semi-annual interest, and taxable EPF interest (> ₹2.5 L/yr employee contribution) are taxed at your normal income tax slab under IFOS.",
+  },
+} as const;
+
+export type GlossaryKey = keyof typeof GLOSSARY;
+
+export interface InfoTipProps {
+  term?: GlossaryKey;
+  label?: string;
+  explanation?: string;
+  children?: React.ReactNode;
+  align?: "left" | "center" | "right";
+}
+
+/**
+ * Accessible hover + focus popover explaining Indian finance & tax terminology.
+ */
+export const InfoTip: React.FC<InfoTipProps> = ({
+  term,
+  label,
+  explanation,
+  children,
+  align = "center",
+}) => {
+  const [open, setOpen] = useState(false);
+  const tipId = useId();
+  const entry = term ? GLOSSARY[term] : undefined;
+  const title = label || entry?.term || "";
+  const body = explanation || entry?.explanation || "";
+
+  const alignClass =
+    align === "left"
+      ? "left-0"
+      : align === "right"
+      ? "right-0"
+      : "left-1/2 -translate-x-1/2";
+
+  return (
+    <span
+      className="relative inline-flex items-center gap-1 align-middle"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      {children}
+      <button
+        type="button"
+        aria-label={title ? `Explain ${title}` : "More information"}
+        aria-describedby={open ? tipId : undefined}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="inline-flex items-center justify-center text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] rounded-full p-0.5 transition-colors"
+      >
+        <HelpCircle className="w-3.5 h-3.5" />
+      </button>
+      {open && (
+        <span
+          id={tipId}
+          role="tooltip"
+          className={`absolute bottom-full mb-2 z-50 w-64 sm:w-72 p-2.5 rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] shadow-[var(--cv-shadow-raised)] text-left normal-case tracking-normal font-normal leading-relaxed pointer-events-none ${alignClass}`}
+        >
+          {title && (
+            <span className="block text-[11px] font-semibold text-[var(--cv-accent)] mb-0.5">
+              {title}
+            </span>
+          )}
+          <span className="block text-[11.5px] text-[var(--cv-ink-muted)]">{body}</span>
+        </span>
+      )}
+    </span>
+  );
+};
