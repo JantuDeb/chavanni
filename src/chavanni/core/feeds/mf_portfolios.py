@@ -6,6 +6,7 @@ import io
 import re
 import sqlite3
 import tempfile
+from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -19,6 +20,286 @@ PORTFOLIO_DB_RELEASE_API = (
 )
 MAX_DECOMPRESSED_BYTES = 500 * 1024 * 1024
 
+_STOP_WORDS = frozenset(
+    {
+        "direct",
+        "regular",
+        "plan",
+        "growth",
+        "option",
+        "idcw",
+        "dividend",
+        "payout",
+        "reinvestment",
+        "reinvest",
+        "bonus",
+        "normal",
+        "retail",
+        "institutional",
+        "monthly",
+        "quarterly",
+        "annual",
+        "weekly",
+        "daily",
+        "default",
+        "fund",
+        "scheme",
+        "mutual",
+        "erstwhile",
+        "formerly",
+    }
+)
+
+_COMPOUND_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("fund of funds", "fof"),
+    ("fund of fund", "fof"),
+    ("flexi cap", "flexicap"),
+    ("large cap", "largecap"),
+    ("mid cap", "midcap"),
+    ("small cap", "smallcap"),
+    ("multi cap", "multicap"),
+    ("blue chip", "bluechip"),
+    ("tax saver", "taxsaver"),
+    ("nifty 50", "nifty50"),
+    ("nifty next 50", "niftynext50"),
+    ("midcap 150", "midcap150"),
+    ("smallcap 250", "smallcap250"),
+    ("icici pru", "icici prudential"),
+    ("absl", "aditya birla sun life"),
+    ("ppfas", "parag parikh"),
+    ("kotak mahindra", "kotak"),
+    ("nippon india", "nippon"),
+    ("mirae asset", "mirae"),
+    ("franklin templeton", "franklin"),
+)
+
+_NON_EQUITY_HINTS = (
+    "debt",
+    "bond",
+    "ncd",
+    "debenture",
+    "money market",
+    "cash",
+    "treps",
+    "repo",
+    "gilt",
+    "g-sec",
+    "gsec",
+    "sdl",
+    "commercial paper",
+    "certificate of deposit",
+    "treasury bill",
+    "t-bill",
+    "mutual fund",
+    "reit",
+    "invit",
+    "net current",
+    "reverse repo",
+    "fixed deposit",
+)
+
+
+def _normalize_month(raw_val: object) -> str | None:
+    s = str(raw_val or "").strip()
+    if not s:
+        return None
+    if re.match(r"^\d{4}-\d{2}", s):
+        return s[:7]
+    m6 = re.match(r"^(\d{4})(\d{2})(?:\d{2})?$", s)
+    if m6:
+        yr, mo = int(m6.group(1)), int(m6.group(2))
+        if 1990 <= yr <= 2100 and 1 <= mo <= 12:
+            return f"{yr:04d}-{mo:02d}"
+    return None
+
+
+def _normalize_scheme_name(name: str, amc: str | None = None) -> tuple[str, list[str]]:
+    """Return (canonical_joined_name, significant_tokens) for deterministic MF name matching."""
+    txt = f"{amc or ''} {name}".lower()
+    txt = re.sub(r"\([^)]*\)", " ", txt)
+    txt = txt.replace("&", " and ")
+    txt = re.sub(r"[^a-z0-9]+", " ", txt)
+    txt = " ".join(txt.split())
+    for src, dst in _COMPOUND_REPLACEMENTS:
+        txt = re.sub(rf"\b{re.escape(src)}\b", dst, txt)
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for tok in txt.split():
+        if tok in _STOP_WORDS:
+            continue
+        if tok not in seen:
+            seen.add(tok)
+            tokens.append(tok)
+    return " ".join(tokens), tokens
+
+
+def _match_held_to_scheme_id(
+    held_rows: list[sqlite3.Row],
+    ext_schemes: list[sqlite3.Row],
+    *,
+    isin_map: dict[str, str],
+    amfi_map: dict[str, str],
+) -> dict[int, str]:
+    """Match held DB MF instruments to external `portfolio.db` scheme_id values."""
+    ext_index: list[tuple[str, str, set[str], set[str], bool, bool]] = []
+    exact_norm_lookup: dict[str, list[str]] = defaultdict(list)
+
+    for sr in ext_schemes:
+        sid = str(sr["scheme_id"] or "").strip()
+        sname = str(sr["name"] or "").strip()
+        samc = str(sr["amc"] or "").strip()
+        if not sid or not sname:
+            continue
+        norm_str, toks = _normalize_scheme_name(sname)
+        _, amc_toks = _normalize_scheme_name(samc)
+        tok_set = set(toks)
+        amc_set = set(amc_toks)
+        is_fof = "fof" in tok_set
+        is_idx = "index" in tok_set or "nifty" in norm_str or "sensex" in norm_str
+        ext_index.append((sid, norm_str, tok_set, amc_set, is_fof, is_idx))
+        if norm_str:
+            exact_norm_lookup[norm_str].append(sid)
+
+    matched: dict[int, str] = {}
+    for hr in held_rows:
+        inst_id = int(hr["id"])
+        isin = str(hr["isin"] or "").strip().upper()
+        amfi = str(hr["amfi_code"] or "").strip()
+        name = str(hr["name"] or "").strip()
+        amc = str(hr["amc"] or "").strip()
+
+        if isin and isin in isin_map:
+            matched[inst_id] = isin_map[isin]
+            continue
+        if amfi and amfi in amfi_map:
+            matched[inst_id] = amfi_map[amfi]
+            continue
+
+        norm_held, held_toks = _normalize_scheme_name(name)
+        if not norm_held:
+            continue
+        exact = exact_norm_lookup.get(norm_held)
+        if exact:
+            matched[inst_id] = exact[0]
+            continue
+
+        held_set = set(held_toks)
+        _, held_amc_toks = _normalize_scheme_name(amc)
+        held_amc_set = set(held_amc_toks)
+        held_is_fof = "fof" in held_set
+        held_is_idx = "index" in held_set or "nifty" in norm_held or "sensex" in norm_held
+
+        best_sid: str | None = None
+        best_score = 0.0
+        for sid, _ext_norm, ext_set, ext_amc_set, ext_fof, ext_idx in ext_index:
+            if not ext_set:
+                continue
+            if held_is_fof != ext_fof or held_is_idx != ext_idx:
+                continue
+            inter = len(held_set & ext_set)
+            if inter == 0:
+                continue
+            union = len(held_set | ext_set)
+            jaccard = inter / union
+            contain = inter / min(len(held_set), len(ext_set))
+            score = 0.65 * jaccard + 0.35 * contain
+            if held_amc_set and ext_amc_set and (held_amc_set & ext_amc_set):
+                score += 0.05
+            elif ext_amc_set and (held_set & ext_amc_set):
+                score += 0.03
+            if score > best_score:
+                best_score = score
+                best_sid = sid
+
+        if best_sid is not None and best_score >= 0.72:
+            matched[inst_id] = best_sid
+
+    return matched
+
+
+def _classify_holding_row(
+    section: str | None,
+    subsection: str | None,
+    name: str,
+    isin: str,
+) -> tuple[str, int]:
+    sec_txt = f"{section or ''} {subsection or ''}".lower().strip()
+    full_txt = f"{sec_txt} {name.lower()}"
+    is_hedged = (
+        1
+        if any(k in full_txt for k in ("deriv", "hedg", "future", "option"))
+        else 0
+    )
+    if any(k in sec_txt for k in _NON_EQUITY_HINTS):
+        return (sec_txt[:32] or "debt"), is_hedged
+    if "equity" in sec_txt or "listed" in sec_txt or "stock" in sec_txt:
+        return "equity", is_hedged
+    if isin.startswith("INE") and not any(k in full_txt for k in _NON_EQUITY_HINTS):
+        return "equity", is_hedged
+    return (sec_txt[:32] or "other"), is_hedged
+
+
+def _clean_industry(val: object) -> str | None:
+    s = str(val or "").strip()
+    if not s or s.lower() in ("none", "null", "na", "n/a", "-", "others", "other"):
+        return None
+    return s
+
+
+def _backfill_direct_equity_sectors(
+    conn: sqlite3.Connection,
+    ext: sqlite3.Connection,
+    *,
+    industry_col: str,
+    section_col: str | None,
+    subsection_col: str | None,
+) -> int:
+    missing = conn.execute(
+        """
+        SELECT id, isin FROM instruments
+        WHERE kind = 'equity' AND isin IS NOT NULL AND (sector IS NULL OR trim(sector) = '')
+        """
+    ).fetchall()
+    if not missing:
+        return 0
+    isin_to_ids: dict[str, list[int]] = defaultdict(list)
+    for r in missing:
+        isin_to_ids[str(r["isin"]).upper()].append(int(r["id"]))
+
+    isins = list(isin_to_ids.keys())
+    ph = ",".join("?" for _ in isins)
+    sec_expr = section_col or "''"
+    sub_expr = subsection_col or "''"
+    rows = ext.execute(
+        f"""
+        SELECT UPPER(isin) AS isin, {industry_col} AS ind, {sec_expr} AS sec, {sub_expr} AS sub, name
+        FROM holdings
+        WHERE UPPER(isin) IN ({ph}) AND {industry_col} IS NOT NULL AND trim({industry_col}) != ''
+        """,
+        isins,
+    ).fetchall()
+
+    counts_by_isin: dict[str, Counter[str]] = defaultdict(Counter)
+    for r in rows:
+        ind = _clean_industry(r["ind"])
+        if ind is None:
+            continue
+        asset_t, is_hedged = _classify_holding_row(r["sec"], r["sub"], str(r["name"] or ""), str(r["isin"]))
+        if asset_t == "equity" and not is_hedged:
+            counts_by_isin[str(r["isin"])][ind] += 1
+
+    updated = 0
+    with write_tx(conn):
+        for isin, counter in counts_by_isin.items():
+            best_sector = counter.most_common(1)[0][0]
+            for iid in isin_to_ids.get(isin, []):
+                conn.execute(
+                    "UPDATE instruments SET sector = ? WHERE id = ? AND (sector IS NULL OR trim(sector) = '')",
+                    (best_sector, iid),
+                )
+                updated += 1
+    return updated
+
 
 def sync_mf_portfolios(
     conn: sqlite3.Connection,
@@ -29,16 +310,16 @@ def sync_mf_portfolios(
     """Import latest-month underlying stock holdings for held MFs from portfolio.db.zst."""
     held = conn.execute(
         """
-        SELECT DISTINCT i.id, i.isin, i.amfi_code, i.name
+        SELECT DISTINCT i.id, i.isin, i.amfi_code, i.name, i.amc
         FROM instruments i
         JOIN ledger_events le ON le.instrument_id = i.id
         WHERE i.kind = 'mutual_fund'
         """
     ).fetchall()
     if not held:
-        return {"held_schemes": 0, "holdings_upserted": 0}
+        return {"held_schemes": 0, "matched_schemes": 0, "holdings_upserted": 0, "equity_sectors_backfilled": 0}
 
-    isin_to_id = {str(r["isin"]): int(r["id"]) for r in held if r["isin"]}
+    isin_to_id = {str(r["isin"]).upper(): int(r["id"]) for r in held if r["isin"]}
     if local_zst_path is not None:
         zst_bytes = local_zst_path.read_bytes()
     else:
@@ -63,6 +344,9 @@ def sync_mf_portfolios(
 
     dctx = zstd.ZstdDecompressor()
     upserted = 0
+    matched_count = 0
+    backfilled = 0
+
     with tempfile.NamedTemporaryFile(suffix=".db") as tmp_db:
         with dctx.stream_reader(io.BytesIO(zst_bytes)) as reader:
             total = 0
@@ -79,67 +363,234 @@ def sync_mf_portfolios(
         ext = sqlite3.connect(f"file:{tmp_db.name}?mode=ro", uri=True)
         ext.row_factory = sqlite3.Row
         try:
-            cols = {
-                r["name"] for r in ext.execute("PRAGMA table_info(holdings)").fetchall()
+            tables = {
+                r[0]
+                for r in ext.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
             }
-            req_cols = {"scheme_isin", "month", "isin", "name", "pct_nav", "industry", "asset_type"}
-            if req_cols <= cols:
+            cols = (
+                {r["name"] for r in ext.execute("PRAGMA table_info(holdings)").fetchall()}
+                if "holdings" in tables
+                else set()
+            )
+            legacy_cols = {"scheme_isin", "month", "isin", "name", "pct_nav", "industry", "asset_type"}
+            captn_cols = {"scheme_id", "isin", "name", "pct_nav"}
+
+            if legacy_cols <= cols:
                 isins = list(isin_to_id.keys())
-                ph = ",".join("?" for _ in isins)
-                rows = ext.execute(
-                    f"""
-                    SELECT scheme_isin, month, isin, name, pct_nav, industry, asset_type
-                    FROM holdings WHERE scheme_isin IN ({ph})
-                    """,
-                    isins,
-                ).fetchall()
-                with write_tx(conn):
-                    for r in rows:
-                        scheme_id = isin_to_id.get(str(r["scheme_isin"]))
-                        if scheme_id is None or not r["isin"]:
-                            continue
-                        month_str = str(r["month"] or "").strip()[:7]
-                        if not re.match(r"^\d{4}-\d{2}$", month_str):
-                            continue
-                        try:
-                            w = Decimal(str(r["pct_nav"] or "0"))
-                        except InvalidOperation:
-                            continue
-                        if not w.is_finite() or w <= Decimal("0"):
-                            continue
-                        asset_t = str(r["asset_type"] or "equity").lower().strip()
-                        is_hedged = 1 if "hedg" in asset_t or "deriv" in asset_t else 0
-                        norm_asset = (
-                            "equity"
-                            if ("equity" in asset_t or asset_t in ("eq", "stock", "stocks"))
-                            else asset_t
-                        )
-                        conn.execute(
-                            """
-                            INSERT INTO mf_portfolio_holdings (
-                                scheme_id, month, holding_isin, holding_name, weight,
-                                asset_type, sector, is_hedged, source
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'india_mf_info')
-                            ON CONFLICT(scheme_id, month, holding_isin, source) DO UPDATE SET
-                                holding_name = excluded.holding_name,
-                                weight = excluded.weight,
-                                asset_type = excluded.asset_type,
-                                sector = excluded.sector,
-                                is_hedged = excluded.is_hedged
-                            """,
-                            (
-                                scheme_id,
-                                month_str,
-                                str(r["isin"]).upper(),
-                                str(r["name"] or r["isin"]),
-                                str(w),
-                                norm_asset,
-                                r["industry"],
-                                is_hedged,
-                            ),
-                        )
-                        upserted += 1
+                if isins:
+                    ph = ",".join("?" for _ in isins)
+                    rows = ext.execute(
+                        f"""
+                        SELECT scheme_isin, month, isin, name, pct_nav, industry, asset_type
+                        FROM holdings WHERE UPPER(scheme_isin) IN ({ph})
+                        """,
+                        isins,
+                    ).fetchall()
+                    matched_ids: set[int] = set()
+                    with write_tx(conn):
+                        for r in rows:
+                            scheme_id = isin_to_id.get(str(r["scheme_isin"]).upper())
+                            if scheme_id is None or not r["isin"]:
+                                continue
+                            month_str = _normalize_month(r["month"])
+                            if not month_str:
+                                continue
+                            try:
+                                w = Decimal(str(r["pct_nav"] or "0"))
+                            except InvalidOperation:
+                                continue
+                            if not w.is_finite() or w <= Decimal("0"):
+                                continue
+                            asset_t = str(r["asset_type"] or "equity").lower().strip()
+                            is_hedged = 1 if "hedg" in asset_t or "deriv" in asset_t else 0
+                            norm_asset = (
+                                "equity"
+                                if ("equity" in asset_t or asset_t in ("eq", "stock", "stocks"))
+                                else asset_t
+                            )
+                            conn.execute(
+                                """
+                                INSERT INTO mf_portfolio_holdings (
+                                    scheme_id, month, holding_isin, holding_name, weight,
+                                    asset_type, sector, is_hedged, source
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'india_mf_info')
+                                ON CONFLICT(scheme_id, month, holding_isin, source) DO UPDATE SET
+                                    holding_name = excluded.holding_name,
+                                    weight = excluded.weight,
+                                    asset_type = excluded.asset_type,
+                                    sector = excluded.sector,
+                                    is_hedged = excluded.is_hedged
+                                """,
+                                (
+                                    scheme_id,
+                                    month_str,
+                                    str(r["isin"]).upper(),
+                                    str(r["name"] or r["isin"]),
+                                    str(w),
+                                    norm_asset,
+                                    _clean_industry(r["industry"]),
+                                    is_hedged,
+                                ),
+                            )
+                            matched_ids.add(scheme_id)
+                            upserted += 1
+                    matched_count = len(matched_ids)
+                backfilled = _backfill_direct_equity_sectors(
+                    conn,
+                    ext,
+                    industry_col="industry",
+                    section_col="asset_type",
+                    subsection_col=None,
+                )
+
+            elif "schemes" in tables and captn_cols <= cols and ("period" in cols or "as_on" in cols):
+                scheme_cols = {r["name"] for r in ext.execute("PRAGMA table_info(schemes)").fetchall()}
+                isin_map: dict[str, str] = {}
+                amfi_map: dict[str, str] = {}
+
+                if "scheme_isins" in tables:
+                    si_cols = {r["name"] for r in ext.execute("PRAGMA table_info(scheme_isins)").fetchall()}
+                    sid_col = "scheme_id" if "scheme_id" in si_cols else ("mf_id" if "mf_id" in si_cols else None)
+                    if sid_col and "isin" in si_cols:
+                        for sr in ext.execute(f"SELECT {sid_col} AS sid, isin FROM scheme_isins"):
+                            if sr["isin"] and sr["sid"]:
+                                isin_map[str(sr["isin"]).strip().upper()] = str(sr["sid"]).strip()
+                if "scheme_amfi_codes" in tables:
+                    sa_cols = {r["name"] for r in ext.execute("PRAGMA table_info(scheme_amfi_codes)").fetchall()}
+                    sid_col = "scheme_id" if "scheme_id" in sa_cols else ("mf_id" if "mf_id" in sa_cols else None)
+                    code_col = "amfi_code" if "amfi_code" in sa_cols else ("scheme_code" if "scheme_code" in sa_cols else None)
+                    if sid_col and code_col:
+                        for sr in ext.execute(f"SELECT {sid_col} AS sid, {code_col} AS code FROM scheme_amfi_codes"):
+                            if sr["code"] and sr["sid"]:
+                                amfi_map[str(sr["code"]).strip()] = str(sr["sid"]).strip()
+
+                sel_cols = ["scheme_id", "name", "amc" if "amc" in scheme_cols else "'' AS amc"]
+                if "isin" in scheme_cols:
+                    sel_cols.append("isin")
+                if "amfi_code" in scheme_cols:
+                    sel_cols.append("amfi_code")
+                ext_schemes = ext.execute(f"SELECT {', '.join(sel_cols)} FROM schemes").fetchall()
+                for sr in ext_schemes:
+                    sid = str(sr["scheme_id"] or "").strip()
+                    if not sid:
+                        continue
+                    if "isin" in scheme_cols and sr["isin"]:
+                        isin_map.setdefault(str(sr["isin"]).strip().upper(), sid)
+                    if "amfi_code" in scheme_cols and sr["amfi_code"]:
+                        amfi_map.setdefault(str(sr["amfi_code"]).strip(), sid)
+
+                inst_to_ext = _match_held_to_scheme_id(
+                    held,
+                    ext_schemes,
+                    isin_map=isin_map,
+                    amfi_map=amfi_map,
+                )
+                matched_count = len(inst_to_ext)
+
+                period_col = "period" if "period" in cols else "as_on"
+                as_on_expr = "as_on" if "as_on" in cols else "NULL AS as_on"
+                sec_expr = "section" if "section" in cols else "'' AS section"
+                sub_expr = "subsection" if "subsection" in cols else "'' AS subsection"
+                ind_col = "industry_rating" if "industry_rating" in cols else ("industry" if "industry" in cols else None)
+                ind_expr = ind_col if ind_col else "NULL AS industry_rating"
+
+                if inst_to_ext:
+                    ext_sids = sorted(set(inst_to_ext.values()))
+                    ph = ",".join("?" for _ in ext_sids)
+                    latest_rows = ext.execute(
+                        f"SELECT scheme_id, MAX({period_col}) AS latest_p FROM holdings WHERE scheme_id IN ({ph}) GROUP BY scheme_id",
+                        ext_sids,
+                    ).fetchall()
+                    latest_by_ext = {str(r["scheme_id"]): r["latest_p"] for r in latest_rows if r["latest_p"]}
+
+                    ext_to_insts: dict[str, list[int]] = defaultdict(list)
+                    for inst_id, ext_sid in inst_to_ext.items():
+                        ext_to_insts[ext_sid].append(inst_id)
+
+                    with write_tx(conn):
+                        for ext_sid, latest_p in latest_by_ext.items():
+                            hrows = ext.execute(
+                                f"""
+                                SELECT isin, name, pct_nav, {period_col} AS p_val, {as_on_expr},
+                                       {sec_expr}, {sub_expr}, {ind_expr} AS ind
+                                FROM holdings
+                                WHERE scheme_id = ? AND {period_col} = ?
+                                """,
+                                (ext_sid, latest_p),
+                            ).fetchall()
+                            parsed_batch: list[tuple[str, str, str, Decimal, str, str | None, int]] = []
+                            weight_sum = Decimal("0")
+                            for r in hrows:
+                                h_isin = str(r["isin"] or "").strip().upper()
+                                if not h_isin:
+                                    continue
+                                month_str = _normalize_month(r["p_val"]) or _normalize_month(r["as_on"])
+                                if not month_str:
+                                    continue
+                                try:
+                                    w = Decimal(str(r["pct_nav"] or "0"))
+                                except InvalidOperation:
+                                    continue
+                                if not w.is_finite() or w <= Decimal("0"):
+                                    continue
+                                h_name = str(r["name"] or h_isin).strip()
+                                norm_asset, is_hedged = _classify_holding_row(
+                                    r["section"], r["subsection"], h_name, h_isin
+                                )
+                                sector_val = _clean_industry(r["ind"])
+                                weight_sum += w
+                                parsed_batch.append(
+                                    (month_str, h_isin, h_name, w, norm_asset, sector_val, is_hedged)
+                                )
+
+                            scale = Decimal("100") if (Decimal("0") < weight_sum <= Decimal("1.5")) else Decimal("1")
+                            for inst_id in ext_to_insts[ext_sid]:
+                                for month_str, h_isin, h_name, w, norm_asset, sector_val, is_hedged in parsed_batch:
+                                    scaled_w = (w * scale).quantize(Decimal("0.0001"))
+                                    conn.execute(
+                                        """
+                                        INSERT INTO mf_portfolio_holdings (
+                                            scheme_id, month, holding_isin, holding_name, weight,
+                                            asset_type, sector, is_hedged, source
+                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'india_mf_info')
+                                        ON CONFLICT(scheme_id, month, holding_isin, source) DO UPDATE SET
+                                            holding_name = excluded.holding_name,
+                                            weight = excluded.weight,
+                                            asset_type = excluded.asset_type,
+                                            sector = excluded.sector,
+                                            is_hedged = excluded.is_hedged
+                                        """,
+                                        (
+                                            inst_id,
+                                            month_str,
+                                            h_isin,
+                                            h_name,
+                                            str(scaled_w),
+                                            norm_asset,
+                                            sector_val,
+                                            is_hedged,
+                                        ),
+                                    )
+                                    upserted += 1
+
+                if ind_col:
+                    backfilled = _backfill_direct_equity_sectors(
+                        conn,
+                        ext,
+                        industry_col=ind_col,
+                        section_col="section" if "section" in cols else None,
+                        subsection_col="subsection" if "subsection" in cols else None,
+                    )
+            else:
+                raise RuntimeError(
+                    f"Unsupported portfolio.db schema: tables={sorted(tables)}, holdings_cols={sorted(cols)}"
+                )
         finally:
             ext.close()
 
-    return {"held_schemes": len(isin_to_id), "holdings_upserted": upserted}
+    return {
+        "held_schemes": len(held),
+        "matched_schemes": matched_count,
+        "holdings_upserted": upserted,
+        "equity_sectors_backfilled": backfilled,
+    }

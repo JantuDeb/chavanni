@@ -1,6 +1,6 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import React, { useMemo } from "react";
+import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
+import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { LedgerChart } from "../charts/LedgerChart";
 import { InfoTip } from "../components/common/InfoTip";
@@ -14,6 +14,7 @@ export interface OverlapRiskPageProps {
   data: LookThroughResponse;
   privacy: boolean;
   themeKey: string;
+  onRunJob?: (jobName: string) => Promise<void>;
 }
 
 function overlapCellStyle(pct: number, isSelf: boolean): string {
@@ -36,7 +37,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
   data,
   privacy,
   themeKey,
+  onRunJob,
 }) => {
+  const [syncingMf, setSyncingMf] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const sectorOption = useMemo(
     () => (tokens: ReturnType<typeof import("../charts/theme").readChartTokens>) => {
       const top = data.sector_allocation.slice(0, 8).reverse();
@@ -345,6 +349,50 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           ])}
         />
       </div>
+
+      {/* Empty-disclosures prompt when user holds MFs but sync-mf-portfolios hasn't populated holdings */}
+      {data.plan_audit.length > 0 && schemes.length === 0 && (
+        <div className="cv-card p-4 border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cv-warning)]">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>Mutual fund portfolio disclosures not yet synced</span>
+            </div>
+            <p className="text-[12px] text-[var(--cv-ink)] leading-relaxed">
+              You hold {data.plan_audit.length} mutual fund scheme
+              {data.plan_audit.length === 1 ? "" : "s"}, but monthly underlying stock disclosures
+              haven&apos;t been imported yet—so MF overlap, look-through stocks, and MF sector
+              exposures are not included below.
+            </p>
+            {syncError && (
+              <p className="text-[12px] text-[var(--cv-error)] font-semibold">{syncError}</p>
+            )}
+          </div>
+          {onRunJob && (
+            <button
+              type="button"
+              disabled={syncingMf}
+              onClick={async () => {
+                setSyncError(null);
+                setSyncingMf(true);
+                try {
+                  await onRunJob("sync-mf-portfolios");
+                } catch (err) {
+                  setSyncError(
+                    err instanceof Error ? err.message : "Failed to sync MF portfolio holdings"
+                  );
+                } finally {
+                  setSyncingMf(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingMf ? "animate-spin" : ""}`} />
+              <span>{syncingMf ? "Syncing MF Holdings…" : "Sync MF Holdings Now"}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* SEBI Feb-2026 Pairwise Overlap Matrix Heatmap */}
       {schemes.length > 0 && (

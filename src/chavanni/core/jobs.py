@@ -7,7 +7,7 @@ import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from chavanni.core.config import Config
@@ -88,7 +88,36 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         bench: dict[str, object] = sync_nifty_benchmark(conn)
     except Exception as exc:
         bench = {"error": str(exc)}
-    return {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
+    out: dict[str, object] = {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
+
+    has_mf = (
+        conn.execute(
+            """
+            SELECT 1 FROM instruments i
+            JOIN ledger_events le ON le.instrument_id = i.id
+            WHERE i.kind = 'mutual_fund' LIMIT 1
+            """
+        ).fetchone()
+        is not None
+    )
+    if has_mf:
+        has_mf_holdings = conn.execute("SELECT 1 FROM mf_portfolio_holdings LIMIT 1").fetchone() is not None
+        last_mf_run = conn.execute(
+            "SELECT substr(finished_at, 1, 10) AS d FROM job_runs WHERE job_name = 'sync-mf-portfolios' AND status = 'ok' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        need_mf_sync = not has_mf_holdings
+        if not need_mf_sync and last_mf_run and last_mf_run["d"]:
+            try:
+                need_mf_sync = (date.today() - date.fromisoformat(last_mf_run["d"])) > timedelta(days=30)
+            except ValueError:
+                need_mf_sync = True
+        if need_mf_sync:
+            try:
+                out["sync_mf_portfolios"] = sync_mf_portfolios(conn)
+            except Exception as exc:
+                out["sync_mf_portfolios"] = {"error": str(exc)}
+
+    return out
 
 
 JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {

@@ -885,7 +885,15 @@ export const App: React.FC = () => {
           )}
 
           {tab === "overlap" && lookThrough && (
-            <OverlapRiskPage data={lookThrough} privacy={privacy} themeKey={resolvedTheme} />
+            <OverlapRiskPage
+              data={lookThrough}
+              privacy={privacy}
+              themeKey={resolvedTheme}
+              onRunJob={async (jobName) => {
+                await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+                await refreshData();
+              }}
+            />
           )}
 
           {tab === "settings" && (
