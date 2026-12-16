@@ -1,30 +1,27 @@
 # Chavanni
 
-**Chavanni** is a local-first Indian stocks, mutual funds, SGB, and provident-fund portfolio & tax workbench built for an Indian household tracking investments across multiple PANs — with zero paid APIs, full offline privacy, and an immutable append-only SQLite WAL ledger.
+**Chavanni** is a local-first Indian stocks, mutual funds, SGB, and provident-fund portfolio & tax workbench built for a multi-PAN household—with zero paid APIs, full offline privacy, and an immutable append-only SQLite WAL ledger.
+
+> **Scope:** Chavanni is an end-of-day tracking and tax-worksheet workbench. It intentionally does not fetch emails, connect broker OAuth, execute trades, stream intraday ticks, or file tax returns.
 
 ## Features
 
-- **Multi-PAN Indian Family Ledger (Append-Only SQLite WAL):** Tracks holdings across family PANs (`Family` or individual PAN scope) with `Decimal` arithmetic, immutable `ledger_events` (SQLite triggers block `UPDATE`/`DELETE`; corrections append `REVERSAL` events), and dated reference tables.
-- **Two-Step Statement Import & Deduplication:** Upload password-protected **CAMS / KFintech CAS PDFs** and **NSDL / CDSL Demat CAS PDFs** (`casparser`, with automatic unlock from encrypted saved CAS passwords), **Zerodha Console Tradebook CSV/XLSX**, **CDSL Easi DPC9** files, or universal CSVs. Preview computes `+ New`, `= Duplicate`, `! Conflict`, and PAN routing before committing atomically.
-- **Manual Transaction Entry & Instrument Autocomplete:** Record Buy, Sell, Dividend, Interest, Bonus, Split, EPF/PPF Deposit, or Transfer transactions with live instrument search autocomplete across NSE equities, AMFI mutual funds, SGBs, EPF, and PPF.
-- **Statement Reconciliation:** Compares printed CAS and CDSL DPC9 closing unit balances against FIFO lot replay at each statement date (`✓ Matches` vs `▲`/`▼` mismatch).
-- **Zero-Cost Bulk Auto-Updates (`systemd --user` timers):**
-  - **AMFI `NAVAll.txt`** daily mutual fund NAVs & scheme categories (supports 2026 8-column and legacy 6-column formats).
-  - **NSE UDiFF CM Bhavcopy** daily equity, ETF, and SGB EOD closes.
-  - **Bulk Historical MF NAVs & 31-Jan-2018 FMVs** (`captn3m0/historical-mf-data` `.db.zst` + offline `casparser-isin`).
-  - **Monthly MF Underlying Portfolios** (`captn3m0/india-mutual-funds-info` `.db.zst`).
-  - **Nifty 50 Benchmark** comparison & online SQLite backups with `PRAGMA integrity_check`.
-- **Indian Tax Engine, Dividends & Schedule 112A Export:** Per-PAN FIFO capital gains under FY 2026-27 rules (₹1.25 L Section 112A exemption across equity shares & equity MFs, 20% Section 111A STCG, 31-Jan-2018 grandfathering adjusted for post-2018 splits, Section 50AA debt MFs, SGB primary vs secondary exemption, EPF > ₹2.5 L taxable interest split), **Dividends & Interest income tracker** (monthly Apr–Mar FY chart, instrument breakdown, CSV export), **Schedule 112A CSV export**, and **Tax Harvesting** candidates.
-- **Value Research Online (VRO)-Grade Portfolio Analytics:**
-  - **TWR · portfolio** vs **Nifty 50** and **XIRR · your money** (refuses to annualise < 1 year, flags multi-root flows).
-  - **Look-through Equity Exposure** combining direct NSE stocks + underlying MF holdings.
-  - **SEBI Feb-2026 Pairwise MF Overlap Matrix** (`Σ min(wA, wB)`, excluding hedged equity) & **Effective Stocks (`1 / Σw²`)**.
-  - **Sector & Market-Cap Breakdown**, **Direct vs Regular Plan Fee Audit**, and **Proactive Margin Risk/Tax Notes**.
-- **Settings Screen, Security & Network AI Access (MCP):** Dedicated **Settings** UI covering MCP & Agents (endpoint URLs, Bearer tokens, client JSON snippets), Family & PANs (add/update PANs, reassign account PANs), Security & Passkeys (WebAuthn passkey registration, saved AES-256-GCM CAS passwords, 128-bit base32 recovery key), and System & Backups (staleness thresholds, manual data sync/backup). Includes both a **stdio MCP server** (`chavanni mcp`) and a **Bearer-token authenticated Streamable HTTP MCP server** mounted at `/mcp` (or standalone `chavanni mcp --http`) for AI agents on other machines.
+- **Multi-PAN Family Ledger (Append-Only SQLite WAL):** Tracks holdings across family PANs (`Family` or per-PAN scope) using `Decimal` arithmetic, immutable `ledger_events` (triggers block `UPDATE`/`DELETE`; edits and deletions append `REVERSAL` rows), and dated reference tables.
+- **Two-Step Statement Import & Deduplication:** Parses password-protected **CAMS / KFintech MF CAS** and **NSDL / CDSL Demat CAS PDFs** (`casparser`, auto-unlocking from encrypted saved CAS passwords), **Zerodha Console Tradebook CSV/XLSX**, **CDSL Easi DPC9 & UDiFF CSV**, and universal **Chavanni CSV**. Preview computes `+ New`, `= Duplicate`, `! Conflict`, and PAN routing before an atomic commit.
+- **Manual Entry, Edits & Ignore Rules:** Record Buy, Sell, Dividend, Interest, Bonus, Split, EPF/PPF Deposit, SGB Issue, or Transfer events with live instrument autocomplete, non-destructive event edits/reversals, and per-instrument import ignore lists.
+- **Statement Reconciliation:** Compares printed CAS and CDSL closing unit balances against FIFO lot replay (`✓ Matches` vs `▲`/`▼` mismatch).
+- **Zero-Cost Bulk Feeds & Scheduling:**
+  - **AMFI `NAVAll.txt`** daily mutual fund NAVs & categories (6- and 8-column formats).
+  - **NSE UDiFF CM Bhavcopy** daily stock, ETF, and SGB EOD closes + **NSE index CSVs** for sector & market-cap metadata.
+  - **Historical Backfills:** `captn3m0/historical-mf-data` `.db.zst` + offline `casparser-isin` (31-Jan-2018 FMVs) + `mfapi.in` for MFs; Yahoo chart split-unadjusted closes for equities/ETFs/SGBs.
+  - **Monthly MF Portfolios** (`captn3m0/india-mutual-funds-info` `.db.zst`), **Nifty 50 Benchmark**, and online SQLite backups (`PRAGMA integrity_check`, 14 daily / 12 monthly copies).
+- **Indian Tax Engine & Income Tracker:** Per-PAN FIFO capital gains under FY 2026-27 rules (₹1.25 L Section 112A exemption across shares & equity MFs, 20% Section 111A STCG, split-adjusted 31-Jan-2018 grandfathering, Section 50AA debt MFs, SGB primary vs secondary exemption, EPF > ₹2.5 L/yr taxable interest split), **Dividends & Interest tracker** (monthly Apr–Mar chart & CSV export), **Schedule 112A CSV export**, and **Tax Harvesting** candidates.
+- **Portfolio Analytics:** **TWR · portfolio** vs **Nifty 50**, **XIRR · your money**, direct + MF look-through equity exposure, **SEBI Feb-2026 pairwise MF overlap** (`Σ min(wA, wB)`, excluding hedged equity), **Effective Stocks (`1 / Σw²`)**, Direct vs Regular plan fee drag audit, and proactive Overview margin notes.
+- **Security, Settings & MCP Access:** WebAuthn passkeys with 128-bit base32 recovery key, AES-256-GCM encrypted secrets, family PAN & schedule management in Settings, and a DB-enforced read-only MCP server over **stdio** (`chavanni mcp`) and **Bearer-authenticated Streamable HTTP** (`/mcp` or `chavanni mcp --http`).
 
 ## Quickstart
 
-### 1. Install Dependencies & Initialize Database
+### Local Development
 
 ```bash
 uv sync --python 3.12
@@ -34,7 +31,7 @@ pnpm --dir frontend build
 uv run chavanni migrate
 ```
 
-### 2. Try Immediately with Realistic Demo Data (Optional)
+Try immediately with realistic 2-PAN demo data:
 
 ```bash
 uv run chavanni seed-demo
@@ -42,50 +39,39 @@ uv run chavanni auth bootstrap   # prints a 15-minute passkey registration token
 CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Open `http://127.0.0.1:8765` (for local HTTP dev with `CHAVANNI_COOKIE_SECURE=0`; behind Caddy HTTPS keep the default `Secure` `__Host-` cookie).
+Open `http://127.0.0.1:8765` (`CHAVANNI_COOKIE_SECURE=0` is for local plain HTTP only; keep the default `Secure` `__Host-` cookie behind HTTPS).
 
-## CLI Commands
+### Docker Compose (Web + Scheduler)
 
-| Command | Purpose |
-| --- | --- |
-| `chavanni migrate` | Apply SQLite migrations and enable WAL mode |
-| `chavanni web [--host 127.0.0.1] [--port 8765]` | Start FastAPI server serving the Ledger Workbench SPA and `/mcp` Streamable HTTP MCP endpoint |
-| `chavanni mcp [--http] [--host 0.0.0.0] [--port 8766]` | Start the DB-enforced read-only MCP server (stdio by default, or standalone Streamable HTTP with `--http`) |
-| `chavanni mcp-token create <name> \| list \| revoke <id>` | Create, list, or revoke Bearer tokens for remote Streamable HTTP MCP clients |
-| `chavanni import <file> [--password ...] [--pan ...] [--commit]` | Preview (default) or commit a CAS PDF / Zerodha / CDSL DPC9 / CSV file |
-| `chavanni run <job>` | Run `sync-nav`, `sync-bhavcopy`, `sync-historical-nav`, `sync-mf-portfolios`, `sync-benchmark`, `sync-all`, or `backup` |
-| `chavanni secret set <name>` / `list` | Store or list AES-256-GCM encrypted secrets |
-| `chavanni auth bootstrap` | Issue a 15-minute one-time token for registering a WebAuthn passkey |
-| `chavanni seed-demo` | Seed a realistic 2-PAN Indian family demo dataset |
-
-## Auto-Updates & Internal HTTPS
-
-Unit files and Caddy configuration live in `deploy/`:
-
-- `deploy/systemd/chavanni-web.service`
-- `deploy/systemd/chavanni-sync-nav.{service,timer}` (daily 23:30 IST)
-- `deploy/systemd/chavanni-sync-bhavcopy.{service,timer}` (weekdays 19:00 IST)
-- `deploy/systemd/chavanni-sync-mf-portfolios.{service,timer}` (monthly 15th)
-- `deploy/systemd/chavanni-backup.{service,timer}` (daily 03:30 IST)
-- `deploy/Caddyfile` (LAN HTTPS with Cloudflare DNS-01 TLS; no cloud traffic proxying)
-
-### Docker Compose (2-Service: Web + Scheduler)
-
-Run the workbench and scheduled sync/backup jobs (`supercronic` using `deploy/crontab`) as two lightweight containers sharing one built image, bind-mounted to `${HOME}/.local/share/chavanni` and `${HOME}/.config/chavanni`:
+Run the workbench (`web`) and DB-backed IST cron scheduler (`scheduler`, configurable in Settings) sharing one image and bind mounts (`~/.local/share/chavanni` and `~/.config/chavanni`):
 
 ```bash
 mkdir -p ~/.local/share/chavanni ~/.config/chavanni
 cp .env.example .env
 # Edit .env with your hostname (for rootless Docker/Podman bind mounts, set CHAVANNI_UID=0 and CHAVANNI_GID=0)
 docker compose up -d --build
-```
-
-Register your first passkey and view logs:
-
-```bash
 docker compose exec web chavanni auth bootstrap
-docker compose logs -f
 ```
+
+## CLI Commands
+
+| Command | Purpose |
+| --- | --- |
+| `chavanni migrate` | Apply SQLite migrations and enable WAL mode |
+| `chavanni web [--host 127.0.0.1] [--port 8765] [--forwarded-allow-ips ...]` | Serve the SPA, `/api/*`, and `/mcp` Streamable HTTP endpoint |
+| `chavanni scheduler [--poll-seconds 20]` | Run the DB-backed IST cron scheduler loop for sync & backup jobs |
+| `chavanni mcp [--http] [--host 0.0.0.0] [--port 8766]` | Start the read-only MCP server (stdio by default, or standalone Streamable HTTP with `--http`) |
+| `chavanni mcp-token create [--label "..."] \| list \| revoke <token_id>` | Manage Bearer tokens for remote Streamable HTTP MCP clients |
+| `chavanni import <file> [--source ...] [--password ...] [--pan ...] [--include-conflicts] [--force-reparse] [--commit]` | Preview (default) or commit a CAS PDF, Zerodha, CDSL DPC9/CSV, or Chavanni CSV file |
+| `chavanni run <job>` | Run `sync-nav`, `sync-bhavcopy`, `sync-historical-nav`, `sync-historical-equity`, `sync-equity-metadata`, `sync-mf-portfolios`, `sync-benchmark`, `sync-all`, or `backup` |
+| `chavanni secret set <name> \| list` | Store (from prompt) or list AES-256-GCM encrypted secrets |
+| `chavanni auth bootstrap \| create-session` | Issue a 15-minute passkey bootstrap token or create a local session |
+| `chavanni export-openapi --output <path>` | Write the FastAPI OpenAPI JSON schema |
+| `chavanni seed-demo` | Seed a realistic 2-PAN Indian family demo dataset |
+
+## Native Systemd & Internal HTTPS
+
+For bare-metal Linux hosts instead of Docker Compose, `deploy/` provides `deploy/Caddyfile` (LAN HTTPS with Cloudflare DNS-01 TLS and no cloud proxying) and `deploy/systemd/` units (`chavanni-web.service`, `chavanni-sync-nav.{service,timer}`, `chavanni-sync-bhavcopy.{service,timer}`, `chavanni-sync-mf-portfolios.{service,timer}`, and `chavanni-backup.{service,timer}`).
 
 ## Development & Verification
 
@@ -95,7 +81,12 @@ Run the full check suite (ruff lint, pytest suite, OpenAPI TypeScript schema dri
 ./scripts/check.sh
 ```
 
+## Documentation & Roadmap
+
+- [Architecture](docs/architecture.md) — runtime, SQLite WAL schema, ingestion pipeline, tax/analytics engine, interfaces, and security
+- [Design Language](docs/design-language.md) — tokens, typography, number formatting, layout, and shortcuts
+- [GitHub Issues](https://github.com/shantanugoel/chavanni/issues) — pending features, parsers, and enhancements
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
-

@@ -1,0 +1,113 @@
+# Architecture
+
+Chavanni is a local-first portfolio and Indian tax workbench for a multi-PAN household on Linux. Multiple thin Python processes (`chavanni.web`, `chavanni.mcp`, `chavanni.cli`) share one pure-Python domain library (`chavanni.core`) backed by a single SQLite WAL database. Keeping business logic in `chavanni.core` ensures all financial math is tested once and lets the stdio MCP server and background jobs run even when the web server is stopped.
+
+## System Overview & Runtime
+
+```mermaid
+flowchart LR
+  owner["Owner in browser"] -->|LAN HTTPS + passkey| caddy["Caddy (Cloudflare DNS-01 TLS)"]
+  caddy --> web["chavanni.web (FastAPI + SPA + /mcp)"]
+  ai_net["Remote AI client"] -->|HTTPS + Bearer token| caddy
+  ai_local["Local AI client"] -->|stdio| mcp["chavanni.mcp"]
+  sched["chavanni scheduler / systemd timers"] --> cli["chavanni.cli"]
+  web & mcp & cli --> core["chavanni.core"]
+  core --> db[("SQLite WAL (chavanni.db)")]
+  cli & web --> feeds["Public market & portfolio feeds"]
+```
+
+### Processes & Repository Layout
+
+| Process | Entry Point | DB Mode | Purpose |
+| --- | --- | --- | --- |
+| Web workbench | `chavanni web` (uvicorn) | Read-write + `LedgerCache` | Serves built SPA, `/api/*`, and Streamable HTTP `/mcp` |
+| MCP server | `chavanni mcp [--http]` | DB-enforced read-only (`?mode=ro` + `query_only=ON`) | Exposes portfolio/tax tools via stdio or standalone HTTP |
+| Cron scheduler | `chavanni scheduler` | Read-write | Polls `app_settings` IST cron expressions (used by Docker Compose) |
+| Job / CLI runner | `chavanni run <job>` / `import` | Read-write (`flock`) | One-shot feed syncs, backups, imports, secrets, and auth bootstrap |
+
+- **Repository layout:** `src/chavanni/core/` (`db/`, `ledger/`, `ingest/`, `feeds/`, `tax/`, `analytics/`, `jobs.py`, `scheduler.py`, `secrets.py`, `settings.py`, `config.py`), `src/chavanni/web/` (`app.py`, `auth.py`, `schemas.py`, built `static/`), `src/chavanni/mcp/server.py`, `src/chavanni/cli/main.py` (stdlib `argparse`), `frontend/` (React 19 + Vite SPA; Node is build-time only), `deploy/` (`Caddyfile`, `crontab`, `systemd/` units), `scripts/check.sh`, and `tests/`.
+
+### Database, Caching & Backups
+
+- **Storage paths:** Data lives in `~/.local/share/chavanni/` (`chavanni.db`, `imports/`, `backups/`, `locks/`), overridable via `CHAVANNI_DATA_DIR`. Non-secret config lives in `~/.config/chavanni/config.toml` (`CHAVANNI_CONFIG_DIR`), read via stdlib `tomllib`.
+- **SQLite WAL discipline:** Plain stdlib `sqlite3` is used without an ORM so WAL tuning and read-only enforcement stay explicit. Every connection sets `foreign_keys = ON` and `busy_timeout = 5000`. All writes wrap in `BEGIN IMMEDIATE` (`write_tx`). `chavanni migrate` enables `journal_mode = WAL`, applies numbered SQL migrations (`001_initial.sql`, `002_settings_and_mcp_tokens.sql`), and verifies `PRAGMA user_version` (currently schema v2); processes refuse to start on version mismatch.
+- **Process-wide read cache:** `LedgerCache` (`core/ledger/cache.py`) holds up to 4 parsed `Ledger` snapshots keyed by `as_of` date across concurrent FastAPI requests and invalidates automatically via `PRAGMA data_version` whenever any connection or container commits.
+- **Jobs & backups:** `run_job()` acquires a non-blocking `fcntl.flock` on `locks/<job>.lock` and logs `running`/`ok`/`failed` rows in `job_runs`. `chavanni run backup` uses `sqlite3.Connection.backup()`, validates `PRAGMA integrity_check`, and retains 14 daily (`backups/daily/`) and 12 monthly (`backups/monthly/`) snapshots.
+
+## Data Model (Schema v2)
+
+```mermaid
+erDiagram
+  pans ||--o{ accounts : owns
+  accounts ||--o{ ledger_events : holds
+  instruments ||--o{ ledger_events : about
+  import_files ||--o{ ledger_events : from
+  import_files ||--o{ import_file_coverage : covers
+  import_files ||--o{ statement_snapshots : reports
+  instruments ||--o{ prices : priced
+  instruments ||--o{ corporate_actions : adjusts
+  instruments ||--o{ scheme_classification : classified
+  instruments ||--o| nav_2018_01_31 : grandfathered
+  instruments ||--o{ mf_portfolio_holdings : holds
+```
+
+All tables are `STRICT`, and monetary quantities, prices, and amounts are stored as `TEXT` and parsed into Python `Decimal` to avoid floating-point rounding drift.
+
+- **Append-only ledger (`ledger_events`):** `BEFORE UPDATE` and `BEFORE DELETE` triggers `RAISE(ABORT)` so historical facts are never mutated. Edits (`PATCH /api/events/{id}`), deletions, instrument removals, and import batch reversals append `REVERSAL` rows referencing `related_event_id` (marking `user_deleted` or `user_edited` in `detail` so subsequent re-imports skip user-suppressed rows).
+- **Event types:** `OPENING_LOT`, `BUY`, `SELL`, `DIVIDEND_REINVEST`, `SWITCH_OUT`, `SWITCH_IN`, `SWITCH_IN_MERGER`, `SWITCH_OUT_MERGER`, `SEGREGATION`, `SGB_ISSUE`, `REDEMPTION`, `TRANSFER_IN`, `TRANSFER_OUT`, `DIVIDEND`, `INTEREST`, `CONTRIBUTION`, `WITHDRAWAL`, `VALUATION`, `RSU_VEST`, and `REVERSAL`.
+- **Deduplication (`dedup_key`, `occurrence_index`):** `dedup_key` hashes normalized `(event_type, instrument_key, trade_date, abs(quantity), abs(amount)[, external_ref])`—omitting narrative descriptions and running balances—while `occurrence_index` preserves multiple legitimate same-day transactions (e.g., dual SIPs).
+- **Accounts & joint folios:** `accounts` enforces `UNIQUE(kind, institution, external_id) WHERE status = 'active'`. Reassigning a PAN supersedes the old account (`status = 'superseded'`, `superseded_by`) while preserving audit history. Joint folios attribute tax to the first-holder PAN and skip secondary copies during preview.
+- **Dated reference tables:** `prices(instrument_id, as_of, source)`, `corporate_actions(instrument_id, action_kind, ex_date)`, `scheme_classification(instrument_id, effective_from)`, `nav_2018_01_31`, and `mf_portfolio_holdings(scheme_id, month, holding_isin, source)` preserve historical point-in-time values so past reports remain reproducible.
+- **Operational tables:** `import_files`, `import_file_coverage`, `statement_snapshots`, `job_runs`, `dismissed_notes`, `secrets`, `webauthn_credentials`, `sessions`, `recovery_keys`, `bootstrap_tokens`, `mcp_tokens`, and `app_settings` (scheduler crons, staleness thresholds, `mcp_http_enabled`, and `ignored_instruments`).
+
+## Ingestion & Market Feeds
+
+### Two-Step Statement Pipeline
+
+1. **Preview (`preview_import` / `preview_import_with_auto_unlock`):** Pure read-only analysis that detects format, automatically attempts saved `cas_password*` secrets on locked PDFs, routes PANs, skips `ignored_instruments`, and classifies events into `+ New`, `= Duplicate`, or `! Conflict` (including same-day and ±2-day cross-source conflict detection).
+2. **Commit (`commit_import`):** Persists raw bytes by SHA-256 in `imports/` and inserts accounts, instruments, events, `statement_snapshots`, and `import_file_coverage` atomically in one `BEGIN IMMEDIATE` transaction, keyed idempotently on `(sha256, parser_version)`.
+
+| Source | Format | Implementation | Notes |
+| --- | --- | --- | --- |
+| CAMS / KFintech MF CAS & NSDL / CDSL Demat CAS | Password PDF | `cas_pdf.py` (`casparser`, `casparser-isin`) | Extracts transactions, closing snapshots, switches, mergers, segregations, stamp duty, STT |
+| Zerodha Console Tradebook | CSV / XLSX | `zerodha.py` (`csv`, `openpyxl`) | Trade-level equity/MF/ETF/SGB executions with client ID & segment filtering |
+| CDSL Easi DPC9 & UDiFF | Tilde text / CSV | `cdsl_dpc9.py` | Demat holdings snapshots and off-market/depository transfers |
+| Universal Chavanni CSV | CSV | `chavanni_csv.py` | Manual/bulk imports for `equity`, `etf`, `mutual_fund`, `sgb`, `epf`, `ppf`, `custom` |
+
+### Market & Portfolio Feeds (Bulk-First)
+
+Price and portfolio syncs prefer bulk archives over per-holding queries so third parties do not learn held instruments.
+
+| Job | Source | Writes | Schedule (Default IST) |
+| --- | --- | --- | --- |
+| `sync-nav` | AMFI `NAVAll.txt` (6- & 8-column formats) | `prices`, `instruments` | Daily `23:30` |
+| `sync-bhavcopy` | NSE UDiFF CM Bhavcopy zip | `prices` (stocks, ETFs, SGBs) | Weekdays `19:00` |
+| `sync-benchmark` | `mfapi.in` Nifty 50 TRI proxy / Yahoo `^NSEI` | `prices` (benchmark) | Weekdays `23:45` |
+| `sync-mf-portfolios` | `captn3m0/india-mutual-funds-info` `.db.zst` | `mf_portfolio_holdings` | Monthly 15th `06:00` |
+| `sync-historical-nav` | `captn3m0/historical-mf-data` `.db.zst`, `casparser-isin`, `mfapi.in` | `prices`, `nav_2018_01_31` | On demand / via `sync-all` |
+| `sync-historical-equity` | Yahoo Finance chart API (split-unadjusted closes) | `prices` | On demand / via `sync-all` |
+| `sync-equity-metadata` | NSE index constituent CSVs | `instruments` (`sector`, `market_cap`) | On demand / via `sync-all` |
+| `sync-all` | Orchestrates daily feeds + conditional backfills | All above when gaps exist | Manual / API |
+| `backup` | SQLite online backup + `PRAGMA integrity_check` | `backups/{daily,monthly}/` | Daily `03:30` |
+
+## Ledger, Tax & Analytics Engine
+
+All computations in `core/ledger/`, `core/tax/`, and `core/analytics/` are pure Python over an in-memory `Ledger` snapshot and never write to SQLite. Recomputing lots and gains on read guarantees that rule fixes apply uniformly across history without maintaining mutable lot tables.
+
+- **FIFO Lot Replay (`core/ledger/engine.py`):** Replays events per `(account, instrument)` in deterministic date order. Stamp duty is allocated proportionally across lots (conserving total cost); STT is excluded. `SWITCH_OUT`/`SWITCH_IN` models a taxable disposal plus acquisition; `SWITCH_IN_MERGER` preserves original cost and acquisition date; `SEGREGATION` splits cost by NAV ratio; `TRANSFER_IN`/`TRANSFER_OUT` carry lot dates across accounts; market-wide `corporate_actions` rescale splits and insert zero-cost bonus lots. EPF, PPF, and `custom` instruments use cash-ledger buckets (`CONTRIBUTION`, `INTEREST`, `WITHDRAWAL`, `VALUATION`). `compute_reconcile()` compares `statement_snapshots` against FIFO balances at each statement date.
+- **Tax Engine (`core/tax/rules.py`, `gains.py`, `analytics/income.py`):** Dated statutory rule table (`IN-FY2026-27-v1`, Budget 2024 cutoff `2024-07-23`, Section 50AA cutoff `2023-04-01`) kept in version-controlled code rather than DB edits. Computes per-PAN FIFO realized gains, enforces the ₹1.25 L annual Section 112A equity LTCG exemption across shares and equity MFs (12.5% LTCG, 20% Section 111A STCG), applies 31-Jan-2018 grandfathering (`max(actual, min(fmv_2018, sale))`, adjusted for post-2018 splits), classifies Section 50AA debt funds, exempts primary `SGB_ISSUE` RBI redemptions while taxing secondary SGB sales, splits EPF interest on employee contributions above ₹2.5 L/year into a taxable bucket (keeping PPF EEE), exports Schedule 112A CSVs, identifies tax-gain/loss harvesting candidates, and tracks FY Apr–Mar dividends, SGB coupons, and interest.
+- **Portfolio Analytics (`core/analytics/`):** Computes **TWR** against the Nifty 50 benchmark and pure-Python bracketed **XIRR** over boundary cashflows (refusing to annualise under 1 year and flagging multi-root flows). Look-through analysis combines direct equity holdings with MF portfolio disclosures (excluding hedged equity) to compute effective stock count (`1 / Σw²`), SEBI Feb-2026 pairwise overlap (`Σ min(wA, wB)`), asset/sector/market-cap splits, Direct vs Regular TER fee drag, and proactive Overview margin risk/tax/freshness notes (dismissible or snoozable via `dismissed_notes`).
+
+## Interfaces (Web API, MCP, CLI)
+
+- **Web (`chavanni.web`):** FastAPI serves the static SPA from `src/chavanni/web/static/`, `/api/*` endpoints (Auth, Meta/Overview, Holdings/Lots/Events/Mutations, Reconcile, Gains/Harvest/112A CSV/Income, Look-through, Imports preview/commit/reverse, Jobs, Settings/PANs/Tokens/Passkeys/Secrets, Full Ledger CSV export), and Streamable HTTP MCP at `/mcp`. `chavanni export-openapi` generates the OpenAPI JSON checked against `frontend/src/api/schema.d.ts` by `./scripts/check.sh` to prevent frontend type drift.
+- **MCP (`chavanni.mcp`):** Built on `MCPServer` (`mcp` >= 2.0) using DB-enforced read-only connections over stdio (`chavanni mcp`) or Streamable HTTP (`/mcp` or standalone `chavanni mcp --http`). Exposes 11 read-only tools with masked PANs: `list_pans`, `get_overview`, `get_holdings`, `get_lots`, `list_events`, `get_reconcile_status`, `get_job_status`, `get_realized_gains`, `get_tax_harvesting`, `get_look_through`, and `get_income_summary`.
+- **CLI (`chavanni.cli`):** Thin `argparse` dispatcher documented in [README.md](../README.md).
+
+## Security
+
+- **LAN HTTPS & Proxy Trust:** Intended deployment places Caddy in front of `uvicorn` (`127.0.0.1:8765`), using Cloudflare DNS-01 for TLS certificate issuance without proxying LAN traffic through the cloud. `CHAVANNI_FORWARDED_ALLOW_IPS` controls trusted proxy headers (`127.0.0.1` locally, `*` inside the container bridge).
+- **Passkey Authentication & CSRF:** Every HTTP route requires a valid session except `GET /api/health` (`{"status": "ok"}`), login shell assets, `/api/auth/*`, and Bearer-authenticated `/mcp`—there is no loopback exemption because Caddy forwards from loopback. Initial setup uses a 15-minute single-use `chavanni auth bootstrap` token to register a WebAuthn passkey and generates a one-time 128-bit base32 recovery key (stored as a `scrypt` hash; recovery login grants a `passkey_recovery_only` session limited to registering a replacement passkey). Full sessions last 7 days via `__Host-chavanni_session` (`Secure; HttpOnly; SameSite=Strict` when `CHAVANNI_COOKIE_SECURE=1`), and unsafe methods enforce `Sec-Fetch-Site` / `Origin` / `Referer` checks.
+- **Network MCP Access:** `/mcp` enforces `mcp_http_enabled` from `app_settings` and validates `Authorization: Bearer chv_...` tokens against SHA-256 hashes in `mcp_tokens`.
+- **Encrypted Secrets:** Sensitive credentials (saved CAS passwords) are stored in `secrets` encrypted with AES-256-GCM (`AAD = name`) using a 32-byte master key loaded from `$CREDENTIALS_DIRECTORY/chavanni-master-key` (`systemd-creds`) or `~/.config/chavanni/master.key` (rejected if readable by group/others). Encrypting only secrets keeps database backups credential-safe without adding SQLCipher complexity to read-only SQLite WAL connections on an encrypted Linux disk.
+- **Input Limits & Log Hygiene:** Uploads cap at 50 MB, Bhavcopy zips at 150 MB uncompressed, historical MF `.zst` archives at 800 MB, and MF portfolio `.zst` archives at 4 GiB. Logs never emit secrets and mask PANs to `******XXXX`.
