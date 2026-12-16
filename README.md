@@ -94,3 +94,8 @@ Run the full check suite (ruff lint, pytest suite, OpenAPI TypeScript schema dri
 ```bash
 ./scripts/check.sh
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
