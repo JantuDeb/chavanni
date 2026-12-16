@@ -201,7 +201,17 @@ def load_ledger(conn: sqlite3.Connection, as_of: date | None = None) -> Ledger:
 
     prices_by_inst: dict[int, list[PricePoint]] = defaultdict(list)
     for r in conn.execute(
-        "SELECT * FROM prices WHERE as_of <= ? ORDER BY instrument_id ASC, as_of ASC, source ASC",
+        """
+        SELECT * FROM prices WHERE as_of <= ?
+        ORDER BY instrument_id ASC, as_of ASC,
+                 CASE source
+                     WHEN 'amfi_nav' THEN 3
+                     WHEN 'nse_bhavcopy' THEN 3
+                     WHEN 'mfapi_nifty50_tri' THEN 2
+                     ELSE 1
+                 END ASC,
+                 source ASC
+        """,
         (as_of_iso,),
     ):
         prices_by_inst[r["instrument_id"]].append(

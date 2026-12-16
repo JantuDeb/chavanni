@@ -44,11 +44,12 @@ def _reference_value_on(ledger: Ledger, d: date) -> tuple[Decimal, Decimal]:
     """The original O(D x E) per-date algorithm, kept here as the oracle."""
     rep = replay_lots(ledger, as_of=d)
     val = cost_total = ZERO
-    trade_px = {
-        ev.instrument_id: ev.price
-        for ev in ledger.events
-        if ev.trade_date == d and ev.price > ZERO and ledger.accounts[ev.account_id].status != "superseded"
-    }
+    trade_px: dict[int, tuple[date, Decimal]] = {}
+    for ev in ledger.events:
+        if ev.trade_date <= d and ev.price > ZERO and ledger.accounts[ev.account_id].status != "superseded":
+            prev = trade_px.get(ev.instrument_id)
+            if prev is None or ev.trade_date >= prev[0]:
+                trade_px[ev.instrument_id] = (ev.trade_date, ev.price)
     for lot in rep.open_lots:
         if lot.remaining_units <= ZERO:
             continue
@@ -58,7 +59,12 @@ def _reference_value_on(ledger: Ledger, d: date) -> tuple[Decimal, Decimal]:
         if pt is not None:
             val += lot.remaining_units * pt.price
         elif lot.instrument_id in trade_px:
-            val += lot.remaining_units * trade_px[lot.instrument_id]
+            td, tpx = trade_px[lot.instrument_id]
+            ca_crosses = any(
+                ca.action_kind in ("SPLIT", "BONUS", "DEMERGER") and td < ca.ex_date <= d
+                for ca in ledger.corporate_actions.get(lot.instrument_id, [])
+            )
+            val += cost if ca_crosses else (lot.remaining_units * tpx)
         else:
             val += cost
     for state in rep.cash_balances.values():

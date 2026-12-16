@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -249,16 +250,30 @@ def _portfolio_values_on_dates(
         return []
     cps = replay_checkpoints(ledger, dates)
 
-    date_set = set(dates)
-    trade_px: dict[date, dict[int, Decimal]] = defaultdict(dict)
+    trade_px_events: dict[int, list[tuple[date, Decimal]]] = defaultdict(list)
     for ev in ledger.events:
-        if ev.trade_date in date_set and ev.price > ZERO:
+        if ev.price > ZERO:
             acc = ledger.accounts.get(ev.account_id)
             if acc is None or acc.status == "superseded":
                 continue
             if pan and acc.owner_pan != pan:
                 continue
-            trade_px[ev.trade_date][ev.instrument_id] = ev.price
+            trade_px_events[ev.instrument_id].append((ev.trade_date, ev.price))
+
+    trade_px_dates: dict[int, list[date]] = {}
+    trade_px_vals: dict[int, list[Decimal]] = {}
+    for inst_id, pairs in trade_px_events.items():
+        pairs.sort(key=lambda x: x[0])
+        trade_px_dates[inst_id] = [p[0] for p in pairs]
+        trade_px_vals[inst_id] = [p[1] for p in pairs]
+
+    ca_dates_by_inst: dict[int, list[date]] = {}
+    for inst_id, cas in ledger.corporate_actions.items():
+        ca_ds = sorted(
+            ca.ex_date for ca in cas if ca.action_kind in ("SPLIT", "BONUS", "DEMERGER")
+        )
+        if ca_ds:
+            ca_dates_by_inst[inst_id] = ca_ds
 
     scoped: list[tuple[int, list]] = []
     for (acc_id, inst_id), series in cps.items():
@@ -286,7 +301,22 @@ def _portfolio_values_on_dates(
             total_cost += cost
             if inst_id not in px_cache:
                 pt = latest_price(ledger, inst_id, d, max_step_back_days=45)
-                px_cache[inst_id] = pt.price if pt is not None else trade_px.get(d, {}).get(inst_id)
+                if pt is not None:
+                    px_cache[inst_id] = pt.price
+                else:
+                    td_list = trade_px_dates.get(inst_id)
+                    t_idx = bisect_right(td_list, d) - 1 if td_list else -1
+                    if t_idx >= 0:
+                        td = td_list[t_idx]  # type: ignore[index]
+                        ca_ds = ca_dates_by_inst.get(inst_id)
+                        ca_crosses = (
+                            bisect_right(ca_ds, d) > bisect_right(ca_ds, td)
+                            if ca_ds
+                            else False
+                        )
+                        px_cache[inst_id] = None if ca_crosses else trade_px_vals[inst_id][t_idx]
+                    else:
+                        px_cache[inst_id] = None
             px = px_cache[inst_id]
             total_val += units * px if px is not None else cost
         out.append((total_val, total_cost))

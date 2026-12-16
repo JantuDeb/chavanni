@@ -79,6 +79,11 @@ const JOB_LIST = [
     schedule: "On demand",
   },
   {
+    name: "sync-historical-equity",
+    label: "Historical Stock & ETF Prices",
+    schedule: "On demand",
+  },
+  {
     name: "sync-mf-portfolios",
     label: "MF Monthly Holdings (Look-through)",
     schedule: "Monthly 15th",

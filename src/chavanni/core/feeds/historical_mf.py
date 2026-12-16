@@ -1,11 +1,11 @@
-"""Bulk historical MF NAV and 31-Jan-2018 FMV sync (captn3m0/historical-mf-data + casparser-isin)."""
+"""Bulk historical MF NAV and 31-Jan-2018 FMV sync (mfapi.in + captn3m0/historical-mf-data + casparser-isin)."""
 
 from __future__ import annotations
 
 import io
 import sqlite3
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -18,7 +18,9 @@ from chavanni.core.db.connect import write_tx
 HISTORICAL_MF_RELEASE_API = (
     "https://api.github.com/repos/captn3m0/historical-mf-data/releases/latest"
 )
+MFAPI_SCHEME_URL = "https://api.mfapi.in/mf/{scheme_code}"
 MAX_DECOMPRESSED_BYTES = 800 * 1024 * 1024  # 800 MB cap
+MAX_LOOKBACK_YEARS = 15
 
 
 def seed_2018_fmvs_offline(conn: sqlite3.Connection) -> int:
@@ -43,6 +45,88 @@ def seed_2018_fmvs_offline(conn: sqlite3.Connection) -> int:
     return updated
 
 
+def _extract_amfi_code(info: object) -> str | None:
+    if isinstance(info, (list, tuple)):
+        for item in info:
+            code = _extract_amfi_code(item)
+            if code:
+                return code
+        return None
+    if isinstance(info, dict):
+        val = info.get("amfi_code") or info.get("scheme_code")
+        return str(val).strip() if val else None
+    if isinstance(info, sqlite3.Row):
+        keys = set(info.keys())
+        for k in ("amfi_code", "scheme_code"):
+            if k in keys and info[k]:
+                return str(info[k]).strip()
+        return None
+    if info is not None:
+        val = getattr(info, "amfi_code", None) or getattr(info, "scheme_code", None)
+        return str(val).strip() if val else None
+    return None
+
+
+def _sync_from_mfapi(
+    conn: sqlite3.Connection,
+    client: httpx.Client,
+    amfi_to_id: dict[str, int],
+    cutoff_by_id: dict[int, str],
+    existing_amfi_dates: set[tuple[int, str]],
+) -> tuple[int, dict[str, int]]:
+    upserted = 0
+    remaining: dict[str, int] = {}
+
+    for code, inst_id in amfi_to_id.items():
+        scheme_cutoff = cutoff_by_id.get(inst_id, "")
+        try:
+            resp = client.get(MFAPI_SCHEME_URL.format(scheme_code=code))
+            if resp.status_code != 200:
+                remaining[code] = inst_id
+                continue
+            raw_data = resp.json().get("data")
+            if not isinstance(raw_data, list) or not raw_data:
+                remaining[code] = inst_id
+                continue
+            batch: list[tuple[int, str, str]] = []
+            for entry in raw_data:
+                if not isinstance(entry, dict):
+                    continue
+                d_raw = str(entry.get("date") or "").strip()
+                nav_raw = str(entry.get("nav") or "").strip()
+                if not d_raw or not nav_raw:
+                    continue
+                try:
+                    d_iso = datetime.strptime(d_raw, "%d-%m-%Y").date().isoformat()
+                    nav_val = Decimal(nav_raw)
+                except (ValueError, InvalidOperation):
+                    continue
+                if scheme_cutoff and d_iso < scheme_cutoff:
+                    continue
+                if not nav_val.is_finite() or nav_val <= Decimal("0"):
+                    continue
+                if (inst_id, d_iso) in existing_amfi_dates:
+                    continue
+                batch.append((inst_id, d_iso, str(nav_val)))
+            if not batch:
+                remaining[code] = inst_id
+                continue
+            with write_tx(conn):
+                conn.executemany(
+                    """
+                    INSERT INTO prices (instrument_id, as_of, source, price, currency)
+                    VALUES (?, ?, 'mfapi_historical', ?, 'INR')
+                    ON CONFLICT(instrument_id, as_of, source) DO NOTHING
+                    """,
+                    batch,
+                )
+            upserted += len(batch)
+        except Exception:
+            remaining[code] = inst_id
+
+    return upserted, remaining
+
+
 def sync_historical_mf_navs(
     conn: sqlite3.Connection,
     http: httpx.Client | None = None,
@@ -50,15 +134,16 @@ def sync_historical_mf_navs(
     local_zst_path: Path | None = None,
     lookback_years: int = 5,
 ) -> dict[str, int]:
-    """Import historical NAVs for held MF schemes from bulk funds.db.zst + offline 2018 FMVs."""
+    """Import historical NAVs for held MF schemes via mfapi.in + funds.db.zst + offline 2018 FMVs."""
     fmv_seeded = seed_2018_fmvs_offline(conn)
 
     held = conn.execute(
         """
-        SELECT DISTINCT i.id, i.isin, i.amfi_code
+        SELECT i.id, i.isin, i.amfi_code, MIN(le.trade_date) AS first_trade
         FROM instruments i
         JOIN ledger_events le ON le.instrument_id = i.id
         WHERE i.kind IN ('mutual_fund', 'etf')
+        GROUP BY i.id, i.isin, i.amfi_code
         """
     ).fetchall()
     if not held:
@@ -66,12 +151,30 @@ def sync_historical_mf_navs(
 
     amfi_to_id = {str(r["amfi_code"]): int(r["id"]) for r in held if r["amfi_code"]}
     isin_to_id = {str(r["isin"]): int(r["id"]) for r in held if r["isin"]}
+
+    today = date.today()
+    default_cutoff = today - timedelta(days=365 * lookback_years)
+    max_cutoff = today - timedelta(days=365 * MAX_LOOKBACK_YEARS)
+    cutoff_by_id: dict[int, str] = {}
+    for r in held:
+        iid = int(r["id"])
+        cand = default_cutoff
+        if r["first_trade"]:
+            try:
+                ft = date.fromisoformat(str(r["first_trade"])[:10]) - timedelta(days=7)
+                if ft < cand:
+                    cand = max(ft, max_cutoff)
+            except ValueError:
+                pass
+        cutoff_by_id[iid] = cand.isoformat()
+
     missing_amfi = [
         (int(r["id"]), str(r["isin"]))
         for r in held
         if not r["amfi_code"] and r["isin"]
     ]
     if missing_amfi:
+        resolved_updates: list[tuple[str, int]] = []
         try:
             with MFISINDb() as isin_db:
                 for iid, isin_val in missing_amfi:
@@ -79,102 +182,134 @@ def sync_historical_mf_navs(
                         info = isin_db.direct_isin_lookup(isin_val)
                     except Exception:
                         info = None
-                    code = None
-                    if isinstance(info, dict):
-                        code = info.get("amfi_code") or info.get("scheme_code")
-                    elif info is not None:
-                        code = getattr(info, "amfi_code", None) or getattr(info, "scheme_code", None)
+                    code = _extract_amfi_code(info)
                     if code:
-                        amfi_to_id[str(code)] = iid
+                        amfi_to_id[code] = iid
+                        resolved_updates.append((code, iid))
         except Exception:
             pass
+        if resolved_updates:
+            with write_tx(conn):
+                for code, iid in resolved_updates:
+                    conn.execute(
+                        "UPDATE instruments SET amfi_code = COALESCE(amfi_code, ?) WHERE id = ?",
+                        (code, iid),
+                    )
 
-    if local_zst_path is not None:
-        zst_bytes = local_zst_path.read_bytes()
-    else:
-        own_client = http is None
-        client = http or httpx.Client(timeout=120.0, follow_redirects=True)
-        try:
-            rel = client.get(HISTORICAL_MF_RELEASE_API)
-            rel.raise_for_status()
-            assets = rel.json().get("assets", [])
-            dl_url = next(
-                (a["browser_download_url"] for a in assets if a["name"].endswith(".db.zst")),
-                None,
-            )
-            if not dl_url:
-                raise RuntimeError("No .db.zst asset found in captn3m0/historical-mf-data release.")
-            resp = client.get(dl_url)
-            resp.raise_for_status()
-            zst_bytes = resp.content
-        finally:
-            if own_client:
-                client.close()
+    existing_amfi_dates = {
+        (int(r["instrument_id"]), str(r["as_of"]))
+        for r in conn.execute("SELECT instrument_id, as_of FROM prices WHERE source = 'amfi_nav'").fetchall()
+    }
 
-    cutoff = (date.today() - timedelta(days=365 * lookback_years)).isoformat()
-    dctx = zstd.ZstdDecompressor()
     prices_upserted = 0
+    remaining_amfi = dict(amfi_to_id)
 
-    with tempfile.NamedTemporaryFile(suffix=".db") as tmp_db:
-        with dctx.stream_reader(io.BytesIO(zst_bytes)) as reader:
-            total = 0
-            while True:
-                chunk = reader.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_DECOMPRESSED_BYTES:
-                    raise ValueError("Decompressed historical-mf-data exceeds safety cap.")
-                tmp_db.write(chunk)
-        tmp_db.flush()
+    own_client = http is None and local_zst_path is None
+    client = http or (httpx.Client(timeout=60.0, follow_redirects=True) if local_zst_path is None else None)
 
-        ext = sqlite3.connect(f"file:{tmp_db.name}?mode=ro", uri=True)
-        ext.row_factory = sqlite3.Row
-        try:
-            tables = {
-                r[0]
-                for r in ext.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
-            if "nav" in tables and amfi_to_id:
-                nav_cols = {
-                    r["name"] for r in ext.execute("PRAGMA table_info(nav)").fetchall()
-                }
-                if {"scheme_code", "date", "nav"} <= nav_cols:
-                    codes = list(amfi_to_id.keys())
-                    placeholders = ",".join("?" for _ in codes)
-                    rows = ext.execute(
-                        f"""
-                        SELECT scheme_code, date, nav FROM nav
-                        WHERE scheme_code IN ({placeholders}) AND date >= ?
-                        """,
-                        (*codes, cutoff),
-                    ).fetchall()
-                    with write_tx(conn):
-                        for row in rows:
-                            inst_id = amfi_to_id.get(str(row["scheme_code"]))
-                            if inst_id is None:
-                                continue
-                            d_str = str(row["date"] or "")[:10]
-                            try:
-                                date.fromisoformat(d_str)
-                                nav_val = Decimal(str(row["nav"]))
-                            except (ValueError, InvalidOperation):
-                                continue
-                            if not nav_val.is_finite() or nav_val <= Decimal("0"):
-                                continue
-                            conn.execute(
-                                """
-                                INSERT INTO prices (instrument_id, as_of, source, price, currency)
-                                VALUES (?, ?, 'historical_mf_db', ?, 'INR')
-                                ON CONFLICT(instrument_id, as_of, source) DO NOTHING
-                                """,
-                                (inst_id, d_str, str(nav_val)),
-                            )
-                            prices_upserted += 1
-        finally:
-            ext.close()
+    try:
+        if local_zst_path is None and client is not None and remaining_amfi:
+            mfapi_count, remaining_amfi = _sync_from_mfapi(
+                conn, client, remaining_amfi, cutoff_by_id, existing_amfi_dates
+            )
+            prices_upserted += mfapi_count
+
+        if local_zst_path is not None or (remaining_amfi and client is not None):
+            if local_zst_path is not None:
+                zst_bytes = local_zst_path.read_bytes()
+            else:
+                assert client is not None
+                rel = client.get(HISTORICAL_MF_RELEASE_API)
+                rel.raise_for_status()
+                assets = rel.json().get("assets", [])
+                dl_url = next(
+                    (a["browser_download_url"] for a in assets if a["name"].endswith(".db.zst")),
+                    None,
+                )
+                if not dl_url:
+                    raise RuntimeError("No .db.zst asset found in captn3m0/historical-mf-data release.")
+                resp = client.get(dl_url)
+                resp.raise_for_status()
+                zst_bytes = resp.content
+
+            min_cutoff = min(cutoff_by_id.values()) if cutoff_by_id else default_cutoff.isoformat()
+            dctx = zstd.ZstdDecompressor()
+            with tempfile.NamedTemporaryFile(suffix=".db") as tmp_db:
+                with dctx.stream_reader(io.BytesIO(zst_bytes)) as reader:
+                    total = 0
+                    while True:
+                        chunk = reader.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > MAX_DECOMPRESSED_BYTES:
+                            raise ValueError("Decompressed historical-mf-data exceeds safety cap.")
+                        tmp_db.write(chunk)
+                tmp_db.flush()
+
+                ext = sqlite3.connect(f"file:{tmp_db.name}?mode=ro", uri=True)
+                ext.row_factory = sqlite3.Row
+                try:
+                    tables = {
+                        r[0]
+                        for r in ext.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        ).fetchall()
+                    }
+                    nav_table = "funds" if "funds" in tables else ("nav" if "nav" in tables else None)
+                    if nav_table is None:
+                        raise RuntimeError(
+                            f"Unsupported historical-mf-data schema: tables={sorted(tables)}"
+                        )
+                    nav_cols = {
+                        r["name"] for r in ext.execute(f"PRAGMA table_info({nav_table})").fetchall()
+                    }
+                    if not ({"scheme_code", "date", "nav"} <= nav_cols):
+                        raise RuntimeError(
+                            f"Unsupported {nav_table} columns: {sorted(nav_cols)}"
+                        )
+                    target_map = remaining_amfi if local_zst_path is None else amfi_to_id
+                    if target_map:
+                        codes = list(target_map.keys())
+                        placeholders = ",".join("?" for _ in codes)
+                        rows = ext.execute(
+                            f"""
+                            SELECT scheme_code, date, nav FROM {nav_table}
+                            WHERE scheme_code IN ({placeholders}) AND date >= ?
+                            """,
+                            (*codes, min_cutoff),
+                        ).fetchall()
+                        with write_tx(conn):
+                            for row in rows:
+                                inst_id = target_map.get(str(row["scheme_code"]))
+                                if inst_id is None:
+                                    continue
+                                d_str = str(row["date"] or "")[:10]
+                                if d_str < cutoff_by_id.get(inst_id, min_cutoff):
+                                    continue
+                                if (inst_id, d_str) in existing_amfi_dates:
+                                    continue
+                                try:
+                                    date.fromisoformat(d_str)
+                                    nav_val = Decimal(str(row["nav"]))
+                                except (ValueError, InvalidOperation):
+                                    continue
+                                if not nav_val.is_finite() or nav_val <= Decimal("0"):
+                                    continue
+                                conn.execute(
+                                    """
+                                    INSERT INTO prices (instrument_id, as_of, source, price, currency)
+                                    VALUES (?, ?, 'historical_mf_db', ?, 'INR')
+                                    ON CONFLICT(instrument_id, as_of, source) DO NOTHING
+                                    """,
+                                    (inst_id, d_str, str(nav_val)),
+                                )
+                                prices_upserted += 1
+                finally:
+                    ext.close()
+    finally:
+        if own_client and client is not None:
+            client.close()
 
     return {
         "fmv_2018_seeded": fmv_seeded,
