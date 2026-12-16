@@ -18,4 +18,5 @@ src/chavanni/web/static/
 *.db-shm
 .env
 master.key
+.docker-data/
 .DS_Store

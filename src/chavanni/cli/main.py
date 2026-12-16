@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -33,6 +34,11 @@ def main(argv: list[str] | None = None) -> None:
     p_web = sub.add_parser("web", help="Run FastAPI web workbench server")
     p_web.add_argument("--host", default="127.0.0.1")
     p_web.add_argument("--port", type=int, default=8765)
+    p_web.add_argument(
+        "--forwarded-allow-ips",
+        default=os.environ.get("CHAVANNI_FORWARDED_ALLOW_IPS", "127.0.0.1"),
+        help="Trusted reverse-proxy IPs for X-Forwarded-* headers (or CHAVANNI_FORWARDED_ALLOW_IPS)",
+    )
 
     p_mcp = sub.add_parser("mcp", help="Run read-only MCP server (stdio by default, or --http)")
     p_mcp.add_argument("--http", action="store_true", help="Serve Streamable HTTP MCP over network")
@@ -88,7 +94,12 @@ def main(argv: list[str] | None = None) -> None:
         cfg.ensure_dirs()
         migrate(cfg.db_path)
         app = create_app(cfg)
-        uvicorn.run(app, host=args.host, port=args.port, forwarded_allow_ips="127.0.0.1")
+        uvicorn.run(
+            app,
+            host=args.host,
+            port=args.port,
+            forwarded_allow_ips=args.forwarded_allow_ips,
+        )
         return
 
     if args.command == "mcp":

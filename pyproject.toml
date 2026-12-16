@@ -34,6 +34,7 @@ chavanni = "chavanni.cli.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/chavanni"]
+artifacts = ["src/chavanni/web/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

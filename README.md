@@ -69,6 +69,24 @@ Unit files and Caddy configuration live in `deploy/`:
 - `deploy/systemd/chavanni-backup.{service,timer}` (daily 03:30 IST)
 - `deploy/Caddyfile` (LAN HTTPS with Cloudflare DNS-01 TLS; no cloud traffic proxying)
 
+### Docker Compose (2-Service: Web + Scheduler)
+
+Run the workbench and scheduled sync/backup jobs (`supercronic` using `deploy/crontab`) as two lightweight containers sharing one built image, bind-mounted to `${HOME}/.local/share/chavanni` and `${HOME}/.config/chavanni`:
+
+```bash
+mkdir -p ~/.local/share/chavanni ~/.config/chavanni
+cp .env.example .env
+# Edit .env with your hostname (for rootless Docker/Podman bind mounts, set CHAVANNI_UID=0 and CHAVANNI_GID=0)
+docker compose up -d --build
+```
+
+Register your first passkey and view logs:
+
+```bash
+docker compose exec web chavanni auth bootstrap
+docker compose logs -f
+```
+
 ## Development & Verification
 
 Run the full check suite (ruff lint, pytest suite, OpenAPI TypeScript schema drift check, TypeScript typecheck, and Vite production build):
