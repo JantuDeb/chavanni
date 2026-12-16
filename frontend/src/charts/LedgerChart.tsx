@@ -12,6 +12,7 @@ export interface LedgerChartProps {
   tableHeaders: string[];
   tableRows: Array<Array<string | number>>;
   headerExtra?: React.ReactNode;
+  emptyMessage?: string;
 }
 
 export const LedgerChart: React.FC<LedgerChartProps> = ({
@@ -24,6 +25,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
   tableHeaders,
   tableRows,
   headerExtra,
+  emptyMessage,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -31,8 +33,10 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
   buildOptionRef.current = buildOption;
   const [showTable, setShowTable] = useState(false);
 
+  const isEmptyState = !showTable && tableRows.length === 0 && Boolean(emptyMessage);
+
   useEffect(() => {
-    if (showTable || !containerRef.current) return;
+    if (showTable || isEmptyState || !containerRef.current) return;
     const el = containerRef.current;
     const chart = echarts.init(el, undefined, { renderer: "svg" });
     chartRef.current = chart;
@@ -50,13 +54,13 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
       chart.dispose();
       chartRef.current = null;
     };
-  }, [showTable, themeKey]);
+  }, [showTable, isEmptyState, themeKey]);
 
   useEffect(() => {
-    if (showTable || !chartRef.current) return;
+    if (showTable || isEmptyState || !chartRef.current) return;
     const tokens = readChartTokens();
     chartRef.current.setOption(buildOption(tokens), true);
-  }, [showTable, themeKey, buildOption]);
+  }, [showTable, isEmptyState, themeKey, buildOption]);
 
   return (
     <section className="cv-card p-4">
@@ -115,6 +119,13 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
               )}
             </tbody>
           </table>
+        </div>
+      ) : isEmptyState ? (
+        <div
+          style={{ minHeight: `${height}px` }}
+          className="flex items-center justify-center text-center px-4 text-[12px] text-[var(--cv-ink-muted)]"
+        >
+          {emptyMessage}
         </div>
       ) : (
         <div

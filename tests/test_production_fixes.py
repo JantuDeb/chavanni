@@ -15,6 +15,7 @@ from chavanni.core.analytics.lookthrough import compute_look_through
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
+from chavanni.core.feeds.equity_metadata import parse_nse_index_csv, sync_equity_metadata
 from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import load_ledger
@@ -228,5 +229,138 @@ def test_mf_portfolios_captn3m0_schema_overlap_and_error_on_unknown(tmp_path: Pa
     _write_zst_sqlite(tmp_path / "bad.db", bad_zst, lambda c: c.execute("CREATE TABLE weird (x INT)"))
     with pytest.raises(RuntimeError, match="Unsupported portfolio.db schema"):
         sync_mf_portfolios(conn, local_zst_path=bad_zst)
+    conn.close()
+
+
+def test_equity_metadata_sync_and_lookthrough_fallbacks(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+
+    now = "2026-12-01T00:00:00Z"
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Self', 1, ?)",
+            (now,),
+        )
+        demat_id = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, created_at) "
+                "VALUES ('demat', 'Zerodha', 'Z1', 'ABCDE1234F', 'single', ?)",
+                (now,),
+            ).lastrowid
+        )
+        mf_acc_id = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, created_at) "
+                "VALUES ('mf_folio', 'PPFAS', '111', 'ABCDE1234F', 'single', ?)",
+                (now,),
+            ).lastrowid
+        )
+        # Direct stock with NULL sector/cap -> enriched by Nifty 100
+        tcs_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('equity', 'INE467B01029', 'TCS', 'NSE', 'Tata Consultancy Services Ltd', 'INR')"
+            ).lastrowid
+        )
+        # Midcap stock -> enriched by Nifty Midcap 150
+        pers_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('equity', 'INE262H01021', 'PERSISTENT', 'NSE', 'Persistent Systems Ltd', 'INR')"
+            ).lastrowid
+        )
+        # Direct stock NOT in NSE CSV, but present in MF holdings with sector -> must NOT stay Unclassified
+        niche_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('equity', 'INE999Z01099', 'NICHECO', 'NSE', 'Niche Co Ltd', 'INR')"
+            ).lastrowid
+        )
+        # Truly unknown direct stock -> must remain Unclassified for BOTH sector & market_cap
+        unk_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('equity', 'INE000Z01001', 'UNKCO', 'NSE', 'Unknown Co Ltd', 'INR')"
+            ).lastrowid
+        )
+        # Equity ETF -> enriched by classify_etf_metadata
+        etf_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, ticker, exchange, name, currency) "
+                "VALUES ('etf', 'INF740KA1EU7', 'BANKBEES', 'NSE', 'Nippon India ETF Bank BeES', 'INR')"
+            ).lastrowid
+        )
+        # Mutual Fund holding TCS (with no market_cap on mf_portfolio_holdings row) + NICHECO (with sector)
+        mf_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, exchange, name, currency) "
+                "VALUES ('mutual_fund', 'INF879O01027', 'AMFI', 'Parag Parikh Flexi Cap Fund - Direct Growth', 'INR')"
+            ).lastrowid
+        )
+        for iid, aid, qty, px in [
+            (tcs_id, demat_id, "10", "4000"),
+            (pers_id, demat_id, "10", "5000"),
+            (niche_id, demat_id, "10", "1000"),
+            (unk_id, demat_id, "10", "500"),
+            (etf_id, demat_id, "100", "500"),
+            (mf_id, mf_acc_id, "1000", "100"),
+        ]:
+            conn.execute(
+                "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees, source_kind, dedup_key, occurrence_index, created_at) "
+                "VALUES ('BUY', ?, ?, '2026-04-01', ?, ?, ?, '0', 'manual', ?, 0, ?)",
+                (aid, iid, qty, px, str(Decimal(qty) * Decimal(px)), f"k_{iid}", now),
+            )
+            conn.execute(
+                "INSERT INTO prices (instrument_id, as_of, source, price, currency) VALUES (?, '2026-12-15', 'nse_bhavcopy', ?, 'INR')",
+                (iid, px),
+            )
+        conn.executemany(
+            "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, weight, asset_type, sector, is_hedged, source) "
+            "VALUES (?, '2026-11', ?, ?, ?, 'equity', ?, 0, 'india_mf_info')",
+            [
+                (mf_id, "INE467B01029", "Tata Consultancy Services Ltd", "10.0", "Information Technology"),
+                (mf_id, "INE999Z01099", "Niche Co Ltd", "5.0", "Capital Goods"),
+            ],
+        )
+
+    csv_n100 = (
+        "Company Name,Industry,Symbol,Series,ISIN Code\n"
+        "Tata Consultancy Services Ltd.,Information Technology,TCS,EQ,INE467B01029\n"
+    )
+    csv_m150 = (
+        "Company Name,Industry,Symbol,Series,ISIN Code\n"
+        "Persistent Systems Ltd.,Information Technology,PERSISTENT,EQ,INE262H01021\n"
+    )
+    assert len(parse_nse_index_csv(csv_n100)) == 1
+
+    res = sync_equity_metadata(
+        conn,
+        csv_overrides={
+            "ind_nifty100list.csv": csv_n100,
+            "ind_niftymidcap150list.csv": csv_m150,
+        },
+    )
+    assert res["indices_fetched"] == 2
+    assert res["instruments_updated"] == 2
+    assert res["mf_holdings_updated"] >= 1
+    assert res["etfs_classified"] == 1
+
+    ledger = load_ledger(conn, as_of=date(2026, 12, 16))
+    lt = compute_look_through(ledger)
+    by_isin = {u.isin: u for u in lt.underlying_stocks}
+
+    assert by_isin["INE467B01029"].sector == "Information Technology"
+    assert by_isin["INE467B01029"].market_cap == "Large Cap"
+    assert by_isin["INE262H01021"].sector == "Information Technology"
+    assert by_isin["INE262H01021"].market_cap == "Mid Cap"
+    assert by_isin["INE999Z01099"].sector == "Capital Goods"
+    assert by_isin["INE999Z01099"].market_cap == "Unclassified"
+    assert by_isin["INE000Z01001"].sector == "Unclassified"
+    assert by_isin["INE000Z01001"].market_cap == "Unclassified"
+    assert by_isin["INF740KA1EU7"].sector == "Financial Services"
+    assert by_isin["INF740KA1EU7"].market_cap == "Large Cap"
     conn.close()
 

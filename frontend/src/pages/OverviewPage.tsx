@@ -847,6 +847,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 height={200}
                 themeKey={`${themeKey}-sector-${privacy}`}
                 buildOption={sectorBarOption}
+                emptyMessage="No equity sector data in this scope yet. Run Sync Free Feeds or MF Monthly Holdings to populate sectors."
                 headerExtra={
                   <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                     <button

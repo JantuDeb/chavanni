@@ -69,6 +69,11 @@ const JOB_LIST = [
   { name: "sync-nav", label: "AMFI Daily NAVs (NAVAll.txt)", schedule: "Daily 23:30 IST" },
   { name: "sync-bhavcopy", label: "NSE UDiFF CM Bhavcopy", schedule: "Weekdays 19:00 IST" },
   {
+    name: "sync-equity-metadata",
+    label: "NSE Stock Sector & Market Cap",
+    schedule: "On demand",
+  },
+  {
     name: "sync-historical-nav",
     label: "Bulk Historical MF NAVs + 2018 FMV",
     schedule: "On demand",

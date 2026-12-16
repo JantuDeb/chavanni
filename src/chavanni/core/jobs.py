@@ -14,6 +14,7 @@ from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.feeds.amfi import sync_amfi_nav
 from chavanni.core.feeds.benchmark import sync_nifty_benchmark
+from chavanni.core.feeds.equity_metadata import sync_equity_metadata
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
 from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
@@ -117,6 +118,24 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
             except Exception as exc:
                 out["sync_mf_portfolios"] = {"error": str(exc)}
 
+    needs_eq_meta = (
+        conn.execute(
+            """
+            SELECT 1 FROM instruments i
+            JOIN ledger_events le ON le.instrument_id = i.id
+            WHERE i.kind IN ('equity', 'etf')
+              AND (i.sector IS NULL OR trim(i.sector) = '' OR i.market_cap IS NULL OR trim(i.market_cap) = '')
+            LIMIT 1
+            """
+        ).fetchone()
+        is not None
+    )
+    if needs_eq_meta:
+        try:
+            out["sync_equity_metadata"] = sync_equity_metadata(conn)
+        except Exception as exc:
+            out["sync_equity_metadata"] = {"error": str(exc)}
+
     return out
 
 
@@ -124,6 +143,7 @@ JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {
     "sync-nav": lambda conn, _cfg: sync_amfi_nav(conn),
     "sync-historical-nav": lambda conn, _cfg: sync_historical_mf_navs(conn),
     "sync-bhavcopy": lambda conn, _cfg: sync_nse_bhavcopy(conn),
+    "sync-equity-metadata": lambda conn, _cfg: sync_equity_metadata(conn),
     "sync-mf-portfolios": lambda conn, _cfg: sync_mf_portfolios(conn),
     "sync-benchmark": lambda conn, _cfg: sync_nifty_benchmark(conn),
     "sync-all": _sync_all,

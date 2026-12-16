@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
+from chavanni.core.feeds.equity_metadata import classify_etf_metadata
 from chavanni.core.ledger.engine import compute_holdings, replay_lots
 from chavanni.core.ledger.models import (
     HUNDRED,
@@ -163,6 +164,16 @@ def compute_look_through(
     ]
 
     # 2. Direct equity + MF look-through aggregation
+    inst_meta_by_isin: dict[str, tuple[str | None, str | None]] = {}
+    for inst in ledger.instruments.values():
+        if not inst.isin:
+            continue
+        sec_clean = inst.sector.strip() if inst.sector and inst.sector.strip() and inst.sector.strip() != "Unclassified" else None
+        cap_clean = inst.market_cap.strip() if inst.market_cap and inst.market_cap.strip() and inst.market_cap.strip() != "Unclassified" else None
+        if sec_clean or cap_clean:
+            prev_s, prev_c = inst_meta_by_isin.get(inst.isin.upper(), (None, None))
+            inst_meta_by_isin[inst.isin.upper()] = (prev_s or sec_clean, prev_c or cap_clean)
+
     direct_by_isin: dict[str, Decimal] = defaultdict(Decimal)
     mf_by_isin: dict[str, Decimal] = defaultdict(Decimal)
     name_by_isin: dict[str, str] = {}
@@ -181,11 +192,19 @@ def compute_look_through(
         if val <= ZERO:
             continue
         if h.kind in ("equity", "etf") and h.scheme_basis == "equity_oriented":
-            key = h.isin or h.ticker or f"INST:{h.instrument_id}"
+            key = (h.isin.upper() if h.isin else None) or h.ticker or f"INST:{h.instrument_id}"
             direct_by_isin[key] += val
             name_by_isin[key] = h.name
-            sector_by_isin[key] = h.sector or "Unclassified"
-            cap_by_isin[key] = h.market_cap or "Large Cap"
+            sec_clean = h.sector.strip() if h.sector and h.sector.strip() and h.sector.strip() != "Unclassified" else None
+            cap_clean = h.market_cap.strip() if h.market_cap and h.market_cap.strip() and h.market_cap.strip() != "Unclassified" else None
+            if h.kind == "etf" and (not sec_clean or not cap_clean):
+                etf_sec, etf_cap = classify_etf_metadata(h.name, h.ticker, h.category)
+                sec_clean = sec_clean or etf_sec
+                cap_clean = cap_clean or etf_cap
+            if sec_clean:
+                sector_by_isin.setdefault(key, sec_clean)
+            if cap_clean:
+                cap_by_isin.setdefault(key, cap_clean)
         elif h.kind == "mutual_fund":
             plan_t = (h.plan_type or ("regular" if "regular" in h.name.lower() else "direct")).lower()
             drag: Decimal | None = None
@@ -215,14 +234,18 @@ def compute_look_through(
                 for row in latest_rows:
                     if row.is_hedged or row.asset_type != "equity":
                         continue
+                    h_isin = row.holding_isin.upper()
                     contrib = val * (row.weight / HUNDRED)
-                    mf_by_isin[row.holding_isin] += contrib
-                    name_by_isin.setdefault(row.holding_isin, row.holding_name)
-                    if row.sector:
-                        sector_by_isin.setdefault(row.holding_isin, row.sector)
-                    if row.market_cap:
-                        cap_by_isin.setdefault(row.holding_isin, row.market_cap)
-                    funds_by_isin[row.holding_isin].add(h.name)
+                    mf_by_isin[h_isin] += contrib
+                    name_by_isin.setdefault(h_isin, row.holding_name)
+                    inst_sec, inst_cap = inst_meta_by_isin.get(h_isin, (None, None))
+                    row_sec = row.sector.strip() if row.sector and row.sector.strip() and row.sector.strip() != "Unclassified" else None
+                    row_cap = row.market_cap.strip() if row.market_cap and row.market_cap.strip() and row.market_cap.strip() != "Unclassified" else None
+                    if row_sec or inst_sec:
+                        sector_by_isin.setdefault(h_isin, row_sec or inst_sec or "Unclassified")
+                    if row_cap or inst_cap:
+                        cap_by_isin.setdefault(h_isin, row_cap or inst_cap or "Unclassified")
+                    funds_by_isin[h_isin].add(h.name)
 
     all_isins = sorted(set(direct_by_isin.keys()) | set(mf_by_isin.keys()))
     total_equity = sum((direct_by_isin[k] + mf_by_isin[k] for k in all_isins), ZERO)
@@ -235,8 +258,9 @@ def compute_look_through(
         d_val = direct_by_isin[isin]
         m_val = mf_by_isin[isin]
         t_val = d_val + m_val
-        sec = sector_by_isin.get(isin, "Unclassified")
-        cap = cap_by_isin.get(isin, "Unclassified")
+        inst_sec, inst_cap = inst_meta_by_isin.get(isin, (None, None))
+        sec = sector_by_isin.get(isin) or inst_sec or "Unclassified"
+        cap = cap_by_isin.get(isin) or inst_cap or "Unclassified"
         sector_totals[sec] += t_val
         cap_totals[cap] += t_val
         underlying.append(
