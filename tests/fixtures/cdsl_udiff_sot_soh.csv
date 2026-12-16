@@ -1,0 +1,14 @@
+"Depository","Central Depository Services (India) Limited"
+"Report Name","Consolidated Transaction cum Holding Statement"
+"BO ID","1208160012345678"
+"Client Name","AARAV SHARMA"
+"PAN","ABCDE1234F"
+"Period","01-11-2026 to 30-11-2026"
+
+"Txn Date","Settlement ID","ISIN","Security Description","Debit/Credit","Quantity","Current Balance","Counter Party BO ID","Description"
+"23-11-2026","2026218","INE002A01018","RELIANCE INDUSTRIES LTD EQ","CR","10.000","10.000","1208160000000000","Market Purchase"
+"24-11-2026","2026219","INE002A01018","RELIANCE INDUSTRIES LTD EQ","DR","5.000","5.000","1208160000000000","Market Sale"
+
+"ISIN","Security Description","Free Quantity","Locked Quantity","Pledged Quantity","Earmarked Quantity","Total Holding Quantity","Market Value (INR)"
+"INE002A01018","RELIANCE INDUSTRIES LTD EQ","5.000","0.000","0.000","0.000","5.000","14900.00"
+"INE009A01021","INFOSYS LTD EQ","100.000","0.000","0.000","0.000","100.000","182000.00"

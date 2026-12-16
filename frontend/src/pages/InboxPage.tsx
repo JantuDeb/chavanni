@@ -1,4 +1,4 @@
-import { Download, Play, RotateCcw, Upload } from "lucide-react";
+import { AlertTriangle, Download, Play, RotateCcw, Upload } from "lucide-react";
 import React, { useRef, useState } from "react";
 import type { components } from "../api/schema";
 import { Money } from "../components/money/Money";
@@ -7,17 +7,21 @@ type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
 type ImportFileDto = components["schemas"]["ImportFileDto"];
 type JobRunDto = components["schemas"]["JobRunDto"];
 type PanDto = components["schemas"]["PanDto"];
+type AccountDto = components["schemas"]["AccountDto"];
 
 export interface InboxPageProps {
   imports: ImportFileDto[];
   jobs: JobRunDto[];
   pans: PanDto[];
+  accounts: AccountDto[];
   privacy: boolean;
   onPreview: (formData: FormData) => Promise<ImportPreviewResponse>;
   onCommit: (
     previewToken: string,
     panConfirmations: Record<string, string>,
-    includeConflicts: boolean
+    includeConflicts: boolean,
+    conflictResolutions: Record<number, string>,
+    accountOverrides: Record<string, number>
   ) => Promise<{ inserted_events: number; skipped_duplicates: number; inserted_snapshots: number }>;
   onReverseImport: (importId: number) => Promise<void>;
   onRunJob: (jobName: string) => Promise<void>;
@@ -36,6 +40,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   imports,
   jobs,
   pans,
+  accounts,
   privacy,
   onPreview,
   onCommit,
@@ -51,10 +56,22 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [stepText, setStepText] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [panMap, setPanMap] = useState<Record<string, string>>({});
-  const [includeConflicts, setIncludeConflicts] = useState(false);
+  const [conflictResolutions, setConflictResolutions] = useState<Record<number, string>>({});
+  const [accountOverrides, setAccountOverrides] = useState<Record<string, number>>({});
   const [commitResult, setCommitResult] = useState<string | null>(null);
+  const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [runningJob, setRunningJob] = useState<string | null>(null);
+
+  const selectFile = (nextFile: File | null) => {
+    setFile(nextFile);
+    setPreview(null);
+    setError(null);
+    setCommitResult(null);
+    setConflictResolutions({});
+    setAccountOverrides({});
+    setStepText(null);
+  };
 
   const handlePreview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,9 +89,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       const initMap: Record<string, string> = {};
       for (const acc of res.unconfirmed_accounts) {
         initMap[acc.account_key] =
-          acc.existing_pan || acc.detected_pan || pans[0]?.pan || "";
+          acc.existing_pan || acc.detected_pan || (pans.length === 1 ? pans[0].pan : "");
       }
       setPanMap(initMap);
+      const initConflicts: Record<number, string> = {};
+      for (const d of res.diff_events) {
+        if (d.status === "conflict") {
+          initConflicts[d.row_index ?? 0] = "skip";
+        }
+      }
+      setConflictResolutions(initConflicts);
+      setAccountOverrides({});
       setStepText("Ready to review");
     } catch (err) {
       setStepText(null);
@@ -83,20 +108,31 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   };
 
   const handleCommit = async () => {
-    if (!preview) return;
+    if (!preview || committing) return;
     setError(null);
+    setCommitting(true);
     setStepText("Committing transactions…");
     try {
-      const res = await onCommit(preview.preview_token, panMap, includeConflicts);
+      const res = await onCommit(
+        preview.preview_token,
+        panMap,
+        false,
+        conflictResolutions,
+        accountOverrides
+      );
       setCommitResult(
         `Committed ${res.inserted_events} transactions (${res.skipped_duplicates} duplicates skipped, ${res.inserted_snapshots} snapshots saved).`
       );
       setPreview(null);
       setFile(null);
+      setConflictResolutions({});
+      setAccountOverrides({});
       setStepText(null);
     } catch (err) {
       setStepText("Ready to review");
       setError(err instanceof Error ? err.message : "Commit failed");
+    } finally {
+      setCommitting(false);
     }
   };
 
@@ -114,6 +150,15 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const conflictCommitCount = preview
+    ? preview.diff_events.filter(
+        (d) =>
+          d.status === "conflict" &&
+          (conflictResolutions[d.row_index ?? 0] || "skip") !== "skip"
+      ).length
+    : 0;
+  const totalCommitCount = preview ? preview.new_count + conflictCommitCount : 0;
 
   return (
     <div className="space-y-4">
@@ -151,7 +196,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           >
             <div className="text-[13px] text-[var(--cv-ink-muted)]">
               Drop a password-protected CAMS/KFintech CAS PDF, Zerodha Console CSV/XLSX, CDSL
-              Easi DPC9 file, or Chavanni CSV. Preview computes{" "}
+              Easi DPC9/CSV file, or Chavanni CSV. Preview computes{" "}
               <span className="font-semibold text-[var(--cv-gain)]">+ New</span>,{" "}
               <span className="font-semibold">= Duplicate</span>, and{" "}
               <span className="font-semibold text-[var(--cv-warning)]">! Conflict</span> before
@@ -168,7 +213,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 e.preventDefault();
                 setDragActive(false);
                 const dropped = e.dataTransfer.files?.[0];
-                if (dropped) setFile(dropped);
+                if (dropped) selectFile(dropped);
               }}
               onClick={() => fileInputRef.current?.click()}
               className={`p-5 rounded-[4px] border border-dashed cursor-pointer text-center transition-colors ${
@@ -181,7 +226,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.csv,.xlsx,.dpc9,.txt"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                onChange={(e) => selectFile(e.target.files?.[0] || null)}
                 className="hidden"
               />
               <Upload className="w-5 h-5 mx-auto mb-1.5 text-[var(--cv-ink-muted)]" />
@@ -199,7 +244,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </span>
                   <div className="text-[11px] mt-1">
                     Supports: CAMS / KFintech MF CAS PDF · NSDL / CDSL Demat CAS PDF · Zerodha
-                    Console CSV / XLSX · CDSL Easi DPC9 · Chavanni CSV
+                    Console CSV / XLSX · CDSL Easi DPC9 / CSV · Chavanni CSV
                   </div>
                 </div>
               )}
@@ -232,7 +277,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   <option value="cas">CAS PDF (CAMS / KFintech / NSDL / CDSL)</option>
                   <option value="zerodha_tradebook">Zerodha Tradebook CSV</option>
                   <option value="zerodha_xlsx">Zerodha Tradebook XLSX</option>
-                  <option value="cdsl_dpc9">CDSL Easi DPC9</option>
+                  <option value="cdsl_dpc9">CDSL Easi DPC9 (~-delimited)</option>
+                  <option value="cdsl_csv">CDSL Easi Transaction-cum-Holding CSV</option>
                   <option value="chavanni_csv">Chavanni Universal CSV</option>
                 </select>
               </label>
@@ -281,35 +327,41 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     Diff preview: {preview.filename}
                   </h2>
                   <p className="text-[12px] text-[var(--cv-ink-muted)]">
-                    Source: {preview.source_kind} · +{preview.new_count} new, ={" "}
-                    {preview.duplicate_count} duplicate, ! {preview.conflict_count} conflict,{" "}
+                    Source: {preview.source_kind} ({preview.parser_version}) · +{preview.new_count}{" "}
+                    new, = {preview.duplicate_count} duplicate, ! {preview.conflict_count} conflict,{" "}
                     {preview.snapshot_count} closing snapshots
                   </p>
                 </div>
 
                 <div className="hidden md:flex items-center gap-3">
-                  {preview.conflict_count > 0 && (
-                    <label className="inline-flex items-center gap-1.5 text-[12px]">
-                      <input
-                        type="checkbox"
-                        checked={includeConflicts}
-                        onChange={(e) => setIncludeConflicts(e.target.checked)}
-                      />
-                      <span>Include {preview.conflict_count} conflicts</span>
-                    </label>
-                  )}
                   <button
                     type="button"
-                    disabled={preview.already_imported}
+                    disabled={preview.already_imported || committing}
                     onClick={handleCommit}
                     className="px-4 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50"
                   >
                     {preview.already_imported
                       ? "Already imported (idempotent)"
-                      : `Commit ${preview.new_count} transactions`}
+                      : committing
+                      ? "Committing…"
+                      : `Commit ${totalCommitCount} transaction${totalCommitCount === 1 ? "" : "s"}`}
                   </button>
                 </div>
               </div>
+
+              {preview.warnings.length > 0 && (
+                <div className="p-3 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] space-y-1">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Parser &amp; reconciliation notices ({preview.warnings.length})</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5">
+                    {preview.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="md:hidden p-2 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px]">
                 Review and commit wide import diffs on a desktop screen (≥768px).
@@ -322,32 +374,72 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                     {preview.unconfirmed_accounts.map((acc) => (
                       <div
                         key={acc.account_key}
-                        className="p-2.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] flex items-center justify-between gap-2"
+                        className="p-2.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2"
                       >
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-semibold truncate">
-                            {acc.institution} · {acc.external_id}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-semibold truncate">
+                              {acc.institution} · {acc.external_id}
+                            </div>
+                            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                              {acc.is_secondary_joint_copy
+                                ? "Secondary joint copy (skipped)"
+                                : acc.needs_confirmation
+                                ? "Confirm PAN before commit"
+                                : "Matched existing PAN"}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[var(--cv-ink-muted)]">
-                            {acc.is_secondary_joint_copy
-                              ? "Secondary joint copy (skipped)"
-                              : acc.needs_confirmation
-                              ? "Confirm PAN before commit"
-                              : "Matched existing PAN"}
-                          </div>
+                          <input
+                            type="text"
+                            value={panMap[acc.account_key] || ""}
+                            onChange={(e) =>
+                              setPanMap({
+                                ...panMap,
+                                [acc.account_key]: e.target.value.toUpperCase(),
+                              })
+                            }
+                            placeholder="ABCDE1234F"
+                            className="w-28 px-2 py-1 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
+                          />
                         </div>
-                        <input
-                          type="text"
-                          value={panMap[acc.account_key] || ""}
-                          onChange={(e) =>
-                            setPanMap({
-                              ...panMap,
-                              [acc.account_key]: e.target.value.toUpperCase(),
-                            })
-                          }
-                          placeholder="ABCDE1234F"
-                          className="w-28 px-2 py-1 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
-                        />
+
+                        {!acc.is_secondary_joint_copy && accounts.length > 0 && (
+                          <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--cv-ink-muted)]">
+                            <span>Link to existing account</span>
+                            <select
+                              value={accountOverrides[acc.account_key] ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) {
+                                  const next = { ...accountOverrides };
+                                  delete next[acc.account_key];
+                                  setAccountOverrides(next);
+                                  return;
+                                }
+                                const id = Number(val);
+                                setAccountOverrides({
+                                  ...accountOverrides,
+                                  [acc.account_key]: id,
+                                });
+                                const matched = accounts.find((a) => a.id === id);
+                                if (matched?.owner_pan) {
+                                  setPanMap({
+                                    ...panMap,
+                                    [acc.account_key]: matched.owner_pan,
+                                  });
+                                }
+                              }}
+                              className="max-w-[200px] px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
+                            >
+                              <option value="">Auto (create or match)</option>
+                              {accounts.map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.institution} · {a.external_id} ({a.owner_pan || "No PAN"})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -365,40 +457,69 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       <th>Account</th>
                       <th className="num">Units</th>
                       <th className="num">Amount</th>
-                      <th>Reason</th>
+                      <th>Reason / Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.diff_events.map((d, idx) => (
-                      <tr key={idx}>
-                        <td>
-                          <span
-                            className={`px-1.5 py-0.5 text-[11px] rounded-[3px] border font-semibold ${
-                              d.status === "new"
-                                ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                    {preview.diff_events.map((d, idx) => {
+                      const rowIdx = d.row_index ?? idx;
+                      return (
+                        <tr key={rowIdx}>
+                          <td>
+                            <span
+                              className={`px-1.5 py-0.5 text-[11px] rounded-[3px] border font-semibold ${
+                                d.status === "new"
+                                  ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                                  : d.status === "conflict"
+                                  ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
+                                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
+                              }`}
+                            >
+                              {d.status === "new"
+                                ? "+ New"
                                 : d.status === "conflict"
-                                ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
-                                : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
-                            }`}
-                          >
-                            {d.status === "new"
-                              ? "+ New"
-                              : d.status === "conflict"
-                              ? "! Conflict"
-                              : "= Duplicate"}
-                          </span>
-                        </td>
-                        <td className="font-mono-code text-[12px]">{d.trade_date}</td>
-                        <td>{d.event_type}</td>
-                        <td className="font-semibold">{d.instrument_name}</td>
-                        <td className="text-[12px] text-[var(--cv-ink-muted)]">{d.account_label}</td>
-                        <td className="num">{Number(d.quantity).toFixed(3)}</td>
-                        <td className="num">
-                          <Money value={d.amount} privacy={privacy} decimals={2} />
-                        </td>
-                        <td className="text-[12px] text-[var(--cv-ink-muted)]">{d.reason}</td>
-                      </tr>
-                    ))}
+                                ? "! Conflict"
+                                : "= Duplicate"}
+                            </span>
+                          </td>
+                          <td className="font-mono-code text-[12px]">{d.trade_date}</td>
+                          <td>{d.event_type}</td>
+                          <td className="font-semibold">{d.instrument_name}</td>
+                          <td className="text-[12px] text-[var(--cv-ink-muted)]">
+                            {d.account_label}
+                          </td>
+                          <td className="num">{Number(d.quantity).toFixed(4)}</td>
+                          <td className="num">
+                            <Money value={d.amount} privacy={privacy} decimals={2} />
+                          </td>
+                          <td className="text-[12px] text-[var(--cv-ink-muted)]">
+                            <div>{d.reason}</div>
+                            {d.status === "conflict" && (
+                              <select
+                                aria-label={`Conflict resolution for row ${rowIdx}`}
+                                value={conflictResolutions[rowIdx] || "skip"}
+                                onChange={(e) =>
+                                  setConflictResolutions({
+                                    ...conflictResolutions,
+                                    [rowIdx]: e.target.value,
+                                  })
+                                }
+                                className="mt-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-surface)] text-[11px] text-[var(--cv-ink)]"
+                              >
+                                <option value="skip">Skip (keep existing)</option>
+                                <option value="keep_both">Keep both</option>
+                                {d.conflicting_event_id !== null &&
+                                  d.conflicting_event_id !== undefined && (
+                                    <option value="replace_existing">
+                                      Replace existing (#{d.conflicting_event_id})
+                                    </option>
+                                  )}
+                              </select>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -441,7 +562,16 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       {imp.status === "committed" && (
                         <button
                           type="button"
-                          onClick={() => onReverseImport(imp.id)}
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              await onReverseImport(imp.id);
+                            } catch (err) {
+                              setError(
+                                err instanceof Error ? err.message : "Failed to reverse import"
+                              );
+                            }
+                          }}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-loss)] hover:text-[var(--cv-loss)]"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -475,9 +605,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   type="button"
                   disabled={runningJob !== null}
                   onClick={async () => {
+                    setError(null);
                     setRunningJob(j.name);
                     try {
                       await onRunJob(j.name);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : `Job ${j.name} failed`);
                     } finally {
                       setRunningJob(null);
                     }

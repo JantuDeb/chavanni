@@ -401,12 +401,31 @@ def create_app(config: Config | None = None) -> FastAPI:
         bhav_thresh = int(prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4)))
 
         chips: list[FreshnessChipDto] = []
-        chip_sources = [
-            ("cas_cams", "CAMS/KFintech CAS", cas_thresh),
+        cas_last = max(
+            (
+                d
+                for d in (
+                    ledger.import_latest_dates.get(k)
+                    for k in ("cas_cams", "cas_kfintech", "cas_nsdl", "cas_cdsl")
+                )
+                if d is not None
+            ),
+            default=None,
+        )
+        cas_age = (today - cas_last).days if cas_last else None
+        chips.append(
+            FreshnessChipDto(
+                source_kind="cas_cams",
+                label="CAMS/KFintech CAS",
+                last_date=cas_last.isoformat() if cas_last else None,
+                age_days=cas_age,
+                stale=(cas_age is None or cas_age > cas_thresh),
+            )
+        )
+        for sk, label, thresh in [
             ("zerodha_tradebook", "Zerodha", brk_thresh),
             ("cdsl_dpc9", "CDSL DPC9", brk_thresh),
-        ]
-        for sk, label, thresh in chip_sources:
+        ]:
             last_d = ledger.import_latest_dates.get(sk)
             age = (today - last_d).days if last_d else None
             chips.append(
@@ -1131,6 +1150,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             ],
             diff_events=[
                 DiffEventDto(
+                    row_index=d.row_index,
+                    conflicting_event_id=d.conflicting_event_id,
                     status=d.status,
                     reason=d.reason,
                     account_key=d.account_key,
@@ -1156,7 +1177,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> ImportCommitResponse:
         require_full_session(request, conn, cfg)
         with _PREVIEW_LOCK:
-            entry = _PREVIEW_CACHE.pop(body.preview_token, None)
+            entry = _PREVIEW_CACHE.get(body.preview_token)
         if entry is None:
             raise HTTPException(status_code=400, detail="Import preview expired. Please upload the file again.")
         prev, raw, _ = entry
@@ -1168,9 +1189,13 @@ def create_app(config: Config | None = None) -> FastAPI:
                 raw,
                 pan_confirmations=body.pan_confirmations,
                 include_conflicts=body.include_conflicts,
+                conflict_resolutions=body.conflict_resolutions,
+                account_overrides=body.account_overrides,
             )
         except IngestionError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        with _PREVIEW_LOCK:
+            _PREVIEW_CACHE.pop(body.preview_token, None)
         return ImportCommitResponse(
             import_file_id=res.import_file_id,
             file_sha256=res.file_sha256,

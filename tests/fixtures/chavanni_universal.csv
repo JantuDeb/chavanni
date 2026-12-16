@@ -1,0 +1,4 @@
+account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees
+ZERODHA-AB1234,ABCDE1234F,equity,INE040A01034,HDFCBANK,HDFC Bank Ltd,BUY,2026-04-10,10,1750.00,17500.00,18.00
+PPF-SBI,ABCDE1234F,ppf,,,Public Provident Fund,CONTRIBUTION,2026-04-05,1,1,150000.00,0
+EPF-TEST,ABCDE1234F,epf,,,EPF Account,CONTRIBUTION,2026-04-30,1,1,24000.00,0

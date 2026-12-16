@@ -856,6 +856,14 @@ export interface components {
              * @default false
              */
             include_conflicts: boolean;
+            /** Conflict Resolutions */
+            conflict_resolutions?: {
+                [key: string]: string;
+            };
+            /** Account Overrides */
+            account_overrides?: {
+                [key: string]: number;
+            };
         };
         /** CorporateActionDto */
         CorporateActionDto: {
@@ -898,6 +906,13 @@ export interface components {
         };
         /** DiffEventDto */
         DiffEventDto: {
+            /**
+             * Row Index
+             * @default 0
+             */
+            row_index: number;
+            /** Conflicting Event Id */
+            conflicting_event_id?: number | null;
             /** Status */
             status: string;
             /** Reason */

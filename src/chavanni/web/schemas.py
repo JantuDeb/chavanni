@@ -371,6 +371,8 @@ class UnconfirmedAccountDto(BaseModel):
 
 
 class DiffEventDto(BaseModel):
+    row_index: int = 0
+    conflicting_event_id: int | None = None
     status: str
     reason: str
     account_key: str
@@ -407,6 +409,8 @@ class CommitImportRequest(BaseModel):
     preview_token: str
     pan_confirmations: dict[str, str] = Field(default_factory=dict)
     include_conflicts: bool = False
+    conflict_resolutions: dict[int, str] = Field(default_factory=dict)
+    account_overrides: dict[str, int] = Field(default_factory=dict)
 
 
 class ImportCommitResponse(BaseModel):

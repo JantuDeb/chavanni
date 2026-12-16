@@ -7,6 +7,7 @@ import re
 from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 import casparser
 from casparser.enums import TransactionType
@@ -21,7 +22,7 @@ from chavanni.core.ingest.models import (
     compute_dedup_key,
 )
 
-PARSER_VERSION = "cas-v2"
+PARSER_VERSION = "cas-v3"
 
 TXN_MAP: dict[str, str] = {
     "PURCHASE": "BUY",
@@ -32,7 +33,7 @@ TXN_MAP: dict[str, str] = {
     "SWITCH_IN": "SWITCH_IN",
     "SWITCH_IN_MERGER": "SWITCH_IN_MERGER",
     "SWITCH_OUT": "SWITCH_OUT",
-    "SWITCH_OUT_MERGER": "SWITCH_OUT",
+    "SWITCH_OUT_MERGER": "TRANSFER_OUT",  # Section 47(xviii) tax-exempt MF merger
     "SEGREGATION": "SEGREGATION",
     "BONUS": "BUY",
     "GIFT_IN": "TRANSFER_IN",
@@ -40,6 +41,19 @@ TXN_MAP: dict[str, str] = {
     "TRANSMISSION_IN": "TRANSFER_IN",
     "TRANSMISSION_OUT": "TRANSFER_OUT",
 }
+
+
+def normalize_folio(folio: str) -> str:
+    """Collapse excess whitespace and spaces around '/' in folio numbers."""
+    collapsed = " ".join(str(folio or "").split())
+    return re.sub(r"\s*/\s*", "/", collapsed).strip()
+
+
+def _normalize_amc(amc: str | None) -> str:
+    collapsed = " ".join(str(amc or "").split()).strip()
+    if not collapsed or collapsed.upper() == "UNKNOWN":
+        return "Mutual Fund"
+    return collapsed
 
 
 def _parse_date(val: str | date | None) -> date | None:
@@ -71,35 +85,179 @@ def _infer_plan_option(name: str) -> tuple[str, str]:
     return plan, option
 
 
-def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
+def _allocate_proportional(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Allocate `total` across `weights` quantized to 0.01 with exact remainder conservation."""
+    n = len(weights)
+    if n == 0 or total <= Decimal("0"):
+        return [Decimal("0")] * n
+    weight_sum = sum(weights, Decimal("0"))
+    out: list[Decimal] = []
+    rem = total
+    for idx, w in enumerate(weights):
+        if idx == n - 1:
+            out.append(rem.quantize(Decimal("0.01")))
+        else:
+            share = (
+                (total * w / weight_sum).quantize(Decimal("0.01"))
+                if weight_sum > Decimal("0")
+                else (total / Decimal(n)).quantize(Decimal("0.01"))
+            )
+            share = min(share, rem)
+            out.append(share)
+            rem -= share
+    return out
+
+
+def _as_dict(raw_obj: Any) -> dict[str, Any]:
+    if isinstance(raw_obj, dict):
+        return raw_obj
+    if hasattr(raw_obj, "model_dump"):
+        return raw_obj.model_dump(by_alias=True)
+    return dict(raw_obj)
+
+
+def _enum_name(val: Any) -> str:
+    if hasattr(val, "name"):
+        return str(val.name).upper()
+    return str(val or "").split(".")[-1].upper()
+
+
+def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatement:
     """Parse NSDL or CDSL consolidated demat CAS PDF data."""
     source_kind = "cas_cdsl" if "CDSL" in file_type else "cas_nsdl"
     stmt_period = cas_data.get("statement_period") or {}
-    cov_start = _parse_date(stmt_period.get("from"))
+    cov_start = _parse_date(stmt_period.get("from") or stmt_period.get("from_"))
     cov_end = _parse_date(stmt_period.get("to")) or date.today()
+    inv_info = cas_data.get("investor_info") or {}
+    inv_name = str(inv_info.get("name") or "").strip()
 
-    accounts: list[ParsedAccount] = []
+    accounts_by_key: dict[str, ParsedAccount] = {}
     instruments: dict[str, ParsedInstrument] = {}
     events: list[ParsedEvent] = []
     snapshots: list[ParsedSnapshot] = []
     warnings: list[str] = list(cas_data.get("parse_warnings") or [])
+    seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
     with MFISINDb() as isin_db:
         for acc in cas_data.get("accounts") or []:
             dp_id = str(acc.get("dp_id") or "").strip()
             client_id = str(acc.get("client_id") or "").strip()
+            acc_name = str(acc.get("name") or "").strip()
             acc_type = str(acc.get("type") or file_type or "NSDL").upper()
-            inst_label = "CDSL" if "CDSL" in acc_type or "CDSL" in file_type else "NSDL"
-            ext_id = f"{dp_id}-{client_id}".strip("-") or str(acc.get("name") or "DEMAT")
-            acc_key = f"demat:{inst_label}:{ext_id}"
+            equities = acc.get("equities") or []
+            mutual_funds = acc.get("mutual_funds") or []
+            bonds = acc.get("bonds") or []
 
             owners = acc.get("owners") or []
             holder_names = tuple(str(o.get("name") or "").strip() for o in owners if o.get("name"))
-            first_pan = str(owners[0].get("PAN") or "").strip().upper() if owners and owners[0].get("PAN") else None
+            if not holder_names and inv_name:
+                holder_names = (inv_name,)
+            first_pan = (
+                str(owners[0].get("PAN") or "").strip().upper()
+                if owners and owners[0].get("PAN")
+                else None
+            )
             holding_pattern = "joint" if len(owners) > 1 else "single"
 
-            accounts.append(
-                ParsedAccount(
+            is_mf_folios_pseudo = (
+                "MUTUAL FUND FOLIO" in acc_type
+                or "MUTUAL FUND FOLIO" in acc_name.upper()
+                or (not dp_id and not client_id and not equities and not bonds and bool(mutual_funds))
+            )
+
+            if is_mf_folios_pseudo:
+                for mf in mutual_funds:
+                    isin = str(mf.get("isin") or "").strip().upper()
+                    if not isin:
+                        continue
+                    name = str(mf.get("name") or isin).strip()
+                    amfi = str(mf.get("amfi") or "").strip() or None
+                    scheme_type = mf.get("type") or None
+                    rows = isin_db.direct_isin_lookup(isin)
+                    if rows:
+                        amfi = amfi or str(rows[0]["amfi_code"] or "") or None
+                        scheme_type = scheme_type or rows[0]["type"]
+                    plan_t, opt_t = _infer_plan_option(name)
+                    if isin not in instruments:
+                        instruments[isin] = ParsedInstrument(
+                            instrument_key=isin,
+                            kind="mutual_fund",
+                            isin=isin,
+                            amfi_code=amfi,
+                            ticker=None,
+                            exchange="AMFI",
+                            name=name,
+                            category=scheme_type,
+                            plan_type=plan_t,
+                            option_type=opt_t,
+                        )
+
+                    folio_ext = normalize_folio(str(mf.get("folio") or "")) or "SOA-MF"
+                    mf_acc_key = f"mf_folio:Mutual Fund:{folio_ext}"
+                    if mf_acc_key not in accounts_by_key:
+                        accounts_by_key[mf_acc_key] = ParsedAccount(
+                            account_key=mf_acc_key,
+                            kind="mf_folio",
+                            institution="Mutual Fund",
+                            external_id=folio_ext,
+                            detected_pan=first_pan,
+                            holding_pattern=holding_pattern,
+                            holder_names=holder_names,
+                            coverage_start=cov_start,
+                            coverage_end=cov_end,
+                        )
+
+                    qty = abs(_dec(mf.get("balance")))
+                    nav = abs(_dec(mf.get("nav")))
+                    val = abs(_dec(mf.get("value")))
+                    cost = abs(_dec(mf.get("total_cost"))) if mf.get("total_cost") is not None else val
+                    avg_c = abs(_dec(mf.get("avg_cost"))) if mf.get("avg_cost") is not None else nav
+                    if qty > Decimal("0"):
+                        snapshots.append(
+                            ParsedSnapshot(
+                                account_key=mf_acc_key,
+                                instrument_key=isin,
+                                as_of=cov_end,
+                                reported_units=qty,
+                                reported_value=val if val > Decimal("0") else None,
+                            )
+                        )
+                        dkey = compute_dedup_key(
+                            event_type="OPENING_LOT",
+                            instrument_key=isin,
+                            trade_date=cov_end,
+                            quantity=qty,
+                            amount=cost,
+                        )
+                        occ = seen_occ_by_acc[mf_acc_key][dkey]
+                        seen_occ_by_acc[mf_acc_key][dkey] += 1
+                        events.append(
+                            ParsedEvent(
+                                account_key=mf_acc_key,
+                                instrument_key=isin,
+                                event_type="OPENING_LOT",
+                                trade_date=cov_end,
+                                settle_date=None,
+                                quantity=qty,
+                                price=avg_c,
+                                amount=cost,
+                                dedup_key=dkey,
+                                occurrence_index=occ,
+                                detail={
+                                    "opening_balance_only": True,
+                                    "demat_opening_balance": True,
+                                    "soa_mf_from_demat_cas": True,
+                                },
+                                description=f"SOA MF holding {name} (folio {folio_ext})",
+                            )
+                        )
+                continue
+
+            inst_label = "CDSL" if "CDSL" in acc_type or "CDSL" in file_type else "NSDL"
+            ext_id = f"{dp_id}-{client_id}".strip("-") or acc_name or "DEMAT"
+            acc_key = f"demat:{inst_label}:{ext_id}"
+            if acc_key not in accounts_by_key:
+                accounts_by_key[acc_key] = ParsedAccount(
                     account_key=acc_key,
                     kind="demat",
                     institution=inst_label,
@@ -110,11 +268,10 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
                     coverage_start=cov_start,
                     coverage_end=cov_end,
                 )
-            )
-            seen_occ: dict[str, int] = defaultdict(int)
+            seen_occ = seen_occ_by_acc[acc_key]
 
             # 1. Demat Equities & ETFs
-            for eq in acc.get("equities") or []:
+            for eq in equities:
                 isin = str(eq.get("isin") or "").strip().upper()
                 if not isin:
                     continue
@@ -123,7 +280,11 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
                 qty = abs(_dec(eq.get("num_shares")))
                 price = abs(_dec(eq.get("price")))
                 val = abs(_dec(eq.get("value")))
-                kind = "etf" if (symbol and ("BEES" in symbol or "ETF" in symbol)) or "ETF" in name.upper() else "equity"
+                kind = (
+                    "etf"
+                    if (symbol and ("BEES" in symbol or "ETF" in symbol)) or "ETF" in name.upper()
+                    else "equity"
+                )
 
                 if isin not in instruments:
                     instruments[isin] = ParsedInstrument(
@@ -166,13 +327,17 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
                             amount=val,
                             dedup_key=dkey,
                             occurrence_index=occ,
-                            detail={"demat_opening_balance": True},
+                            detail={
+                                "opening_balance_only": True,
+                                "demat_opening_balance": True,
+                                "broker_name": acc_name,
+                            },
                             description=f"{inst_label} demat holding {name}",
                         )
                     )
 
             # 2. Demat-held Mutual Funds
-            for mf in acc.get("mutual_funds") or []:
+            for mf in mutual_funds:
                 isin = str(mf.get("isin") or "").strip().upper()
                 if not isin:
                     continue
@@ -233,21 +398,31 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
                             amount=cost,
                             dedup_key=dkey,
                             occurrence_index=occ,
-                            detail={"demat_opening_balance": True},
+                            detail={
+                                "opening_balance_only": True,
+                                "demat_opening_balance": True,
+                                "broker_name": acc_name,
+                            },
                             description=f"{inst_label} demat MF holding {name}",
                         )
                     )
 
             # 3. Demat Bonds / SGBs
-            for bnd in acc.get("bonds") or []:
+            for bnd in bonds:
                 isin = str(bnd.get("isin") or "").strip().upper()
                 if not isin:
                     continue
                 name = str(bnd.get("name") or isin).strip()
                 qty = abs(_dec(bnd.get("num_bonds")))
                 val = abs(_dec(bnd.get("value")))
-                px = abs(_dec(bnd.get("market_price"))) or (val / qty if qty > Decimal("0") else Decimal("0"))
-                is_sgb = "SGB" in name.upper() or "SOVEREIGN GOLD" in name.upper() or isin.startswith("IN0020")
+                px = abs(_dec(bnd.get("market_price"))) or (
+                    val / qty if qty > Decimal("0") else Decimal("0")
+                )
+                is_sgb = (
+                    "SGB" in name.upper()
+                    or "SOVEREIGN GOLD" in name.upper()
+                    or isin.startswith("IN0020")
+                )
                 if isin not in instruments:
                     instruments[isin] = ParsedInstrument(
                         instrument_key=isin,
@@ -289,21 +464,32 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
                             amount=val,
                             dedup_key=dkey,
                             occurrence_index=occ,
-                            detail={"demat_opening_balance": True},
+                            detail={
+                                "opening_balance_only": True,
+                                "demat_opening_balance": True,
+                                "broker_name": acc_name,
+                            },
                             description=f"{inst_label} bond/SGB holding {name}",
                         )
                     )
 
+    nps = cas_data.get("nps") or {}
+    if isinstance(nps, dict) and (nps.get("schemes") or []):
+        warnings.append(
+            f"NPS holdings ({len(nps['schemes'])} schemes) detected in Demat CAS; "
+            "NPS ledger tracking is not yet supported and was skipped."
+        )
+
     if any(e.detail.get("demat_opening_balance") for e in events):
         warnings.append(
             "Demat CAS statements contain closing holdings (no trade dates). "
-            "Accounts with existing broker/MF ledger history will update Reconcile snapshots only."
+            "Accounts/PANs with existing broker or RTA MF ledger history will update Reconcile snapshots only."
         )
 
     return ParsedStatement(
         source_kind=source_kind,
         parser_version=PARSER_VERSION,
-        accounts=accounts,
+        accounts=list(accounts_by_key.values()),
         instruments=instruments,
         events=events,
         snapshots=snapshots,
@@ -313,53 +499,76 @@ def _parse_demat_cas(cas_data: dict, file_type: str) -> ParsedStatement:
 
 def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatement:
     """Parse CAMS/KFintech MF CAS or NSDL/CDSL Demat CAS PDF bytes."""
-    cas_data = casparser.read_cas_pdf(io.BytesIO(data), password=password or "", output="dict")
-    raw_ft = cas_data.get("file_type")
-    file_type = (raw_ft.name if hasattr(raw_ft, "name") else str(raw_ft or "CAMS")).upper()
+    raw_obj = casparser.read_cas_pdf(io.BytesIO(data), password=password or "", output="dict")
+    cas_data = _as_dict(raw_obj)
+    file_type = _enum_name(cas_data.get("file_type") or "CAMS")
 
     if "accounts" in cas_data or file_type in ("NSDL", "CDSL"):
         return _parse_demat_cas(cas_data, file_type)
 
     source_kind = "cas_kfintech" if "KFIN" in file_type else "cas_cams"
+    cas_type = _enum_name(cas_data.get("cas_type") or "")
+    is_summary = "SUMMARY" in cas_type
 
     stmt_period = cas_data.get("statement_period") or {}
-    cov_start = _parse_date(stmt_period.get("from"))
+    cov_start = _parse_date(stmt_period.get("from") or stmt_period.get("from_"))
     cov_end = _parse_date(stmt_period.get("to"))
+    inv_info = cas_data.get("investor_info") or {}
+    inv_name = str(inv_info.get("name") or "").strip()
 
-    accounts: list[ParsedAccount] = []
+    accounts_by_key: dict[str, ParsedAccount] = {}
     instruments: dict[str, ParsedInstrument] = {}
     events: list[ParsedEvent] = []
     snapshots: list[ParsedSnapshot] = []
-    warnings: list[str] = []
+    warnings: list[str] = list(cas_data.get("parse_warnings") or [])
+    seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+
+    if is_summary:
+        warnings.append(
+            "This is a SUMMARY CAS (closing balances only, no transaction history). "
+            "Upload a DETAILED CAS for accurate FIFO lots and capital gains; existing folios will update Reconcile snapshots only."
+        )
 
     folios = cas_data.get("folios") or []
     with MFISINDb() as isin_db:
         for folio in folios:
-            folio_no = str(folio.get("folio") or "").strip()
+            folio_no = normalize_folio(str(folio.get("folio") or ""))
             if not folio_no:
                 continue
-            amc = str(folio.get("amc") or "Mutual Fund").strip()
+            amc = _normalize_amc(folio.get("amc"))
             pan_raw = folio.get("PAN")
             pan = str(pan_raw).strip().upper() if pan_raw else None
+            folio_holder = str(folio.get("name") or inv_name or "").strip()
+            holder_names = (folio_holder,) if folio_holder else ()
+            joint_hint = (
+                "joint"
+                if (
+                    "joint" in folio_holder.lower()
+                    or "either or survivor" in folio_holder.lower()
+                    or len(folio.get("owners") or []) > 1
+                )
+                else "single"
+            )
+
             acc_key = f"mf_folio:{amc}:{folio_no}"
-            accounts.append(
-                ParsedAccount(
+            if acc_key not in accounts_by_key:
+                accounts_by_key[acc_key] = ParsedAccount(
                     account_key=acc_key,
                     kind="mf_folio",
                     institution=amc,
                     external_id=folio_no,
                     detected_pan=pan,
-                    holding_pattern="single",
+                    holding_pattern=joint_hint,
+                    holder_names=holder_names,
                     coverage_start=cov_start,
                     coverage_end=cov_end,
                 )
-            )
+            seen_occ = seen_occ_by_acc[acc_key]
 
-            seen_occ: dict[str, int] = defaultdict(int)
             for scheme in folio.get("schemes") or []:
-                scheme_name = str(scheme.get("scheme") or "").strip()
-                isin = scheme.get("isin") or None
-                amfi = str(scheme.get("amfi")) if scheme.get("amfi") else None
+                scheme_name = " ".join(str(scheme.get("scheme") or "").split()).strip()
+                isin = (str(scheme.get("isin") or "").strip().upper() or None)
+                amfi = str(scheme.get("amfi")).strip() if scheme.get("amfi") else None
                 scheme_type = scheme.get("type") or None
 
                 if isin and (not amfi or not scheme_type):
@@ -368,7 +577,7 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                         amfi = amfi or str(rows[0]["amfi_code"] or "") or None
                         scheme_type = scheme_type or rows[0]["type"]
 
-                inst_key = isin or f"MF:{amfi or re.sub(r'\\s+', '_', scheme_name.upper())}"
+                inst_key = isin or f"MF:{amfi or re.sub(r'\s+', '_', scheme_name.upper())}"
                 plan_type, option_type = _infer_plan_option(scheme_name)
                 if inst_key not in instruments:
                     instruments[inst_key] = ParsedInstrument(
@@ -388,48 +597,128 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                 txns = scheme.get("transactions") or []
                 stamp_by_date: dict[date, Decimal] = defaultdict(Decimal)
                 stt_by_date: dict[date, Decimal] = defaultdict(Decimal)
-                primary_txns: list[tuple[dict, str, date]] = []
+                # Entries: [txn_dict, mapped_event_type, raw_type, trade_date, signed_units, signed_amt, cancelled]
+                staged: list[list[Any]] = []
 
                 for txn in txns:
                     t_date = _parse_date(txn.get("date"))
                     if t_date is None:
                         continue
-                    raw_type = str(txn.get("type") or "UNKNOWN")
-                    if isinstance(txn.get("type"), TransactionType):
-                        raw_type = txn["type"].name
-                    raw_type = raw_type.split(".")[-1].upper()
-                    amt = abs(_dec(txn.get("amount")))
+                    raw_type = txn.get("type") or "UNKNOWN"
+                    if isinstance(raw_type, TransactionType):
+                        raw_type_str = raw_type.name
+                    else:
+                        raw_type_str = _enum_name(raw_type)
 
-                    if raw_type == "STAMP_DUTY_TAX":
-                        stamp_by_date[t_date] += amt
+                    signed_units = _dec(txn.get("units"))
+                    signed_amt = _dec(txn.get("amount"))
+                    abs_amt = abs(signed_amt)
+
+                    if raw_type_str == "STAMP_DUTY_TAX":
+                        stamp_by_date[t_date] += abs_amt
                         continue
-                    if raw_type == "STT_TAX":
-                        stt_by_date[t_date] += amt
+                    if raw_type_str == "STT_TAX":
+                        stt_by_date[t_date] += abs_amt
                         continue
-                    if raw_type in ("TDS_TAX", "MISC", "UNKNOWN"):
+                    if raw_type_str in ("TDS_TAX", "MISC", "UNKNOWN"):
                         continue
 
-                    mapped = TXN_MAP.get(raw_type)
+                    if raw_type_str == "REVERSAL" or (
+                        TXN_MAP.get(raw_type_str)
+                        in ("BUY", "DIVIDEND_REINVEST", "SWITCH_IN", "SWITCH_IN_MERGER")
+                        and signed_units < Decimal("0")
+                    ):
+                        matched_idx: int | None = None
+                        for idx in range(len(staged) - 1, -1, -1):
+                            prev = staged[idx]
+                            if prev[6]:
+                                continue
+                            prev_raw = prev[2]
+                            prev_units: Decimal = prev[4]
+                            prev_amt: Decimal = prev[5]
+                            if prev_units == -signed_units and (
+                                abs(prev_amt) == abs_amt
+                                or (prev_raw == "BONUS" and abs_amt == Decimal("0"))
+                            ):
+                                matched_idx = idx
+                                break
+                        if matched_idx is not None:
+                            staged[matched_idx][6] = True
+                            warnings.append(
+                                f"Matched and cancelled {raw_type_str} on {t_date.isoformat()} in folio {folio_no} ({scheme_name})."
+                            )
+                        else:
+                            rev_mapped = "TRANSFER_OUT" if signed_units < Decimal("0") else "TRANSFER_IN"
+                            warnings.append(
+                                f"Unmatched {raw_type_str} ({signed_units} units) on {t_date.isoformat()} in folio {folio_no} "
+                                f"recorded as non-taxable {rev_mapped}."
+                            )
+                            staged.append(
+                                [txn, rev_mapped, "REVERSAL", t_date, signed_units, signed_amt, False]
+                            )
+                        continue
+
+                    mapped = TXN_MAP.get(raw_type_str)
                     if not mapped:
                         warnings.append(
-                            f"Skipped unsupported CAS transaction type {raw_type} in folio {folio_no}"
+                            f"Skipped unsupported CAS transaction type {raw_type_str} in folio {folio_no}"
                         )
                         continue
-                    primary_txns.append((txn, mapped, t_date))
+                    if raw_type_str == "SWITCH_IN_MERGER":
+                        warnings.append(
+                            f"Scheme merger allotment (SWITCH_IN_MERGER) on {t_date.isoformat()} in folio {folio_no}: "
+                            "verify original acquisition date/cost if merging from a pre-existing scheme."
+                        )
+                    staged.append(
+                        [txn, mapped, raw_type_str, t_date, signed_units, signed_amt, False]
+                    )
 
-                for txn, mapped, t_date in primary_txns:
-                    units = abs(_dec(txn.get("units")))
-                    amt = abs(_dec(txn.get("amount")))
+                active_txns = [s for s in staged if not s[6]]
+
+                # Group indices by date for proportional stamp duty & STT allocation
+                buy_indices_by_date: dict[date, list[int]] = defaultdict(list)
+                sell_indices_by_date: dict[date, list[int]] = defaultdict(list)
+                for idx, entry in enumerate(active_txns):
+                    _, mapped, _, t_date, signed_units, _, _ = entry
+                    if abs(signed_units) == Decimal("0") and mapped != "DIVIDEND":
+                        continue
+                    if mapped in ("BUY", "DIVIDEND_REINVEST", "SWITCH_IN"):
+                        buy_indices_by_date[t_date].append(idx)
+                    elif mapped in ("SELL", "SWITCH_OUT"):
+                        sell_indices_by_date[t_date].append(idx)
+
+                stamp_alloc: dict[int, Decimal] = {}
+                for t_date, total_stamp in stamp_by_date.items():
+                    idxs = buy_indices_by_date.get(t_date, [])
+                    if total_stamp > Decimal("0") and idxs:
+                        weights = [abs(_dec(active_txns[i][0].get("amount"))) for i in idxs]
+                        for i, share in zip(idxs, _allocate_proportional(total_stamp, weights), strict=True):
+                            stamp_alloc[i] = share
+
+                stt_alloc: dict[int, Decimal] = {}
+                for t_date, total_stt in stt_by_date.items():
+                    idxs = sell_indices_by_date.get(t_date, [])
+                    if total_stt > Decimal("0") and idxs:
+                        weights = [abs(_dec(active_txns[i][0].get("amount"))) for i in idxs]
+                        for i, share in zip(idxs, _allocate_proportional(total_stt, weights), strict=True):
+                            stt_alloc[i] = share
+
+                emitted_for_scheme = 0
+                for idx, (txn, mapped, raw_type_str, t_date, signed_units, signed_amt, _) in enumerate(active_txns):
+                    units = abs(signed_units)
+                    amt = abs(signed_amt)
                     nav = abs(_dec(txn.get("nav")))
                     if units == Decimal("0") and mapped != "DIVIDEND":
                         continue
 
-                    fees = Decimal("0")
-                    detail: dict = {"description": str(txn.get("description") or "")}
-                    if mapped in ("BUY", "SWITCH_IN") and stamp_by_date.get(t_date, Decimal("0")) > 0:
-                        fees = stamp_by_date.pop(t_date)
-                    if mapped in ("SELL", "SWITCH_OUT") and stt_by_date.get(t_date, Decimal("0")) > 0:
-                        detail["stt"] = str(stt_by_date.pop(t_date))
+                    fees = stamp_alloc.get(idx, Decimal("0"))
+                    detail: dict[str, Any] = {"description": str(txn.get("description") or "")}
+                    if raw_type_str == "SWITCH_OUT_MERGER":
+                        detail["merger"] = True
+                    if raw_type_str == "REVERSAL":
+                        detail["cas_reversal"] = True
+                    if idx in stt_alloc and stt_alloc[idx] > Decimal("0"):
+                        detail["stt"] = str(stt_alloc[idx])
 
                     dkey = compute_dedup_key(
                         event_type=mapped,
@@ -457,10 +746,56 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                             description=detail["description"],
                         )
                     )
+                    emitted_for_scheme += 1
 
                 close_units = scheme.get("close")
                 val_obj = scheme.get("valuation") or {}
-                snap_date = _parse_date(val_obj.get("date")) or cov_end
+                raw_val_date = _parse_date(val_obj.get("date"))
+                if raw_val_date == date(1970, 1, 1) and cov_end is not None:
+                    raw_val_date = cov_end
+                snap_date = raw_val_date or cov_end
+
+                if is_summary and emitted_for_scheme == 0 and close_units is not None and snap_date is not None:
+                    close_dec = abs(_dec(close_units))
+                    if close_dec > Decimal("0"):
+                        val_amt = abs(_dec(val_obj.get("value")))
+                        cost_amt = (
+                            abs(_dec(val_obj.get("cost")))
+                            if val_obj.get("cost") is not None
+                            else val_amt
+                        )
+                        nav_val = abs(_dec(val_obj.get("nav"))) or (
+                            (cost_amt / close_dec) if close_dec > Decimal("0") else Decimal("0")
+                        )
+                        dkey = compute_dedup_key(
+                            event_type="OPENING_LOT",
+                            instrument_key=inst_key,
+                            trade_date=snap_date,
+                            quantity=close_dec,
+                            amount=cost_amt,
+                        )
+                        occ = seen_occ[dkey]
+                        seen_occ[dkey] += 1
+                        events.append(
+                            ParsedEvent(
+                                account_key=acc_key,
+                                instrument_key=inst_key,
+                                event_type="OPENING_LOT",
+                                trade_date=snap_date,
+                                settle_date=None,
+                                quantity=close_dec,
+                                price=nav_val,
+                                amount=cost_amt,
+                                dedup_key=dkey,
+                                occurrence_index=occ,
+                                detail={
+                                    "opening_balance_only": True,
+                                    "summary_cas": True,
+                                },
+                                description=f"Summary CAS opening balance {scheme_name}",
+                            )
+                        )
+
                 if close_units is not None and snap_date is not None:
                     snapshots.append(
                         ParsedSnapshot(
@@ -477,7 +812,7 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
     return ParsedStatement(
         source_kind=source_kind,
         parser_version=PARSER_VERSION,
-        accounts=accounts,
+        accounts=list(accounts_by_key.values()),
         instruments=instruments,
         events=events,
         snapshots=snapshots,

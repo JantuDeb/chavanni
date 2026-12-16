@@ -403,6 +403,7 @@ export const App: React.FC = () => {
           imports={imports}
           jobs={jobs}
           pans={pans}
+          accounts={meta?.accounts || []}
           privacy={privacy}
           onPreview={async (fd) =>
             apiJson<ImportPreviewResponse>("/api/imports/preview", {
@@ -410,7 +411,13 @@ export const App: React.FC = () => {
               body: fd,
             })
           }
-          onCommit={async (token, panConfirmations, includeConflicts) => {
+          onCommit={async (
+            token,
+            panConfirmations,
+            includeConflicts,
+            conflictResolutions,
+            accountOverrides
+          ) => {
             const res = await apiJson<{
               inserted_events: number;
               skipped_duplicates: number;
@@ -422,6 +429,8 @@ export const App: React.FC = () => {
                 preview_token: token,
                 pan_confirmations: panConfirmations,
                 include_conflicts: includeConflicts,
+                conflict_resolutions: conflictResolutions,
+                account_overrides: accountOverrides,
               }),
             });
             await refreshData();

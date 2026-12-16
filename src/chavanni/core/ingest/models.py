@@ -25,17 +25,19 @@ def compute_dedup_key(
     trade_date: date,
     quantity: Decimal,
     amount: Decimal,
+    external_ref: str | None = None,
 ) -> str:
     """Hash only stable transaction facts (excludes descriptions, scheme names, balances)."""
-    payload = "|".join(
-        [
-            event_type.upper(),
-            instrument_key.strip().upper(),
-            trade_date.isoformat(),
-            _norm_dec(abs(quantity)),
-            _norm_dec(abs(amount)),
-        ]
-    )
+    parts = [
+        event_type.upper(),
+        instrument_key.strip().upper(),
+        trade_date.isoformat(),
+        _norm_dec(abs(quantity)),
+        _norm_dec(abs(amount)),
+    ]
+    if external_ref and external_ref.strip():
+        parts.append(external_ref.strip().upper())
+    payload = "|".join(parts)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
 
@@ -138,6 +140,8 @@ class DiffEvent:
     dedup_key: str
     occurrence_index: int
     event: ParsedEvent
+    row_index: int = 0
+    conflicting_event_id: int | None = None
 
 
 @dataclass(slots=True)
