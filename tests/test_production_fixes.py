@@ -22,7 +22,7 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds.equity_metadata import parse_nse_index_csv, sync_equity_metadata
 from chavanni.core.feeds.historical_equity import sync_historical_equity_prices
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
-from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
+from chavanni.core.feeds.mf_portfolios import MAX_DECOMPRESSED_BYTES, sync_mf_portfolios
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import latest_price, load_ledger
 from chavanni.web.app import create_app
@@ -229,6 +229,36 @@ def test_mf_portfolios_captn3m0_schema_overlap_and_error_on_unknown(tmp_path: Pa
     assert pair.common_stocks == 1
     assert pair.overlap_pct == Decimal("7.5")
     assert any(s.label == "Banks" for s in lt.sector_allocation)
+
+    # Safety cap allows >1.5 GiB portfolio.db and enforces max_decompressed_bytes
+    assert MAX_DECOMPRESSED_BYTES >= 4 * 1024 * 1024 * 1024
+    with pytest.raises(ValueError, match="Decompressed portfolio.db exceeds safety cap"):
+        sync_mf_portfolios(conn, local_zst_path=zst_path, max_decompressed_bytes=1024)
+
+    # Streaming HTTP path via MockTransport
+    zst_bytes = zst_path.read_bytes()
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.github.com":
+            return httpx.Response(
+                200,
+                json={
+                    "assets": [
+                        {
+                            "name": "portfolio.db.zst",
+                            "browser_download_url": "https://downloads.example.test/portfolio.db.zst",
+                        }
+                    ]
+                },
+            )
+        if request.url.host == "downloads.example.test":
+            return httpx.Response(200, content=zst_bytes)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as mock_http:
+        http_res = sync_mf_portfolios(conn, http=mock_http)
+    assert http_res["matched_schemes"] == 2
+    assert http_res["holdings_upserted"] == 6
 
     # Unsupported schema raises RuntimeError instead of silently succeeding with 0 rows
     bad_zst = tmp_path / "bad_port.db.zst"

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import io
 import re
 import sqlite3
 import tempfile
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import BinaryIO
 
 import httpx
 import zstandard as zstd
@@ -18,7 +18,7 @@ from chavanni.core.db.connect import write_tx
 PORTFOLIO_DB_RELEASE_API = (
     "https://api.github.com/repos/captn3m0/india-mutual-funds-info/releases/latest"
 )
-MAX_DECOMPRESSED_BYTES = 500 * 1024 * 1024
+MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024  # 4 GiB cap
 
 _STOP_WORDS = frozenset(
     {
@@ -301,11 +301,31 @@ def _backfill_direct_equity_sectors(
     return updated
 
 
+class _CappedWriter:
+    """Binary writer wrapper that aborts decompression if output exceeds max_bytes."""
+
+    def __init__(self, out: BinaryIO, max_bytes: int) -> None:
+        self._out = out
+        self._max_bytes = max_bytes
+        self._written = 0
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:
+        self._written += len(data)
+        if self._written > self._max_bytes:
+            cap_mib = self._max_bytes // (1024 * 1024)
+            raise ValueError(f"Decompressed portfolio.db exceeds safety cap ({cap_mib} MiB).")
+        return self._out.write(data)
+
+    def flush(self) -> None:
+        self._out.flush()
+
+
 def sync_mf_portfolios(
     conn: sqlite3.Connection,
     http: httpx.Client | None = None,
     *,
     local_zst_path: Path | None = None,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
 ) -> dict[str, int]:
     """Import latest-month underlying stock holdings for held MFs from portfolio.db.zst."""
     held = conn.execute(
@@ -320,44 +340,47 @@ def sync_mf_portfolios(
         return {"held_schemes": 0, "matched_schemes": 0, "holdings_upserted": 0, "equity_sectors_backfilled": 0}
 
     isin_to_id = {str(r["isin"]).upper(): int(r["id"]) for r in held if r["isin"]}
-    if local_zst_path is not None:
-        zst_bytes = local_zst_path.read_bytes()
-    else:
-        own_client = http is None
-        client = http or httpx.Client(timeout=120.0, follow_redirects=True)
-        try:
-            rel = client.get(PORTFOLIO_DB_RELEASE_API)
-            rel.raise_for_status()
-            assets = rel.json().get("assets", [])
-            dl_url = next(
-                (a["browser_download_url"] for a in assets if a["name"].endswith(".db.zst")),
-                None,
-            )
-            if not dl_url:
-                raise RuntimeError("No .db.zst asset in captn3m0/india-mutual-funds-info release.")
-            resp = client.get(dl_url)
-            resp.raise_for_status()
-            zst_bytes = resp.content
-        finally:
-            if own_client:
-                client.close()
-
     dctx = zstd.ZstdDecompressor()
     upserted = 0
     matched_count = 0
     backfilled = 0
 
     with tempfile.NamedTemporaryFile(suffix=".db") as tmp_db:
-        with dctx.stream_reader(io.BytesIO(zst_bytes)) as reader:
-            total = 0
-            while True:
-                chunk = reader.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_DECOMPRESSED_BYTES:
-                    raise ValueError("Decompressed portfolio.db exceeds safety cap.")
-                tmp_db.write(chunk)
+        capped_out = _CappedWriter(tmp_db, max_decompressed_bytes)
+        if local_zst_path is not None:
+            with (
+                local_zst_path.open("rb") as src,
+                dctx.stream_writer(capped_out, closefd=False) as writer,
+            ):
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    writer.write(chunk)
+        else:
+            own_client = http is None
+            client = http or httpx.Client(timeout=120.0, follow_redirects=True)
+            try:
+                rel = client.get(PORTFOLIO_DB_RELEASE_API)
+                rel.raise_for_status()
+                assets = rel.json().get("assets", [])
+                dl_url = next(
+                    (a["browser_download_url"] for a in assets if a["name"].endswith(".db.zst")),
+                    None,
+                )
+                if not dl_url:
+                    raise RuntimeError("No .db.zst asset in captn3m0/india-mutual-funds-info release.")
+                with (
+                    client.stream("GET", dl_url) as resp,
+                    dctx.stream_writer(capped_out, closefd=False) as writer,
+                ):
+                    resp.raise_for_status()
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                        if chunk:
+                            writer.write(chunk)
+            finally:
+                if own_client:
+                    client.close()
         tmp_db.flush()
 
         ext = sqlite3.connect(f"file:{tmp_db.name}?mode=ro", uri=True)
