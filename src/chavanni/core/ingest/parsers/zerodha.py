@@ -22,6 +22,7 @@ from chavanni.core.ingest.models import (
     ParsedStatement,
     compute_dedup_key,
 )
+from chavanni.core.ledger.models import is_etf_instrument
 
 PARSER_VERSION = "zerodha-v2"
 
@@ -415,13 +416,21 @@ def parse_zerodha_tradebook(
 
         if inst_key not in instruments:
             if segment == "MF":
-                kind = "mutual_fund"
+                kind = (
+                    "etf"
+                    if is_etf_instrument(kind="mutual_fund", name=symbol, ticker=symbol)
+                    else "mutual_fund"
+                )
                 inst_exch = "AMFI"
             else:
                 kind = (
-                    "etf"
-                    if "BEES" in symbol or "ETF" in symbol
-                    else ("sgb" if symbol.startswith("SGB") else "equity")
+                    "sgb"
+                    if symbol.startswith("SGB")
+                    else (
+                        "etf"
+                        if is_etf_instrument(kind="equity", name=symbol, ticker=symbol)
+                        else "equity"
+                    )
                 )
                 inst_exch = exchange
             instruments[inst_key] = ParsedInstrument(

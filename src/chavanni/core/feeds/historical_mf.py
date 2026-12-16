@@ -58,7 +58,7 @@ def sync_historical_mf_navs(
         SELECT DISTINCT i.id, i.isin, i.amfi_code
         FROM instruments i
         JOIN ledger_events le ON le.instrument_id = i.id
-        WHERE i.kind = 'mutual_fund'
+        WHERE i.kind IN ('mutual_fund', 'etf')
         """
     ).fetchall()
     if not held:

@@ -721,17 +721,78 @@ def scheme_basis_on(ledger: Ledger, instrument_id: int, on_date: date) -> str:
             return row.basis
 
     # Sensible deterministic fallback from instrument metadata
-    if inst.kind in ("equity", "etf"):
-        cat = (inst.category or "").lower()
-        if "gold" in cat or "debt" in cat or "liquid" in cat:
+    eff_kind = inst.effective_kind
+    if eff_kind in ("equity", "etf"):
+        text = f"{inst.category or ''} {inst.sub_category or ''} {inst.name} {inst.ticker or ''}".lower()
+        if any(
+            k in text
+            for k in (
+                "gold",
+                "silver",
+                "debt",
+                "liquid",
+                "overnight",
+                "gilt",
+                "gsec",
+                "g-sec",
+                "sdl",
+                "bharat bond",
+            )
+        ):
             return "other"
         return "equity_oriented"
-    if inst.kind == "mutual_fund":
-        cat = (inst.category or "").lower()
-        sub = (inst.sub_category or "").lower()
-        if any(k in cat or k in sub for k in ("debt", "liquid", "overnight", "money market", "gilt")):
+    if eff_kind == "mutual_fund":
+        text = f"{inst.category or ''} {inst.sub_category or ''} {inst.name}".lower()
+        if any(k in text for k in ("aggressive hybrid", "equity & debt", "equity and debt")):
+            return "equity_oriented"
+        if any(
+            k in text
+            for k in (
+                "debt",
+                "liquid",
+                "overnight",
+                "money market",
+                "gilt",
+                "g-sec",
+                "gsec",
+                "sdl",
+                "corporate bond",
+                "short duration",
+                "ultra short",
+                "low duration",
+                "dynamic bond",
+                "banking and psu",
+            )
+        ):
             return "specified_mf"
-        if "equity" in cat or "elss" in sub or "index" in sub or "aggressive hybrid" in sub:
+        if any(
+            k in text
+            for k in (
+                "equity",
+                "elss",
+                "tax saver",
+                "flexi cap",
+                "flexicap",
+                "large cap",
+                "largecap",
+                "mid cap",
+                "midcap",
+                "small cap",
+                "smallcap",
+                "multi cap",
+                "multicap",
+                "bluechip",
+                "focused",
+                "contra",
+                "value",
+                "sectoral",
+                "thematic",
+                "nifty",
+                "sensex",
+                "index",
+                "arbitrage",
+            )
+        ):
             return "equity_oriented"
     return "other"
 
@@ -785,7 +846,7 @@ def compute_holdings(
                     amfi_code=inst.amfi_code,
                     ticker=inst.ticker,
                     name=inst.name,
-                    kind=inst.kind,
+                    kind=inst.effective_kind,
                     bucket=inst.bucket,
                     amc=inst.amc,
                     category=inst.category,
@@ -850,7 +911,7 @@ def compute_holdings(
                 amfi_code=inst.amfi_code,
                 ticker=inst.ticker,
                 name=inst.name,
-                kind=inst.kind,
+                kind=inst.effective_kind,
                 bucket=inst.bucket,
                 amc=inst.amc,
                 category=inst.category,

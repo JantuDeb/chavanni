@@ -601,9 +601,18 @@ export const App: React.FC = () => {
               }}
               onSyncAll={async () => {
                 setSyncing(true);
+                setBannerError(null);
                 try {
-                  await apiJson("/api/jobs/sync-all/run", { method: "POST" });
+                  const res = await apiJson<{ summary?: { sync_benchmark?: { error?: string } } }>(
+                    "/api/jobs/sync-all/run",
+                    { method: "POST" }
+                  );
                   await refreshData();
+                  if (res?.summary?.sync_benchmark?.error) {
+                    setBannerError(
+                      `AMFI & NSE synced, but Nifty 50 benchmark failed: ${res.summary.sync_benchmark.error}`
+                    );
+                  }
                 } catch (e) {
                   setBannerError(e instanceof Error ? e.message : "Sync failed");
                 } finally {

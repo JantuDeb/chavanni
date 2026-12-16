@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 import httpx
 
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.models import is_etf_instrument
 
 NSE_BHAVCOPY_URL = (
     "https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_{ymd}_F_0000.csv.zip"
@@ -156,7 +157,7 @@ def sync_nse_bhavcopy(
                 # Store EQ/ETF/SGB catalog items only for EQ/BE series to keep DB lean
                 if r.series not in ("EQ", "BE"):
                     continue
-                kind = "etf" if ("BEES" in r.symbol or "ETF" in r.symbol) else "equity"
+                kind = "etf" if is_etf_instrument(kind="equity", name=r.symbol, ticker=r.symbol) else "equity"
                 cur = conn.execute(
                     """
                     INSERT INTO instruments (kind, isin, ticker, exchange, name, currency)

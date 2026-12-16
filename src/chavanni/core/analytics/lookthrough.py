@@ -7,7 +7,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from chavanni.core.ledger.engine import compute_holdings, replay_lots
-from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, MfHoldingRow
+from chavanni.core.ledger.models import (
+    HUNDRED,
+    ZERO,
+    HoldingSummary,
+    Ledger,
+    MfHoldingRow,
+    classify_asset_label,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,21 +143,15 @@ def compute_look_through(
         val = h.market_value or ZERO
         if val <= ZERO:
             continue
-        if h.kind in ("equity", "etf") and h.scheme_basis == "equity_oriented":
-            bucket_totals["Direct Equity & Equity ETFs"] += val
-        elif h.kind == "mutual_fund":
-            if h.scheme_basis == "equity_oriented":
-                bucket_totals["Equity Mutual Funds"] += val
-            elif h.scheme_basis == "specified_mf":
-                bucket_totals["Debt & Liquid Funds"] += val
-            else:
-                bucket_totals["Hybrid & Other MFs"] += val
-        elif h.kind in ("sgb",) or "gold" in (h.category or "").lower():
-            bucket_totals["Gold & SGB"] += val
-        elif h.kind in ("epf", "ppf"):
-            bucket_totals["Provident Fund (EPF/PPF)"] += val
-        else:
-            bucket_totals["Other Assets"] += val
+        lbl = classify_asset_label(
+            h.kind,
+            h.scheme_basis,
+            name=h.name,
+            category=h.category,
+            sub_category=h.sub_category,
+            ticker=h.ticker,
+        )
+        bucket_totals[lbl] += val
 
     asset_allocation = [
         BreakdownSlice(

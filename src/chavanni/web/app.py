@@ -32,7 +32,13 @@ from fastapi.staticfiles import StaticFiles
 
 from chavanni.core.analytics.income import compute_income, export_income_csv
 from chavanni.core.analytics.lookthrough import compute_look_through
-from chavanni.core.analytics.returns import portfolio_cashflows, twr_and_series, xirr
+from chavanni.core.analytics.returns import (
+    INFLOW_TYPES,
+    OUTFLOW_TYPES,
+    portfolio_cashflows,
+    twr_and_series,
+    xirr,
+)
 from chavanni.core.analytics.risk_notes import compute_risk_notes
 from chavanni.core.config import Config
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, write_tx
@@ -46,13 +52,19 @@ from chavanni.core.ingest.pipeline import (
 from chavanni.core.jobs import JOBS, run_job
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import (
+    CASH_LEDGER_KINDS,
     compute_holdings,
     compute_reconcile,
     fy_bounds,
     indian_fy,
     replay_lots,
 )
-from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.ledger.models import (
+    HUNDRED,
+    ZERO,
+    classify_asset_label,
+    is_etf_instrument,
+)
 from chavanni.core.ledger.mutations import (
     delete_events,
     edit_event,
@@ -125,9 +137,11 @@ from chavanni.web.schemas import (
     McpTokenCreateRequest,
     McpTokenDto,
     MetaResponse,
+    MonthlyCashflowDto,
     MonthlyIncomePointDto,
     NoteActionRequest,
     OverlapCellDto,
+    OverviewHoldingDto,
     OverviewResponse,
     PanDto,
     PanRenameRequest,
@@ -535,23 +549,36 @@ def create_app(config: Config | None = None) -> FastAPI:
                     stale=(age is None or age > thresh),
                 )
             )
+        brow = conn.execute(
+            """
+            SELECT MAX(p.as_of) AS d FROM prices p
+            JOIN instruments i ON i.id = p.instrument_id
+            WHERE i.kind = 'benchmark' AND i.ticker = 'NIFTY50'
+            """
+        ).fetchone()
+        bld = date.fromisoformat(brow["d"]) if brow and brow["d"] else None
+        bage = (today - bld).days if bld else None
+        chips.append(
+            FreshnessChipDto(
+                source_kind="sync-benchmark",
+                label="Nifty 50 TRI",
+                last_date=bld.isoformat() if bld else None,
+                age_days=bage,
+                stale=(bage is None or bage > max(nav_thresh, 5)),
+            )
+        )
 
         # Allocation table
         lt = compute_look_through(ledger, pan=pan or None, bucket=bucket, holdings_list=holdings_list)
         alloc_map: dict[str, dict[str, Decimal]] = {}
         for h in holdings_list:
-            lbl = (
-                "Equity Mutual Funds"
-                if h.kind == "mutual_fund" and h.scheme_basis == "equity_oriented"
-                else (
-                    "Debt & Liquid MFs"
-                    if h.kind == "mutual_fund" and h.scheme_basis == "specified_mf"
-                    else (
-                        "Direct Stocks & ETFs"
-                        if h.kind in ("equity", "etf") and h.scheme_basis == "equity_oriented"
-                        else ("Gold & SGB" if h.kind == "sgb" or "gold" in (h.category or "").lower() else "Provident & Fixed (EPF/PPF)")
-                    )
-                )
+            lbl = classify_asset_label(
+                h.kind,
+                h.scheme_basis,
+                name=h.name,
+                category=h.category,
+                sub_category=h.sub_category,
+                ticker=h.ticker,
             )
             entry = alloc_map.setdefault(lbl, {"cost": ZERO, "val": ZERO, "day": ZERO})
             entry["cost"] += h.cost_basis
@@ -618,6 +645,96 @@ def create_app(config: Config | None = None) -> FastAPI:
             replay=rep,
         )
 
+        # Visual dashboard slices: top holdings, gainers, losers, 12M cashflow pace
+        priced_h = [h for h in holdings_list if h.market_value is not None and h.market_value > ZERO]
+        tot_mv_h = sum((h.market_value for h in priced_h if h.market_value is not None), ZERO)
+
+        def _map_ov_h(h) -> OverviewHoldingDto:
+            mv = h.market_value or ZERO
+            wt = (mv / tot_mv_h * HUNDRED) if tot_mv_h > ZERO else ZERO
+            return OverviewHoldingDto(
+                instrument_id=h.instrument_id,
+                name=h.name,
+                kind=h.kind,
+                market_value=_s(mv) or "0.00",
+                cost_basis=_s(h.cost_basis) or "0.00",
+                weight_pct=f"{wt:.1f}",
+                unrealized_gain=_s(h.unrealized_gain),
+                unrealized_gain_pct=_s(h.unrealized_gain_pct, 1),
+                day_change=_s(h.day_change),
+                day_change_pct=_s(h.day_change_pct, 1),
+            )
+
+        top_holdings = [_map_ov_h(h) for h in priced_h[:8]]
+        gainers = sorted(
+            [h for h in priced_h if h.unrealized_gain_pct is not None and h.unrealized_gain_pct > ZERO],
+            key=lambda h: h.unrealized_gain_pct or ZERO,
+            reverse=True,
+        )[:5]
+        losers = sorted(
+            [h for h in priced_h if h.unrealized_gain_pct is not None and h.unrealized_gain_pct < ZERO],
+            key=lambda h: h.unrealized_gain_pct or ZERO,
+        )[:5]
+
+        # Last 12 calendar months external inflows vs outflows
+        month_keys: list[tuple[int, int, str, str]] = []
+        y0, m0 = today.year, today.month
+        for offset in range(11, -1, -1):
+            total_m = (y0 * 12 + (m0 - 1)) - offset
+            yy, mm0 = divmod(total_m, 12)
+            mm = mm0 + 1
+            m_date = date(yy, mm, 1)
+            month_keys.append((yy, mm, m_date.strftime("%Y-%m"), m_date.strftime("%b %y")))
+        cf_map: dict[str, dict[str, Decimal]] = {
+            mk: {"in": ZERO, "out": ZERO} for _, _, mk, _ in month_keys
+        }
+        first_month_start = date(month_keys[0][0], month_keys[0][1], 1)
+        for ev in ledger.events:
+            if ev.trade_date < first_month_start or ev.trade_date > today:
+                continue
+            acc = ledger.accounts.get(ev.account_id)
+            if acc is None or acc.status == "superseded":
+                continue
+            if pan and acc.owner_pan != pan:
+                continue
+            inst = ledger.instruments[ev.instrument_id]
+            if not inst.matches_bucket(bucket):
+                continue
+            mk = f"{ev.trade_date.year:04d}-{ev.trade_date.month:02d}"
+            if mk not in cf_map:
+                continue
+            if ev.event_type in INFLOW_TYPES:
+                cf_map[mk]["in"] += ev.amount + ev.fees
+            elif ev.event_type in OUTFLOW_TYPES:
+                cf_map[mk]["out"] += max(ZERO, ev.amount - ev.fees)
+            elif ev.event_type == "INTEREST" and inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
+                cf_map[mk]["out"] += max(ZERO, ev.amount - ev.fees)
+
+        monthly_cfs = [
+            MonthlyCashflowDto(
+                month_key=mk,
+                label=lbl,
+                inflow=_s(cf_map[mk]["in"]) or "0.00",
+                outflow=_s(cf_map[mk]["out"]) or "0.00",
+                net=_s(cf_map[mk]["in"] - cf_map[mk]["out"]) or "0.00",
+            )
+            for _, _, mk, lbl in month_keys
+        ]
+
+        asset_mix_slices = [
+            BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
+            for s in lt.asset_allocation
+        ]
+        if not asset_mix_slices and alloc_rows:
+            asset_mix_slices = [
+                BreakdownSliceDto(
+                    label=r.label,
+                    value=r.market_value or "0.00",
+                    pct=r.pct,
+                )
+                for r in alloc_rows
+            ]
+
         return OverviewResponse(
             as_of=today.isoformat(),
             scope_label=scope_label,
@@ -658,6 +775,20 @@ def create_app(config: Config | None = None) -> FastAPI:
                 )
                 for n in notes
             ],
+            holdings_count=len(holdings_list),
+            asset_mix=asset_mix_slices,
+            market_cap_mix=[
+                BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
+                for s in lt.market_cap_allocation
+            ],
+            sector_mix=[
+                BreakdownSliceDto(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
+                for s in lt.sector_allocation[:8]
+            ],
+            top_holdings=top_holdings,
+            top_gainers=[_map_ov_h(h) for h in gainers],
+            top_losers=[_map_ov_h(h) for h in losers],
+            monthly_cashflows=monthly_cfs,
         )
 
     @app.get("/api/holdings", response_model=list[HoldingDto], tags=["portfolio"])
@@ -1694,6 +1825,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         rows = conn.execute(
             """
             SELECT i.id, i.kind, i.isin, i.amfi_code, i.ticker, i.exchange, i.name, i.plan_type,
+                   i.category, i.sub_category,
                    (
                        SELECT p.price FROM prices p
                        WHERE p.instrument_id = i.id
@@ -1710,7 +1842,17 @@ def create_app(config: Config | None = None) -> FastAPI:
         return [
             InstrumentSearchDto(
                 id=int(r["id"]),
-                kind=r["kind"],
+                kind=(
+                    "etf"
+                    if is_etf_instrument(
+                        kind=r["kind"],
+                        name=r["name"],
+                        ticker=r["ticker"],
+                        category=r["category"],
+                        sub_category=r["sub_category"],
+                    )
+                    else r["kind"]
+                ),
                 isin=r["isin"],
                 amfi_code=r["amfi_code"],
                 ticker=r["ticker"],

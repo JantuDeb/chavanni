@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -10,6 +11,141 @@ from typing import Any
 ZERO = Decimal("0")
 ONE = Decimal("1")
 HUNDRED = Decimal("100")
+
+_FOF_RE = re.compile(r"\b(?:fof|fund\s+of\s+funds?|fund-of-funds?|feeder)\b", re.IGNORECASE)
+_ETF_WORD_RE = re.compile(r"\b(?:etfs?|exchange\s+traded)\b", re.IGNORECASE)
+_BEES_NAME_RE = re.compile(r"(?:\bbees\b|[a-z0-9]bees\b)", re.IGNORECASE)
+_KNOWN_NSE_ETF_TICKERS: frozenset[str] = frozenset(
+    {
+        "MON100",
+        "MOM100",
+        "MAFANG",
+        "MASPTOP50",
+        "MOM50",
+        "MOVALUE",
+        "MOGSEC",
+        "MONQ50",
+        "MONIFTY500",
+        "MOSMALL250",
+        "MOMOMENTUM",
+        "MODEFENCE",
+        "ICICIB22",
+        "HDFCNIFTY",
+        "HDFCSENSEX",
+        "HDFCNIFBAN",
+        "HDFCNIF100",
+        "HDFCNEXT50",
+        "HDFCMID150",
+        "HDFCSML250",
+        "HDFCGOLD",
+        "HDFCSILVER",
+        "HDFCLIQUID",
+        "UTINEXT50",
+        "EBANK",
+        "EGOLD",
+        "ESILVER",
+        "BHARAT22",
+        "GOLDSHARE",
+        "QGOLDHALF",
+        "QNIFTY",
+        "BSLNIFTY",
+        "AXISNIFTY",
+        "AXISGOLD",
+        "AXISILVER",
+        "KOTAKNIFTY",
+        "KOTAKGOLD",
+        "KOTAKNV20",
+        "KOTAKPSUBK",
+        "KOTAKIT",
+        "KOTAKALPHA",
+        "KOTAKMNC",
+        "KOTAKLOVOL",
+        "KOTAKSILV",
+        "TATSILV",
+        "TATAGOLD",
+        "LIQUIDADD",
+        "LIQUIDPLUS",
+        "LIQUID1",
+        "LIQUIDCASE",
+        "GOLDCASE",
+        "SILVERCASE",
+        "TOP100CASE",
+        "MID150CASE",
+        "NIFTYCASE",
+        "LICNMID100",
+        "MANXT50",
+        "MAHKTECH",
+        "EVINDIA",
+        "NIFTY50ADD",
+        "SENSEXADD",
+        "MIDQ50ADD",
+        "NIFTYQLITY",
+        "NV20",
+        "NIFTY1",
+        "BANKNIFTY1",
+        "MAKEINDIA",
+    }
+)
+
+
+def is_etf_instrument(
+    *,
+    kind: str | None,
+    name: str | None,
+    ticker: str | None = None,
+    category: str | None = None,
+    sub_category: str | None = None,
+) -> bool:
+    """Return True if an instrument represents an Exchange Traded Fund (excluding FoFs)."""
+    if kind == "etf":
+        return True
+    if kind not in (None, "mutual_fund", "equity"):
+        return False
+
+    meta_text = f"{category or ''} {sub_category or ''} {name or ''}"
+    # Feeder / Fund-of-Funds schemes often include the underlying ETF name ("Gold ETF FoF").
+    if _FOF_RE.search(meta_text):
+        return False
+
+    if _ETF_WORD_RE.search(f"{category or ''} {sub_category or ''}"):
+        return True
+    if name and (_ETF_WORD_RE.search(name) or _BEES_NAME_RE.search(name)):
+        return True
+    if ticker:
+        t = re.sub(r"(?:-EQ|-BE|\.NS|\.BO)$", "", ticker.strip().upper())
+        if t in _KNOWN_NSE_ETF_TICKERS or t.endswith(("BEES", "ETF", "IETF")) or t.startswith(("SETF", "NETF", "EBBETF")):
+            return True
+    return False
+
+
+def classify_asset_label(
+    kind: str,
+    scheme_basis: str,
+    *,
+    name: str = "",
+    category: str | None = None,
+    sub_category: str | None = None,
+    ticker: str | None = None,
+) -> str:
+    """Map an instrument kind and tax basis to a human-readable asset allocation label."""
+    text = f"{category or ''} {sub_category or ''} {name} {ticker or ''}".lower()
+    if kind in ("epf", "ppf"):
+        return "Provident & Fixed (EPF/PPF)"
+    if kind == "sgb":
+        return "Gold & SGB"
+    if kind == "etf":
+        return "Gold & SGB" if ("gold" in text or "silver" in text) else "ETFs"
+    if kind == "equity":
+        return "Direct Stocks"
+    if kind == "mutual_fund":
+        if scheme_basis == "equity_oriented":
+            return "Equity Mutual Funds"
+        if scheme_basis == "specified_mf":
+            return "Debt & Liquid MFs"
+        if "gold" in text or "silver" in text:
+            return "Gold & SGB"
+        return "Hybrid & Other MFs"
+    return "Other Assets"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,10 +189,23 @@ class Instrument:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
+    def effective_kind(self) -> str:
+        if is_etf_instrument(
+            kind=self.kind,
+            name=self.name,
+            ticker=self.ticker,
+            category=self.category,
+            sub_category=self.sub_category,
+        ):
+            return "etf"
+        return self.kind
+
+    @property
     def bucket(self) -> str:
-        if self.kind == "mutual_fund":
+        ek = self.effective_kind
+        if ek == "mutual_fund":
             return "mutual_funds"
-        if self.kind in ("equity", "etf"):
+        if ek in ("equity", "etf"):
             return "equity"
         return "fixed_gold"
 
@@ -64,16 +213,17 @@ class Instrument:
         """Match either fine-grained asset filters (stocks/etfs/mutual_funds) or broad buckets."""
         if not bucket or bucket == "all":
             return True
+        ek = self.effective_kind
         if bucket == "mutual_funds":
-            return self.kind == "mutual_fund"
+            return ek == "mutual_fund"
         if bucket == "stocks":
-            return self.kind == "equity"
+            return ek == "equity"
         if bucket == "etfs":
-            return self.kind == "etf"
+            return ek == "etf"
         if bucket == "equity":
-            return self.kind in ("equity", "etf")
+            return ek in ("equity", "etf")
         if bucket == "fixed_gold":
-            return self.kind not in ("mutual_fund", "equity", "etf")
+            return ek not in ("mutual_fund", "equity", "etf")
         return self.bucket == bucket
 
 

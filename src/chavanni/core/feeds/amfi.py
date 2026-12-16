@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 import httpx
 
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.models import is_etf_instrument
 
 AMFI_NAV_URL = "https://portal.amfiindia.com/spages/NAVAll.txt"
 
@@ -225,12 +226,22 @@ def sync_amfi_nav(
 
             primary_isin = r.isin_growth or r.isin_reinvest
             if matched_id is None:
+                inst_kind = (
+                    "etf"
+                    if is_etf_instrument(
+                        kind="mutual_fund",
+                        name=r.scheme_name,
+                        category=r.category,
+                        sub_category=r.sub_category,
+                    )
+                    else "mutual_fund"
+                )
                 cur = conn.execute(
                     """
                     INSERT INTO instruments (
                         kind, isin, amfi_code, exchange, name, amc,
                         category, sub_category, plan_type, option_type, currency
-                    ) VALUES ('mutual_fund', ?, ?, 'AMFI', ?, ?, ?, ?, ?, ?, 'INR')
+                    ) VALUES (?, ?, ?, 'AMFI', ?, ?, ?, ?, ?, ?, 'INR')
                     ON CONFLICT(isin) DO UPDATE SET
                         amfi_code = COALESCE(excluded.amfi_code, instruments.amfi_code),
                         amc = COALESCE(excluded.amc, instruments.amc),
@@ -239,6 +250,7 @@ def sync_amfi_nav(
                         plan_type = COALESCE(excluded.plan_type, instruments.plan_type)
                     """,
                     (
+                        inst_kind,
                         primary_isin,
                         r.amfi_code,
                         r.scheme_name,

@@ -113,6 +113,27 @@ class RecentEventDto(BaseModel):
     source_kind: str
 
 
+class OverviewHoldingDto(BaseModel):
+    instrument_id: int
+    name: str
+    kind: str
+    market_value: str
+    cost_basis: str
+    weight_pct: str
+    unrealized_gain: str | None = None
+    unrealized_gain_pct: str | None = None
+    day_change: str | None = None
+    day_change_pct: str | None = None
+
+
+class MonthlyCashflowDto(BaseModel):
+    month_key: str
+    label: str
+    inflow: str
+    outflow: str
+    net: str
+
+
 class OverviewResponse(BaseModel):
     as_of: str
     scope_label: str
@@ -134,6 +155,14 @@ class OverviewResponse(BaseModel):
     twr_series: list[TwrPointDto]
     recent_events: list[RecentEventDto]
     risk_notes: list[RiskNoteDto]
+    holdings_count: int = 0
+    asset_mix: list[BreakdownSliceDto] = Field(default_factory=list)
+    market_cap_mix: list[BreakdownSliceDto] = Field(default_factory=list)
+    sector_mix: list[BreakdownSliceDto] = Field(default_factory=list)
+    top_holdings: list[OverviewHoldingDto] = Field(default_factory=list)
+    top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
+    top_losers: list[OverviewHoldingDto] = Field(default_factory=list)
+    monthly_cashflows: list[MonthlyCashflowDto] = Field(default_factory=list)
 
 
 class HoldingDto(BaseModel):

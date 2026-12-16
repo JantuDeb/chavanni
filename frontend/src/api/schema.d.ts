@@ -1576,6 +1576,19 @@ export interface components {
             /** As Of */
             as_of: string;
         };
+        /** MonthlyCashflowDto */
+        MonthlyCashflowDto: {
+            /** Month Key */
+            month_key: string;
+            /** Label */
+            label: string;
+            /** Inflow */
+            inflow: string;
+            /** Outflow */
+            outflow: string;
+            /** Net */
+            net: string;
+        };
         /** MonthlyIncomePointDto */
         MonthlyIncomePointDto: {
             /** Month Key */
@@ -1619,6 +1632,29 @@ export interface components {
             /** Common Stocks */
             common_stocks: number;
         };
+        /** OverviewHoldingDto */
+        OverviewHoldingDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Market Value */
+            market_value: string;
+            /** Cost Basis */
+            cost_basis: string;
+            /** Weight Pct */
+            weight_pct: string;
+            /** Unrealized Gain */
+            unrealized_gain?: string | null;
+            /** Unrealized Gain Pct */
+            unrealized_gain_pct?: string | null;
+            /** Day Change */
+            day_change?: string | null;
+            /** Day Change Pct */
+            day_change_pct?: string | null;
+        };
         /** OverviewResponse */
         OverviewResponse: {
             /** As Of */
@@ -1661,6 +1697,25 @@ export interface components {
             recent_events: components["schemas"]["RecentEventDto"][];
             /** Risk Notes */
             risk_notes: components["schemas"]["RiskNoteDto"][];
+            /**
+             * Holdings Count
+             * @default 0
+             */
+            holdings_count: number;
+            /** Asset Mix */
+            asset_mix?: components["schemas"]["BreakdownSliceDto"][];
+            /** Market Cap Mix */
+            market_cap_mix?: components["schemas"]["BreakdownSliceDto"][];
+            /** Sector Mix */
+            sector_mix?: components["schemas"]["BreakdownSliceDto"][];
+            /** Top Holdings */
+            top_holdings?: components["schemas"]["OverviewHoldingDto"][];
+            /** Top Gainers */
+            top_gainers?: components["schemas"]["OverviewHoldingDto"][];
+            /** Top Losers */
+            top_losers?: components["schemas"]["OverviewHoldingDto"][];
+            /** Monthly Cashflows */
+            monthly_cashflows?: components["schemas"]["MonthlyCashflowDto"][];
         };
         /** PanDto */
         PanDto: {

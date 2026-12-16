@@ -24,6 +24,7 @@ from chavanni.core.ingest.models import (
     PasswordRequiredError,
     compute_dedup_key,
 )
+from chavanni.core.ledger.models import is_etf_instrument
 
 PARSER_VERSION = "cas-v3"
 PAN_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
@@ -198,9 +199,18 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
                         scheme_type = scheme_type or rows[0]["type"]
                     plan_t, opt_t = _infer_plan_option(name)
                     if isin not in instruments:
+                        inst_kind = (
+                            "etf"
+                            if is_etf_instrument(
+                                kind="mutual_fund",
+                                name=name,
+                                category=scheme_type,
+                            )
+                            else "mutual_fund"
+                        )
                         instruments[isin] = ParsedInstrument(
                             instrument_key=isin,
-                            kind="mutual_fund",
+                            kind=inst_kind,
                             isin=isin,
                             amfi_code=amfi,
                             ticker=None,
@@ -301,7 +311,7 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
                 val = abs(_dec(eq.get("value")))
                 kind = (
                     "etf"
-                    if (symbol and ("BEES" in symbol or "ETF" in symbol)) or "ETF" in name.upper()
+                    if is_etf_instrument(kind="equity", name=name, ticker=symbol)
                     else "equity"
                 )
 
@@ -369,9 +379,18 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
                     scheme_type = scheme_type or rows[0]["type"]
                 plan_t, opt_t = _infer_plan_option(name)
                 if isin not in instruments:
+                    inst_kind = (
+                        "etf"
+                        if is_etf_instrument(
+                            kind="mutual_fund",
+                            name=name,
+                            category=scheme_type,
+                        )
+                        else "mutual_fund"
+                    )
                     instruments[isin] = ParsedInstrument(
                         instrument_key=isin,
-                        kind="mutual_fund",
+                        kind=inst_kind,
                         isin=isin,
                         amfi_code=amfi,
                         ticker=None,
@@ -622,9 +641,18 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                 inst_key = isin or f"MF:{amfi or re.sub(r'\s+', '_', scheme_name.upper())}"
                 plan_type, option_type = _infer_plan_option(scheme_name)
                 if inst_key not in instruments:
+                    inst_kind = (
+                        "etf"
+                        if is_etf_instrument(
+                            kind="mutual_fund",
+                            name=scheme_name,
+                            category=scheme_type,
+                        )
+                        else "mutual_fund"
+                    )
                     instruments[inst_key] = ParsedInstrument(
                         instrument_key=inst_key,
-                        kind="mutual_fund",
+                        kind=inst_kind,
                         isin=isin,
                         amfi_code=amfi,
                         ticker=None,

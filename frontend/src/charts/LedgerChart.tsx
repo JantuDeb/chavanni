@@ -10,6 +10,7 @@ export interface LedgerChartProps {
   buildOption: (tokens: ReturnType<typeof readChartTokens>) => echarts.EChartsOption;
   tableHeaders: string[];
   tableRows: Array<Array<string | number>>;
+  headerExtra?: React.ReactNode;
 }
 
 export const LedgerChart: React.FC<LedgerChartProps> = ({
@@ -20,6 +21,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
   buildOption,
   tableHeaders,
   tableRows,
+  headerExtra,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -56,16 +58,19 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
 
   return (
     <section className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-3">
-      <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">{title}</h3>
-        <button
-          type="button"
-          aria-pressed={showTable}
-          onClick={() => setShowTable((v) => !v)}
-          className="text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
-        >
-          {showTable ? `Show chart (${tableRows.length})` : "Show as table"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {headerExtra}
+          <button
+            type="button"
+            aria-pressed={showTable}
+            onClick={() => setShowTable((v) => !v)}
+            className="text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+          >
+            {showTable ? `Show chart (${tableRows.length})` : "Show as table"}
+          </button>
+        </div>
       </div>
 
       {showTable ? (
