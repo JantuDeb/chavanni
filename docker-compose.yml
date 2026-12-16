@@ -42,4 +42,4 @@ services:
     depends_on:
       web:
         condition: service_healthy
-    command: ["/usr/local/bin/supercronic", "/app/deploy/crontab"]
+    command: ["chavanni", "scheduler"]

@@ -11,6 +11,7 @@ import {
   Moon,
   MoreHorizontal,
   PieChart,
+  RefreshCw,
   Settings,
   Sun,
 } from "lucide-react";
@@ -47,6 +48,7 @@ export interface AppShellProps {
   themeMode: ThemeMode;
   onCycleTheme: () => void;
   onLogout: () => void;
+  loading?: boolean;
   rightPanel?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -85,6 +87,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   themeMode,
   onCycleTheme,
   onLogout,
+  loading = false,
   rightPanel,
   children,
 }) => {
@@ -138,7 +141,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Column + Optional Push Right Panel */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* 48px Top Scope Bar */}
-        <header className="h-[48px] px-3 sm:px-5 border-b border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] sticky top-0 z-20 flex items-center justify-between gap-2">
+        <header className="h-[48px] px-3 sm:px-5 border-b border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] sticky top-0 relative z-20 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
             <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)] hidden sm:inline">
               Scope:
@@ -195,6 +198,16 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {loading && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold"
+              >
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                <span className="hidden sm:inline">Updating…</span>
+              </span>
+            )}
             <button
               type="button"
               onClick={onTogglePrivacy}
@@ -231,6 +244,12 @@ export const AppShell: React.FC<AppShellProps> = ({
               <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
+          {loading && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--cv-accent)] animate-pulse"
+            />
+          )}
         </header>
 
         <div className="flex-1 flex min-w-0">

@@ -17,6 +17,7 @@ from chavanni.core.db.migrate import migrate
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import_with_auto_unlock
 from chavanni.core.jobs import JOBS, run_job
+from chavanni.core.scheduler import run_scheduler_loop
 from chavanni.core.secrets import list_secret_names, set_secret
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import create_mcp_token, list_mcp_tokens, revoke_mcp_token
@@ -55,6 +56,9 @@ def main(argv: list[str] | None = None) -> None:
 
     p_run = sub.add_parser("run", help="Execute a background sync or backup job")
     p_run.add_argument("job", choices=sorted(JOBS.keys()))
+
+    p_sched = sub.add_parser("scheduler", help="Run DB-backed IST cron scheduler loop for sync & backup jobs")
+    p_sched.add_argument("--poll-seconds", type=float, default=20.0)
 
     p_imp = sub.add_parser("import", help="Preview or commit a statement file")
     p_imp.add_argument("file", type=Path)
@@ -136,6 +140,12 @@ def main(argv: list[str] | None = None) -> None:
         migrate(cfg.db_path)
         res = run_job(cfg, args.job)
         print(json.dumps({"job": res.job_name, "status": res.status, "summary": res.summary}, indent=2))
+        return
+
+    if args.command == "scheduler":
+        cfg.ensure_dirs()
+        migrate(cfg.db_path)
+        run_scheduler_loop(cfg, poll_seconds=args.poll_seconds)
         return
 
     if args.command == "import":

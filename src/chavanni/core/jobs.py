@@ -84,7 +84,11 @@ def backup_database(conn: sqlite3.Connection, config: Config) -> dict[str, objec
 def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
     nav = sync_amfi_nav(conn)
     bhav = sync_nse_bhavcopy(conn)
-    return {"sync_nav": nav, "sync_bhavcopy": bhav}
+    try:
+        bench: dict[str, object] = sync_nifty_benchmark(conn)
+    except Exception as exc:
+        bench = {"error": str(exc)}
+    return {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
 
 
 JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {

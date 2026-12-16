@@ -141,11 +141,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               ratePct={data.xirr_pct}
               annualised={data.xirr_annualised}
             />
-            {data.benchmark_twr_pct !== null && (
+            {data.benchmark_twr_pct !== null ? (
               <span className="text-[12px] text-[var(--cv-ink-muted)]">
                 Nifty 50: {Number(data.benchmark_twr_pct) >= 0 ? "+" : "−"}
                 {Math.abs(Number(data.benchmark_twr_pct)).toFixed(1)}%
               </span>
+            ) : (
+              series.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--cv-ink-muted)]">
+                  <span>Nifty 50 not synced yet ·</span>
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={onSyncAll}
+                    className="text-[var(--cv-accent)] hover:underline disabled:opacity-60 font-semibold"
+                  >
+                    Sync Nifty 50
+                  </button>
+                </span>
+              )
             )}
           </div>
         </div>
@@ -166,7 +180,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? "Syncing AMFI & NSE…" : "Sync free feeds"}</span>
+            <span>{syncing ? "Syncing feeds…" : "Sync free feeds"}</span>
           </button>
         </div>
       </div>

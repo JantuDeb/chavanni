@@ -60,17 +60,18 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
         <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">{title}</h3>
         <button
           type="button"
+          aria-pressed={showTable}
           onClick={() => setShowTable((v) => !v)}
           className="text-[12px] px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
         >
-          {showTable ? "Show chart" : "Show as table"}
+          {showTable ? `Show chart (${tableRows.length})` : "Show as table"}
         </button>
       </div>
 
       {showTable ? (
-        <div className="overflow-x-auto max-h-[260px]">
+        <div className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[4px]">
           <table className="cv-ledger-table">
-            <thead>
+            <thead className="sticky top-0 z-10">
               <tr>
                 {tableHeaders.map((h, i) => (
                   <th key={h} className={i > 0 ? "num" : ""}>
@@ -80,15 +81,26 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
               </tr>
             </thead>
             <tbody>
-              {tableRows.map((row, idx) => (
-                <tr key={idx}>
-                  {row.map((cell, ci) => (
-                    <td key={ci} className={ci > 0 ? "num" : ""}>
-                      {cell}
-                    </td>
-                  ))}
+              {tableRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={tableHeaders.length}
+                    className="text-center py-6 text-[var(--cv-ink-muted)]"
+                  >
+                    No data points available for this period yet.
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                tableRows.map((row, idx) => (
+                  <tr key={idx}>
+                    {row.map((cell, ci) => (
+                      <td key={ci} className={ci > 0 ? "num" : ""}>
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

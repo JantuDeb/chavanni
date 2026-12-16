@@ -83,7 +83,88 @@ def _normalize_symbol(symbol: str) -> str:
 
 
 def _norm_header(cell: object) -> str:
-    return "_".join(str(cell or "").strip().lower().split())
+    return re.sub(r"[^a-z0-9]+", "_", str(cell or "").strip().lower()).strip("_")
+
+
+HEADER_ALIASES: dict[str, str] = {
+    "symbol": "symbol",
+    "scrip": "symbol",
+    "scrip_name": "symbol",
+    "trading_symbol": "symbol",
+    "tradingsymbol": "symbol",
+    "stock_symbol": "symbol",
+    "scheme_name": "symbol",
+    "fund_name": "symbol",
+    "security": "symbol",
+    "instrument": "symbol",
+    "trade_date": "trade_date",
+    "date": "trade_date",
+    "execution_date": "trade_date",
+    "txn_date": "trade_date",
+    "transaction_date": "trade_date",
+    "order_date": "trade_date",
+    "order_execution_time": "order_execution_time",
+    "execution_time": "order_execution_time",
+    "trade_time": "order_execution_time",
+    "order_time": "order_execution_time",
+    "trade_type": "trade_type",
+    "type": "trade_type",
+    "buy_sell": "trade_type",
+    "transaction_type": "trade_type",
+    "txn_type": "trade_type",
+    "action": "trade_type",
+    "side": "trade_type",
+    "quantity": "quantity",
+    "qty": "quantity",
+    "units": "quantity",
+    "trade_qty": "quantity",
+    "traded_qty": "quantity",
+    "price": "price",
+    "trade_price": "price",
+    "avg_price": "price",
+    "average_price": "price",
+    "rate": "price",
+    "nav": "price",
+    "execution_price": "price",
+    "isin": "isin",
+    "isin_code": "isin",
+    "exchange": "exchange",
+    "exch": "exchange",
+    "segment": "segment",
+    "market_segment": "segment",
+    "series": "series",
+    "trade_id": "trade_id",
+    "trade_no": "trade_id",
+    "trade_number": "trade_id",
+    "order_id": "order_id",
+    "order_no": "order_id",
+    "order_number": "order_id",
+}
+
+
+def _canonical_headers(cells: list[object]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for cell in cells:
+        norm = _norm_header(cell)
+        canon = HEADER_ALIASES.get(norm, norm)
+        # Keep first canonical column if duplicate alias appears later
+        if canon and canon in seen:
+            out.append("")
+            continue
+        if canon:
+            seen.add(canon)
+        out.append(canon)
+    return out
+
+
+def _is_tradebook_header(canon: list[str]) -> bool:
+    cols = {c for c in canon if c}
+    if "symbol" not in cols:
+        return False
+    if "trade_date" in cols or "order_execution_time" in cols:
+        return True
+    return "trade_type" in cols and "quantity" in cols and "price" in cols
 
 
 def _detect_client_id_in_cells(cells: list[object]) -> str | None:
@@ -113,20 +194,24 @@ def _extract_client_id_from_filename(filename: str | None) -> str | None:
     return None
 
 
-def _rows_from_csv(data: bytes) -> tuple[list[dict[str, str]], str | None, bool]:
+def _rows_from_csv(data: bytes) -> tuple[list[dict[str, str]], str | None, bool, list[str]]:
     text = data.decode("utf-8-sig", errors="replace")
     reader = csv.reader(io.StringIO(text))
     headers: list[str] | None = None
     out: list[dict[str, str]] = []
     detected_client_id: str | None = None
+    sample_rows: list[str] = []
 
     for raw in reader:
         if headers is None:
             if detected_client_id is None:
                 detected_client_id = _detect_client_id_in_cells(list(raw))
-            norm = [_norm_header(c) for c in raw]
-            if "symbol" in norm and ("trade_date" in norm or "order_execution_time" in norm):
-                headers = norm
+            non_empty = [str(c).strip() for c in raw if str(c or "").strip()]
+            if non_empty and len(sample_rows) < 3:
+                sample_rows.append(", ".join(non_empty[:8]))
+            canon = _canonical_headers(list(raw))
+            if _is_tradebook_header(canon):
+                headers = canon
             continue
         if not any(str(c).strip() for c in raw):
             continue
@@ -134,41 +219,96 @@ def _rows_from_csv(data: bytes) -> tuple[list[dict[str, str]], str | None, bool]
         if row.get("symbol"):
             out.append(row)
 
-    return out, detected_client_id, headers is not None
+    return out, detected_client_id, headers is not None, sample_rows
 
 
-def _rows_from_xlsx(data: bytes) -> tuple[list[dict[str, Any]], str | None, bool]:
+def _scan_workbook(wb: openpyxl.Workbook, *, read_only: bool) -> tuple[list[dict[str, Any]], str | None, bool, list[str], set[str]]:
+    out: list[dict[str, Any]] = []
+    detected_client_id: str | None = None
+    found_header = False
+    sample_rows: list[str] = []
+    seen_norm_tokens: set[str] = set()
+
+    for ws in wb.worksheets:
+        if read_only and hasattr(ws, "reset_dimensions"):
+            ws.reset_dimensions()
+        headers: list[str] | None = None
+        for raw in ws.iter_rows(values_only=True):
+            cells = list(raw)
+            if headers is None:
+                if detected_client_id is None:
+                    detected_client_id = _detect_client_id_in_cells(cells)
+                non_empty = [str(c).strip() for c in cells if c is not None and str(c).strip()]
+                if non_empty:
+                    for c in non_empty:
+                        seen_norm_tokens.add(_norm_header(c))
+                    if len(sample_rows) < 5:
+                        sample_rows.append(f"[{ws.title}] " + ", ".join(non_empty[:8]))
+                canon = _canonical_headers(cells)
+                if _is_tradebook_header(canon):
+                    headers = canon
+                    found_header = True
+                continue
+            if not any(cells):
+                continue
+            row = {headers[i]: cells[i] for i in range(min(len(headers), len(cells))) if headers[i]}
+            if row.get("symbol"):
+                out.append(row)
+
+    return out, detected_client_id, found_header, sample_rows, seen_norm_tokens
+
+
+def _rows_from_xlsx(data: bytes) -> tuple[list[dict[str, Any]], str | None, bool, list[str]]:
+    sheet_names: list[str] = []
     try:
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except (OSError, zipfile.BadZipFile, InvalidFileException, EOFError, ValueError, KeyError) as exc:
         raise IngestionError(f"Could not read Zerodha XLSX file: {exc}") from exc
 
-    out: list[dict[str, Any]] = []
-    detected_client_id: str | None = None
-    found_header = False
-
     try:
-        for ws in wb.worksheets:
-            headers: list[str] | None = None
-            for raw in ws.iter_rows(values_only=True):
-                cells = [c for c in raw]
-                if headers is None:
-                    if detected_client_id is None:
-                        detected_client_id = _detect_client_id_in_cells(cells)
-                    norm = [_norm_header(c) for c in cells]
-                    if "symbol" in norm and ("trade_date" in norm or "order_execution_time" in norm):
-                        headers = norm
-                        found_header = True
-                    continue
-                if not any(cells):
-                    continue
-                row = {headers[i]: cells[i] for i in range(min(len(headers), len(cells))) if headers[i]}
-                if row.get("symbol"):
-                    out.append(row)
+        sheet_names = list(wb.sheetnames)
+        out, detected_client_id, found_header, sample_rows, seen_tokens = _scan_workbook(wb, read_only=True)
     finally:
         wb.close()
 
-    return out, detected_client_id, found_header
+    if not found_header:
+        # Fallback to standard workbook mode in case sparse/custom Console XLSX XML breaks read_only streaming.
+        try:
+            wb_full = openpyxl.load_workbook(io.BytesIO(data), read_only=False, data_only=True)
+        except (OSError, zipfile.BadZipFile, InvalidFileException, EOFError, ValueError, KeyError):
+            wb_full = None
+        if wb_full is not None:
+            try:
+                sheet_names = sheet_names or list(wb_full.sheetnames)
+                out2, cid2, found2, samples2, tokens2 = _scan_workbook(wb_full, read_only=False)
+                if found2:
+                    return out2, cid2 or detected_client_id, True, samples2
+                sample_rows = samples2 or sample_rows
+                seen_tokens |= tokens2
+            finally:
+                wb_full.close()
+
+        if {"quantity_available", "average_price", "unrealized_p_l"} & seen_tokens or (
+            "present_value" in seen_tokens and "unrealized_p_l_pct" in seen_tokens
+        ):
+            raise IngestionError(
+                "This file looks like a Zerodha Holdings snapshot rather than a Tradebook. "
+                "Please export your Tradebook from Zerodha Console → Reports → Tradebook (CSV or XLSX)."
+            )
+        if ({"entry_date", "exit_date"} <= seen_tokens) or ({"buy_value", "sell_value"} <= seen_tokens):
+            raise IngestionError(
+                "This file looks like a Zerodha Tax P&L / P&L report rather than a Tradebook. "
+                "Please export your Tradebook from Zerodha Console → Reports → Tradebook (CSV or XLSX)."
+            )
+
+        diag_parts: list[str] = []
+        if sheet_names:
+            diag_parts.append(f"sheets={sheet_names}")
+        if sample_rows:
+            diag_parts.append("found rows: " + " | ".join(sample_rows[:3]))
+        return out, detected_client_id, False, diag_parts
+
+    return out, detected_client_id, found_header, sample_rows
 
 
 def parse_zerodha_tradebook(
@@ -182,13 +322,15 @@ def parse_zerodha_tradebook(
         raise IngestionError("Zerodha tradebook file is empty.")
 
     if is_xlsx:
-        rows, detected_client_id, found_header = _rows_from_xlsx(data)
+        rows, detected_client_id, found_header, diag = _rows_from_xlsx(data)
     else:
-        rows, detected_client_id, found_header = _rows_from_csv(data)
+        rows, detected_client_id, found_header, diag = _rows_from_csv(data)
 
     if not found_header:
+        extra = f" ({'; '.join(diag)})" if diag else ""
         raise IngestionError(
-            "Zerodha tradebook header row not found (expected columns: symbol, trade_date/order_execution_time, trade_type, quantity, price)."
+            "Zerodha tradebook header row not found (expected columns: symbol, "
+            f"trade_date/order_execution_time, trade_type, quantity, price).{extra}"
         )
 
     if detected_client_id is None:

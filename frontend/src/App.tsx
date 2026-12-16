@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "./api/schema";
 import { HoldingDetailPanel, ManualEventPanel } from "./components/holdings/HoldingsPanels";
 import { AppShell, type NavTab, type ThemeMode } from "./components/shell/AppShell";
@@ -46,6 +47,30 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+const TAB_LOADING_LABELS: Record<NavTab, string> = {
+  overview: "Loading portfolio & computing returns…",
+  holdings: "Loading holdings, lots & transactions…",
+  tax: "Computing capital gains & income schedules…",
+  inbox: "Loading statement imports & sync jobs…",
+  reconcile: "Comparing ledger balances against statements…",
+  overlap: "Computing fund overlap & look-through exposure…",
+  settings: "Loading settings & access configuration…",
+};
+
+const LoadingCard: React.FC<{ message: string }> = ({ message }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-8 flex flex-col items-center justify-center gap-3 text-center"
+  >
+    <RefreshCw className="w-5 h-5 text-[var(--cv-accent)] animate-spin" />
+    <div className="text-[14px] font-semibold text-[var(--cv-ink)]">{message}</div>
+    <div className="text-[12px] text-[var(--cv-ink-muted)]">
+      Calculating directly from your local SQLite ledger.
+    </div>
+  </div>
+);
+
 export const App: React.FC = () => {
   const [auth, setAuth] = useState<AuthStatusResponse | null>(null);
   const [tab, setTab] = useState<NavTab>(() => {
@@ -89,6 +114,16 @@ export const App: React.FC = () => {
   const [secretNames, setSecretNames] = useState<string[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [tabLoading, setTabLoading] = useState(false);
+  const [dataEpoch, setDataEpoch] = useState(0);
+  const [loadedTabs, setLoadedTabs] = useState<Partial<Record<NavTab, boolean>>>({});
+
+  const epochRef = useRef(0);
+  const metaEpochRef = useRef(-1);
+  const metaRef = useRef<MetaResponse | null>(null);
+  const tabKeyRef = useRef<Partial<Record<NavTab, string>>>({});
+  const inflightTabPromiseRef = useRef<Map<string, Promise<void>>>(new Map());
+  const activeLoadCountRef = useRef(0);
 
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
@@ -155,86 +190,189 @@ export const App: React.FC = () => {
     return p.toString();
   }, [selectedPan, selectedBucket]);
 
-  const refreshData = useCallback(async (signal?: AbortSignal) => {
-    if (!auth?.authenticated || auth.scope !== "full") return;
-    setBannerError(null);
-    const reqInit: RequestInit | undefined = signal ? { signal } : undefined;
-    try {
-      const m = await apiJson<MetaResponse>("/api/meta", reqInit);
-      if (signal?.aborted) return;
-      setMeta(m);
-      const fyToUse = selectedFy || m.current_fy;
-      if (!selectedFy) setSelectedFy(m.current_fy);
-
+  const fetchForTab = useCallback(
+    async (targetTab: NavTab, epoch: number, signal?: AbortSignal) => {
+      if (!auth?.authenticated || auth.scope !== "full") return;
       const qs = scopeQs();
-      const ovQs = new URLSearchParams(qs);
-      ovQs.set("period", selectedPeriod);
-
-      const [ov, hs, ltList, evList, rec, ltRes, impList, jobList, incRes, setSum, tokList, pkList, secList] = await Promise.all([
-        apiJson<OverviewResponse>(`/api/overview?${ovQs.toString()}`, reqInit),
-        apiJson<HoldingDto[]>(`/api/holdings?${qs}`, reqInit),
-        apiJson<LotDto[]>(`/api/lots?${qs}`, reqInit),
-        apiJson<RecentEventDto[]>(`/api/events?${qs}`, reqInit),
-        apiJson<ReconcileRowDto[]>(`/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`, reqInit),
-        apiJson<LookThroughResponse>(`/api/analytics/look-through?${qs}`, reqInit),
-        apiJson<ImportFileDto[]>("/api/imports", reqInit),
-        apiJson<JobRunDto[]>("/api/jobs", reqInit),
-        apiJson<IncomeResponse>(
-          `/api/income?fy=${encodeURIComponent(fyToUse)}${
-            selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
-          }`,
-          reqInit
-        ),
-        apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
-        apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
-        apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
-        apiJson<string[]>("/api/settings/secrets", reqInit),
-      ]);
-      if (signal?.aborted) return;
-
-      setOverview(ov);
-      setHoldings(hs);
-      setLots(ltList);
-      setEvents(evList);
-      setReconcileRows(rec);
-      setLookThrough(ltRes);
-      setImports(impList);
-      setJobs(jobList);
-      setIncome(incRes);
-      setSettingsSummary(setSum);
-      setMcpTokens(tokList);
-      setPasskeys(pkList);
-      setSecretNames(secList);
-
-      if (selectedPan && fyToUse) {
-        const [gRes, hRes] = await Promise.all([
-          apiJson<GainsResponse>(
-            `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`,
-            reqInit
-          ),
-          apiJson<TaxHarvestResponse>(
-            `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`,
-            reqInit
-          ),
-        ]);
-        if (signal?.aborted) return;
-        setGains(gRes);
-        setHarvest(hRes);
-      } else {
-        setGains(null);
-        setHarvest(null);
+      const provisionalFy = selectedFy || metaRef.current?.current_fy || "";
+      const provisionalSig = `${targetTab}|${epoch}|${qs}|${selectedPeriod}|${provisionalFy}`;
+      if (
+        metaEpochRef.current === epoch &&
+        metaRef.current &&
+        tabKeyRef.current[targetTab] ===
+          (targetTab === "overview"
+            ? `${epoch}|${qs}|${selectedPeriod}`
+            : targetTab === "holdings" || targetTab === "overlap"
+            ? `${epoch}|${qs}`
+            : targetTab === "tax"
+            ? `${epoch}|${selectedPan}|${provisionalFy}`
+            : targetTab === "reconcile"
+            ? `${epoch}|${selectedPan}`
+            : `${epoch}`)
+      ) {
+        return;
       }
-    } catch (err) {
-      if ((err as { name?: string })?.name === "AbortError") return;
-      setBannerError(err instanceof Error ? err.message : "Failed to load portfolio data");
-    }
-  }, [auth, scopeQs, selectedPeriod, selectedPan, selectedFy]);
+
+      const existingPromise = inflightTabPromiseRef.current.get(provisionalSig);
+      if (existingPromise && !signal) {
+        await existingPromise;
+        return;
+      }
+
+      const run = async () => {
+        setBannerError(null);
+        activeLoadCountRef.current += 1;
+        setTabLoading(true);
+        const reqInit: RequestInit | undefined = signal ? { signal } : undefined;
+        try {
+          let m = metaRef.current;
+          if (!m || metaEpochRef.current !== epoch) {
+            m = await apiJson<MetaResponse>("/api/meta", reqInit);
+            if (signal?.aborted) return;
+            metaRef.current = m;
+            metaEpochRef.current = epoch;
+            setMeta(m);
+          }
+
+          const fyToUse = selectedFy || m.current_fy;
+          if (!selectedFy) setSelectedFy(m.current_fy);
+
+          const tabSig =
+            targetTab === "overview"
+              ? `${epoch}|${qs}|${selectedPeriod}`
+              : targetTab === "holdings" || targetTab === "overlap"
+              ? `${epoch}|${qs}`
+              : targetTab === "tax"
+              ? `${epoch}|${selectedPan}|${fyToUse}`
+              : targetTab === "reconcile"
+              ? `${epoch}|${selectedPan}`
+              : `${epoch}`;
+
+          if (tabKeyRef.current[targetTab] !== tabSig) {
+            if (targetTab === "overview") {
+              const ovQs = new URLSearchParams(qs);
+              ovQs.set("period", selectedPeriod);
+              const ov = await apiJson<OverviewResponse>(
+                `/api/overview?${ovQs.toString()}`,
+                reqInit
+              );
+              if (signal?.aborted) return;
+              setOverview(ov);
+            } else if (targetTab === "holdings") {
+              const [hs, ltList, evList] = await Promise.all([
+                apiJson<HoldingDto[]>(`/api/holdings?${qs}`, reqInit),
+                apiJson<LotDto[]>(`/api/lots?${qs}`, reqInit),
+                apiJson<RecentEventDto[]>(`/api/events?${qs}`, reqInit),
+              ]);
+              if (signal?.aborted) return;
+              setHoldings(hs);
+              setLots(ltList);
+              setEvents(evList);
+            } else if (targetTab === "tax") {
+              const incPromise = apiJson<IncomeResponse>(
+                `/api/income?fy=${encodeURIComponent(fyToUse)}${
+                  selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
+                }`,
+                reqInit
+              );
+              if (selectedPan && fyToUse) {
+                const [incRes, gRes, hRes] = await Promise.all([
+                  incPromise,
+                  apiJson<GainsResponse>(
+                    `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(
+                      selectedPan
+                    )}`,
+                    reqInit
+                  ),
+                  apiJson<TaxHarvestResponse>(
+                    `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(
+                      selectedPan
+                    )}`,
+                    reqInit
+                  ),
+                ]);
+                if (signal?.aborted) return;
+                setIncome(incRes);
+                setGains(gRes);
+                setHarvest(hRes);
+              } else {
+                const incRes = await incPromise;
+                if (signal?.aborted) return;
+                setIncome(incRes);
+                setGains(null);
+                setHarvest(null);
+              }
+            } else if (targetTab === "inbox") {
+              const [impList, jobList] = await Promise.all([
+                apiJson<ImportFileDto[]>("/api/imports", reqInit),
+                apiJson<JobRunDto[]>("/api/jobs", reqInit),
+              ]);
+              if (signal?.aborted) return;
+              setImports(impList);
+              setJobs(jobList);
+            } else if (targetTab === "reconcile") {
+              const rec = await apiJson<ReconcileRowDto[]>(
+                `/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`,
+                reqInit
+              );
+              if (signal?.aborted) return;
+              setReconcileRows(rec);
+            } else if (targetTab === "overlap") {
+              const ltRes = await apiJson<LookThroughResponse>(
+                `/api/analytics/look-through?${qs}`,
+                reqInit
+              );
+              if (signal?.aborted) return;
+              setLookThrough(ltRes);
+            } else if (targetTab === "settings") {
+              const [setSum, tokList, pkList, secList, jobList] = await Promise.all([
+                apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
+                apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
+                apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
+                apiJson<string[]>("/api/settings/secrets", reqInit),
+                apiJson<JobRunDto[]>("/api/jobs", reqInit),
+              ]);
+              if (signal?.aborted) return;
+              setSettingsSummary(setSum);
+              setMcpTokens(tokList);
+              setPasskeys(pkList);
+              setSecretNames(secList);
+              setJobs(jobList);
+            }
+
+            tabKeyRef.current[targetTab] = tabSig;
+          }
+
+          setLoadedTabs((prev) => (prev[targetTab] ? prev : { ...prev, [targetTab]: true }));
+        } catch (err) {
+          if ((err as { name?: string })?.name === "AbortError") return;
+          setBannerError(err instanceof Error ? err.message : "Failed to load portfolio data");
+        } finally {
+          inflightTabPromiseRef.current.delete(provisionalSig);
+          activeLoadCountRef.current = Math.max(0, activeLoadCountRef.current - 1);
+          setTabLoading(activeLoadCountRef.current > 0);
+        }
+      };
+
+      const p = run();
+      inflightTabPromiseRef.current.set(provisionalSig, p);
+      await p;
+    },
+    [auth, scopeQs, selectedPeriod, selectedPan, selectedFy]
+  );
+
+  const refreshData = useCallback(async () => {
+    const nextEpoch = epochRef.current + 1;
+    epochRef.current = nextEpoch;
+    setDataEpoch(nextEpoch);
+    await fetchForTab(tab, nextEpoch);
+  }, [fetchForTab, tab]);
 
   useEffect(() => {
     const ac = new AbortController();
-    refreshData(ac.signal);
+    fetchForTab(tab, dataEpoch, ac.signal);
     return () => ac.abort();
-  }, [refreshData]);
+  }, [fetchForTab, tab, dataEpoch]);
 
   useEffect(() => {
     if (!auth?.authenticated || selectedInstrumentId === null) {
@@ -251,7 +389,7 @@ export const App: React.FC = () => {
         if ((err as { name?: string })?.name !== "AbortError") setHoldingDetail(null);
       });
     return () => ac.abort();
-  }, [auth, selectedInstrumentId, selectedPan, holdings]);
+  }, [auth, selectedInstrumentId, selectedPan, dataEpoch]);
 
   if (auth === null) {
     return (
@@ -333,6 +471,15 @@ export const App: React.FC = () => {
         try {
           await fetch("/api/auth/logout", { method: "POST" });
         } finally {
+          epochRef.current = 0;
+          metaEpochRef.current = -1;
+          metaRef.current = null;
+          tabKeyRef.current = {};
+          inflightTabPromiseRef.current.clear();
+          activeLoadCountRef.current = 0;
+          setDataEpoch(0);
+          setLoadedTabs({});
+          setTabLoading(false);
           setMeta(null);
           setOverview(null);
           setHoldings([]);
@@ -354,6 +501,7 @@ export const App: React.FC = () => {
           await loadAuth();
         }
       }}
+      loading={tabLoading}
       rightPanel={activeRightPanel}
     >
       {bannerError && (
@@ -365,147 +513,155 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {tab === "overview" && overview && (
-        <OverviewPage
-          data={overview}
-          privacy={privacy}
-          themeKey={resolvedTheme}
-          syncing={syncing}
-          onNavigate={(nextTab, extra) => {
-            if (extra?.pan) setSelectedPan(extra.pan);
-            if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
-            setTab(nextTab);
-          }}
-          onDismissNote={async (noteKey, action) => {
-            try {
-              await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action, snooze_days: 14 }),
-              });
-              await refreshData();
-            } catch (e) {
-              setBannerError(e instanceof Error ? e.message : "Failed to update note");
-            }
-          }}
-          onSyncAll={async () => {
-            setSyncing(true);
-            try {
-              await apiJson("/api/jobs/sync-all/run", { method: "POST" });
-              await refreshData();
-            } catch (e) {
-              setBannerError(e instanceof Error ? e.message : "Sync failed");
-            } finally {
-              setSyncing(false);
-            }
-          }}
-        />
-      )}
+      {!loadedTabs[tab] ? (
+        <LoadingCard message={TAB_LOADING_LABELS[tab]} />
+      ) : (
+        <>
+          {tab === "overview" && overview && (
+            <OverviewPage
+              data={overview}
+              privacy={privacy}
+              themeKey={resolvedTheme}
+              syncing={syncing}
+              onNavigate={(nextTab, extra) => {
+                if (extra?.pan) setSelectedPan(extra.pan);
+                if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
+                setTab(nextTab);
+              }}
+              onDismissNote={async (noteKey, action) => {
+                try {
+                  await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action, snooze_days: 14 }),
+                  });
+                  await refreshData();
+                } catch (e) {
+                  setBannerError(e instanceof Error ? e.message : "Failed to update note");
+                }
+              }}
+              onSyncAll={async () => {
+                setSyncing(true);
+                try {
+                  await apiJson("/api/jobs/sync-all/run", { method: "POST" });
+                  await refreshData();
+                } catch (e) {
+                  setBannerError(e instanceof Error ? e.message : "Sync failed");
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+            />
+          )}
 
-      {tab === "holdings" && (
-        <HoldingsPage
-          holdings={holdings}
-          lots={lots}
-          events={events}
-          selectedPan={selectedPan}
-          privacy={privacy}
-          onSelectInstrument={(id) => {
-            setManualPanelOpen(false);
-            setSelectedInstrumentId(id);
-          }}
-          onOpenManualPanel={() => {
-            setSelectedInstrumentId(null);
-            setManualPanelOpen(true);
-          }}
-          onOpenInbox={() => {
-            setSelectedInstrumentId(null);
-            setManualPanelOpen(false);
-            setTab("inbox");
-          }}
-        />
-      )}
+          {tab === "holdings" && (
+            <HoldingsPage
+              holdings={holdings}
+              lots={lots}
+              events={events}
+              selectedPan={selectedPan}
+              privacy={privacy}
+              onSelectInstrument={(id) => {
+                setManualPanelOpen(false);
+                setSelectedInstrumentId(id);
+              }}
+              onOpenManualPanel={() => {
+                setSelectedInstrumentId(null);
+                setManualPanelOpen(true);
+              }}
+              onOpenInbox={() => {
+                setSelectedInstrumentId(null);
+                setManualPanelOpen(false);
+                setTab("inbox");
+              }}
+            />
+          )}
 
-      {tab === "tax" && (
-        <TaxPage
-          pans={pans}
-          selectedPan={selectedPan}
-          onSelectPan={setSelectedPan}
-          availableFys={meta?.available_fys || ["2026-27"]}
-          selectedFy={selectedFy || meta?.current_fy || "2026-27"}
-          onSelectFy={setSelectedFy}
-          gains={gains}
-          harvest={harvest}
-          income={income}
-          privacy={privacy}
-          themeKey={resolvedTheme}
-        />
-      )}
+          {tab === "tax" && (
+            <TaxPage
+              pans={pans}
+              selectedPan={selectedPan}
+              onSelectPan={setSelectedPan}
+              availableFys={meta?.available_fys || ["2026-27"]}
+              selectedFy={selectedFy || meta?.current_fy || "2026-27"}
+              onSelectFy={setSelectedFy}
+              gains={gains}
+              harvest={harvest}
+              income={income}
+              privacy={privacy}
+              themeKey={resolvedTheme}
+            />
+          )}
 
-      {tab === "inbox" && (
-        <InboxPage
-          imports={imports}
-          jobs={jobs}
-          pans={pans}
-          accounts={meta?.accounts || []}
-          privacy={privacy}
-          onPreview={async (fd) =>
-            apiJson<ImportPreviewResponse>("/api/imports/preview", {
-              method: "POST",
-              body: fd,
-            })
-          }
-          onCommit={async (
-            token,
-            panConfirmations,
-            includeConflicts,
-            conflictResolutions,
-            accountOverrides
-          ) => {
-            const res = await apiJson<{
-              inserted_events: number;
-              skipped_duplicates: number;
-              inserted_snapshots: number;
-            }>("/api/imports/commit", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                preview_token: token,
-                pan_confirmations: panConfirmations,
-                include_conflicts: includeConflicts,
-                conflict_resolutions: conflictResolutions,
-                account_overrides: accountOverrides,
-              }),
-            });
-            await refreshData();
-            return res;
-          }}
-          onReverseImport={async (id) => {
-            await apiJson(`/api/imports/${id}/reverse`, { method: "POST" });
-            await refreshData();
-          }}
-          onRunJob={async (jobName) => {
-            await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
-            await refreshData();
-          }}
-        />
-      )}
+          {tab === "inbox" && (
+            <InboxPage
+              imports={imports}
+              jobs={jobs}
+              pans={pans}
+              accounts={meta?.accounts || []}
+              privacy={privacy}
+              onPreview={async (fd) =>
+                apiJson<ImportPreviewResponse>("/api/imports/preview", {
+                  method: "POST",
+                  body: fd,
+                })
+              }
+              onCommit={async (
+                token,
+                panConfirmations,
+                includeConflicts,
+                conflictResolutions,
+                accountOverrides,
+                skipRefresh
+              ) => {
+                const res = await apiJson<{
+                  inserted_events: number;
+                  skipped_duplicates: number;
+                  inserted_snapshots: number;
+                }>("/api/imports/commit", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    preview_token: token,
+                    pan_confirmations: panConfirmations,
+                    include_conflicts: includeConflicts,
+                    conflict_resolutions: conflictResolutions,
+                    account_overrides: accountOverrides,
+                  }),
+                });
+                if (!skipRefresh) {
+                  await refreshData();
+                }
+                return res;
+              }}
+              onBatchComplete={refreshData}
+              onReverseImport={async (id) => {
+                await apiJson(`/api/imports/${id}/reverse`, { method: "POST" });
+                await refreshData();
+              }}
+              onRunJob={async (jobName) => {
+                await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+                await refreshData();
+              }}
+            />
+          )}
 
-      {tab === "reconcile" && (
-        <ReconcilePage
-          rows={reconcileRows}
-          privacy={privacy}
-          onFixOpeningLot={(row) => {
-            setSelectedInstrumentId(row.instrument_id);
-            setTab("holdings");
-          }}
-        />
-      )}
+          {tab === "reconcile" && (
+            <ReconcilePage
+              rows={reconcileRows}
+              privacy={privacy}
+              onFixOpeningLot={(row) => {
+                setSelectedInstrumentId(row.instrument_id);
+                setTab("holdings");
+              }}
+            />
+          )}
 
-      {tab === "overlap" && lookThrough && (
-        <OverlapRiskPage data={lookThrough} privacy={privacy} themeKey={resolvedTheme} />
-      )}
+          {tab === "overlap" && lookThrough && (
+            <OverlapRiskPage data={lookThrough} privacy={privacy} themeKey={resolvedTheme} />
+          )}
 
-      {tab === "settings" && (
+          {tab === "settings" && (
         <SettingsPage
           summary={settingsSummary}
           mcpTokens={mcpTokens}
@@ -568,6 +724,18 @@ export const App: React.FC = () => {
             });
             await refreshData();
           }}
+          onUpdateSchedule={async (jobName, enabled, cron) => {
+            await apiJson(`/api/settings/schedules/${encodeURIComponent(jobName)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled, cron }),
+            });
+            await refreshData();
+          }}
+          onRunJob={async (jobName) => {
+            await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+            await refreshData();
+          }}
           onRunBackup={async () => {
             await apiJson("/api/jobs/backup/run", { method: "POST" });
             await refreshData();
@@ -578,6 +746,8 @@ export const App: React.FC = () => {
           }}
           onRefresh={refreshData}
         />
+          )}
+        </>
       )}
     </AppShell>
   );

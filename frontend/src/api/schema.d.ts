@@ -548,6 +548,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/schedules/{job_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Job Schedule */
+        put: operations["put_job_schedule_api_settings_schedules__job_name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/preferences": {
         parameters: {
             query?: never;
@@ -1756,6 +1773,38 @@ export interface components {
             /** Link Label */
             link_label: string;
         };
+        /** ScheduleUpdateRequest */
+        ScheduleUpdateRequest: {
+            /** Enabled */
+            enabled: boolean;
+            /** Cron */
+            cron: string;
+        };
+        /** ScheduledJobDto */
+        ScheduledJobDto: {
+            /** Job Name */
+            job_name: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Cron */
+            cron: string;
+            /** Timezone */
+            timezone: string;
+            /** Next Run At */
+            next_run_at?: string | null;
+            /** Last Status */
+            last_status?: string | null;
+            /** Last Started At */
+            last_started_at?: string | null;
+            /** Last Finished At */
+            last_finished_at?: string | null;
+            /** Last Error */
+            last_error?: string | null;
+        };
         /** SecretSetRequest */
         SecretSetRequest: {
             /** Name */
@@ -1787,6 +1836,8 @@ export interface components {
             dismissed_notes_count: number;
             /** Backups */
             backups: components["schemas"]["BackupFileDto"][];
+            /** Scheduled Jobs */
+            scheduled_jobs?: components["schemas"]["ScheduledJobDto"][];
         };
         /** TaxHarvestResponse */
         TaxHarvestResponse: {
@@ -2844,6 +2895,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSummaryResponse"];
+                };
+            };
+        };
+    };
+    put_job_schedule_api_settings_schedules__job_name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledJobDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

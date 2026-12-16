@@ -221,6 +221,8 @@ class Ledger:
     snapshots: list[StatementSnapshot]
     mf_holdings: dict[int, list[MfHoldingRow]]
     import_latest_dates: dict[str, date]
+    # Derived read-only indexes (price date lists, events by instrument) built lazily.
+    memo: dict[Any, Any] = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass(slots=True)

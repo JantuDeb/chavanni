@@ -9,7 +9,7 @@ from decimal import Decimal
 from chavanni.core.analytics.lookthrough import LookThroughReport, compute_look_through
 from chavanni.core.config import Config
 from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, indian_fy, replay_lots
-from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger
+from chavanni.core.ledger.models import ZERO, HoldingSummary, Ledger, ReplayResult
 from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
 
 
@@ -39,10 +39,11 @@ def compute_risk_notes(
     pan: str | None = None,
     holdings_list: list[HoldingSummary] | None = None,
     lookthrough: LookThroughReport | None = None,
+    replay: ReplayResult | None = None,
 ) -> list[RiskNote]:
     """Generate concise, actionable margin notes for the Overview screen."""
     today = ledger.as_of
-    rep = replay_lots(ledger)
+    rep = replay if replay is not None else replay_lots(ledger)
     h_list = holdings_list if holdings_list is not None else compute_holdings(ledger, rep, pan=pan)
     lt = lookthrough if lookthrough is not None else compute_look_through(ledger, pan=pan, holdings_list=h_list)
     notes: list[RiskNote] = []

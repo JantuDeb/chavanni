@@ -8,8 +8,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from chavanni.core.ledger.engine import CASH_LEDGER_KINDS, latest_price, replay_lots
-from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger
+from chavanni.core.ledger.engine import (
+    CASH_LEDGER_KINDS,
+    latest_price,
+    replay_checkpoints,
+)
+from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger, LedgerEvent
 
 INFLOW_TYPES = frozenset(
     {
@@ -150,6 +154,17 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
     )
 
 
+def _events_for_instrument(ledger: Ledger, instrument_id: int) -> list[LedgerEvent]:
+    idx = ledger.memo.get("events_by_inst")
+    if idx is None:
+        built: dict[int, list[LedgerEvent]] = defaultdict(list)
+        for ev in ledger.events:
+            built[ev.instrument_id].append(ev)
+        idx = dict(built)
+        ledger.memo["events_by_inst"] = idx
+    return idx.get(instrument_id, [])
+
+
 def portfolio_cashflows(
     ledger: Ledger,
     *,
@@ -164,7 +179,8 @@ def portfolio_cashflows(
     cutoff = end_date or ledger.as_of
     cfs: list[tuple[date, Decimal]] = []
 
-    for ev in ledger.events:
+    source = ledger.events if instrument_id is None else _events_for_instrument(ledger, instrument_id)
+    for ev in source:
         if ev.trade_date > cutoff:
             continue
         if start_date and ev.trade_date < start_date:
@@ -218,48 +234,71 @@ def _portfolio_value_on(
     bucket: str | None = None,
 ) -> tuple[Decimal, Decimal]:
     """Return (market_value, net_invested) on `target_date`."""
-    rep = replay_lots(ledger, as_of=target_date)
-    total_val = ZERO
-    total_cost = ZERO
+    return _portfolio_values_on_dates(ledger, [target_date], pan=pan, bucket=bucket)[0]
 
-    trade_px_on_date: dict[int, Decimal] = {}
+
+def _portfolio_values_on_dates(
+    ledger: Ledger,
+    dates: list[date],
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> list[tuple[Decimal, Decimal]]:
+    """Return (market_value, net_invested) for each sorted unique date using ONE replay pass."""
+    if not dates:
+        return []
+    cps = replay_checkpoints(ledger, dates)
+
+    date_set = set(dates)
+    trade_px: dict[date, dict[int, Decimal]] = defaultdict(dict)
     for ev in ledger.events:
-        if ev.trade_date == target_date and ev.price > ZERO:
+        if ev.trade_date in date_set and ev.price > ZERO:
             acc = ledger.accounts.get(ev.account_id)
             if acc is None or acc.status == "superseded":
                 continue
             if pan and acc.owner_pan != pan:
                 continue
-            trade_px_on_date[ev.instrument_id] = ev.price
+            trade_px[ev.trade_date][ev.instrument_id] = ev.price
 
-    for lot in rep.open_lots:
-        if pan and lot.owner_pan != pan:
-            continue
-        if lot.remaining_units <= ZERO:
-            continue
-        inst = ledger.instruments[lot.instrument_id]
-        if bucket and bucket != "all" and inst.bucket != bucket:
-            continue
-        cost = lot.remaining_cost + lot.remaining_fees
-        total_cost += cost
-        pt = latest_price(ledger, lot.instrument_id, target_date, max_step_back_days=45)
-        if pt is not None:
-            total_val += lot.remaining_units * pt.price
-        elif lot.instrument_id in trade_px_on_date:
-            total_val += lot.remaining_units * trade_px_on_date[lot.instrument_id]
-        else:
-            total_val += cost
-
-    for (_, inst_id), state in rep.cash_balances.items():
-        if pan and state.owner_pan != pan:
+    scoped: list[tuple[int, list]] = []
+    for (acc_id, inst_id), series in cps.items():
+        acc = ledger.accounts.get(acc_id)
+        if acc is None or (pan and acc.owner_pan != pan):
             continue
         inst = ledger.instruments[inst_id]
         if bucket and bucket != "all" and inst.bucket != bucket:
             continue
-        total_val += state.balance
-        total_cost += state.total_contributions - state.total_withdrawals
+        scoped.append((inst_id, series))
 
-    return total_val, total_cost
+    out: list[tuple[Decimal, Decimal]] = []
+    for i, d in enumerate(dates):
+        total_val = ZERO
+        total_cost = ZERO
+        px_cache: dict[int, Decimal | None] = {}
+        for inst_id, series in scoped:
+            units, cost, cash_val = series[i]
+            if cash_val is not None:
+                total_val += cash_val
+                total_cost += cost
+                continue
+            if units <= ZERO:
+                continue
+            total_cost += cost
+            if inst_id not in px_cache:
+                pt = latest_price(ledger, inst_id, d, max_step_back_days=45)
+                px_cache[inst_id] = pt.price if pt is not None else trade_px.get(d, {}).get(inst_id)
+            px = px_cache[inst_id]
+            total_val += units * px if px is not None else cost
+        out.append((total_val, total_cost))
+    return out
+
+
+def _downsample(points: list[TwrPoint], max_points: int) -> list[TwrPoint]:
+    if max_points < 2 or len(points) <= max_points:
+        return points
+    step = (len(points) - 1) / (max_points - 1)
+    idxs = sorted({round(i * step) for i in range(max_points)} | {0, len(points) - 1})
+    return [points[i] for i in idxs]
 
 
 def _benchmark_instrument_id(ledger: Ledger) -> int | None:
@@ -293,8 +332,13 @@ def twr_and_series(
     *,
     pan: str | None = None,
     bucket: str | None = None,
+    max_points: int | None = None,
 ) -> TwrSeries:
-    """Compute chain-linked TWR across cashflow boundaries and compare against Nifty 50."""
+    """Compute chain-linked TWR across cashflow boundaries and compare against Nifty 50.
+
+    `max_points` only thins the returned chart series; the headline TWR always uses every
+    cashflow boundary.
+    """
     # Group external cashflows by date
     flows_by_date: dict[date, Decimal] = defaultdict(Decimal)
     first_event_date: date | None = None
@@ -354,9 +398,10 @@ def twr_and_series(
     cumulative_factor = Decimal("1")
     prev_val = ZERO
     points: list[TwrPoint] = []
+    values = _portfolio_values_on_dates(ledger, dates, pan=pan, bucket=bucket)
 
     for i, d in enumerate(dates):
-        val, inv = _portfolio_value_on(ledger, d, pan=pan, bucket=bucket)
+        val, inv = values[i]
         if i > 0:
             net_flow = flows_by_date.get(d, ZERO)
             if prev_val > ZERO:
@@ -413,5 +458,5 @@ def twr_and_series(
         twr_pct=headline_twr,
         annualised=annualised,
         benchmark_twr_pct=bench_headline,
-        points=points,
+        points=_downsample(points, max_points) if max_points else points,
     )

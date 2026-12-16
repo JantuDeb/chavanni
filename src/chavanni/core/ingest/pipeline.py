@@ -101,13 +101,34 @@ def detect_and_parse(
     if lower_name.endswith(".xlsx"):
         return parse_zerodha_tradebook(raw_bytes, is_xlsx=True, filename=filename)
 
+    if lower_name.endswith(".xls"):
+        if raw_bytes[:4] == b"PK\x03\x04":
+            return parse_zerodha_tradebook(raw_bytes, is_xlsx=True, filename=filename)
+        raise IngestionError(
+            "Legacy .xls format is not supported directly. Please download/save as .xlsx or .csv from Zerodha Console."
+        )
+
     if lower_name.endswith(".dpc9") or raw_bytes.lstrip(b"\xef\xbb\xbf \t\r\n")[:3] == b"01~":
         return parse_cdsl_dpc9(raw_bytes)
 
     if lower_name.endswith(".csv") or lower_name.endswith(".txt"):
         head = raw_bytes[:32768].decode("utf-8-sig", errors="replace").lower()
-        if "symbol" in head and ("trade_date" in head or "order_execution_time" in head) and (
-            "trade_type" in head or "trade_id" in head
+        if (
+            ("symbol" in head or "trading symbol" in head or "scrip" in head)
+            and (
+                "trade_date" in head
+                or "trade date" in head
+                or "trade-date" in head
+                or "order_execution_time" in head
+                or "execution time" in head
+            )
+            and (
+                "trade_type" in head
+                or "trade type" in head
+                or "buy/sell" in head
+                or "trade_id" in head
+                or "trade id" in head
+            )
         ):
             return parse_zerodha_tradebook(raw_bytes, is_xlsx=False, filename=filename)
         if _is_cdsl_csv_head(head):

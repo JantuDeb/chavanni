@@ -319,6 +319,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
             href={`/api/income.csv?fy=${encodeURIComponent(selectedFy)}${
               selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
             }`}
+            download={`chavanni_income_${selectedFy}.csv`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
           >
             <Download className="w-3.5 h-3.5" />
@@ -327,6 +328,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         ) : (
           <a
             href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan=${encodeURIComponent(selectedPan)}`}
+            download={`chavanni_schedule_112a_${selectedFy}.csv`}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
           >
             <Download className="w-3.5 h-3.5" />

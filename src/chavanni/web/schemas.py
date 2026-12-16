@@ -587,6 +587,25 @@ class BackupFileDto(BaseModel):
     modified_at: str
 
 
+class ScheduledJobDto(BaseModel):
+    job_name: str
+    label: str
+    description: str
+    enabled: bool
+    cron: str
+    timezone: str
+    next_run_at: str | None = None
+    last_status: str | None = None
+    last_started_at: str | None = None
+    last_finished_at: str | None = None
+    last_error: str | None = None
+
+
+class ScheduleUpdateRequest(BaseModel):
+    enabled: bool
+    cron: str
+
+
 class SettingsSummaryResponse(BaseModel):
     db_path: str
     schema_version: int
@@ -598,6 +617,7 @@ class SettingsSummaryResponse(BaseModel):
     preferences: dict[str, str]
     dismissed_notes_count: int
     backups: list[BackupFileDto]
+    scheduled_jobs: list[ScheduledJobDto] = Field(default_factory=list)
 
 
 class PreferencesUpdateRequest(BaseModel):

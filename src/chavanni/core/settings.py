@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from chavanni.core.db.connect import write_tx
+from chavanni.core.scheduler import SCHEDULED_JOBS, scheduler_setting_keys, validate_cron
 
 DEFAULT_SETTINGS: dict[str, str] = {
     "mcp_http_enabled": "true",
@@ -17,6 +18,10 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "staleness_nav_days": "3",
     "staleness_bhavcopy_days": "4",
 }
+for _spec in SCHEDULED_JOBS:
+    _en_k, _cron_k = scheduler_setting_keys(_spec)
+    DEFAULT_SETTINGS[_en_k] = _spec.default_enabled
+    DEFAULT_SETTINGS[_cron_k] = _spec.default_cron
 
 ALLOWED_SETTING_KEYS = frozenset(DEFAULT_SETTINGS.keys())
 
@@ -42,7 +47,7 @@ def set_app_settings(conn: sqlite3.Connection, updates: Mapping[str, str]) -> di
             if k not in ALLOWED_SETTING_KEYS:
                 raise ValueError(f"Unsupported setting key '{k}'.")
             clean = str(v).strip()
-            if k == "mcp_http_enabled":
+            if k == "mcp_http_enabled" or k.endswith("_enabled"):
                 low = clean.lower()
                 if low in ("1", "true", "yes", "on"):
                     clean = "true"
@@ -50,8 +55,10 @@ def set_app_settings(conn: sqlite3.Connection, updates: Mapping[str, str]) -> di
                     clean = "false"
                 else:
                     raise ValueError(
-                        "Setting 'mcp_http_enabled' must be boolean ('true' or 'false')."
+                        f"Setting '{k}' must be boolean ('true' or 'false')."
                     )
+            elif k.endswith("_cron"):
+                clean = validate_cron(clean)
             else:
                 days = int(clean)
                 if days < 1 or days > 3650:

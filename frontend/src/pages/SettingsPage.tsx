@@ -1,10 +1,12 @@
 import {
   Check,
+  Clock,
   Copy,
   Database,
   KeyRound,
   Lock,
   Network,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -37,10 +39,22 @@ export interface SettingsPageProps {
   onDeletePasskey: (id: number) => Promise<void>;
   onSaveSecret: (name: string, value: string) => Promise<void>;
   onDeleteSecret: (name: string) => Promise<void>;
+  onUpdateSchedule: (jobName: string, enabled: boolean, cron: string) => Promise<void>;
+  onRunJob: (jobName: string) => Promise<void>;
   onRunBackup: () => Promise<void>;
   onResetNotes: () => Promise<void>;
   onRefresh: () => Promise<void>;
 }
+
+const CRON_PRESETS: Array<{ label: string; value: string }> = [
+  { label: "Daily 03:30 IST", value: "30 3 * * *" },
+  { label: "Daily 23:30 IST", value: "30 23 * * *" },
+  { label: "Weekdays 19:00 IST", value: "0 19 * * 1-5" },
+  { label: "Weekdays 23:45 IST", value: "45 23 * * 1-5" },
+  { label: "Every 6 hours", value: "0 */6 * * *" },
+  { label: "Weekly Sun 04:00 IST", value: "0 4 * * 0" },
+  { label: "Monthly 15th 06:00 IST", value: "0 6 15 * *" },
+];
 
 function bufferToBase64url(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -77,6 +91,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onDeletePasskey,
   onSaveSecret,
   onDeleteSecret,
+  onUpdateSchedule,
+  onRunJob,
   onRunBackup,
   onResetNotes,
   onRefresh,
@@ -97,13 +113,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [secretName, setSecretName] = useState("cas_password_primary");
   const [secretVal, setSecretVal] = useState("");
 
-  // System preferences draft
+  // System preferences & scheduler draft
   const [prefDraft, setPrefDraft] = useState<Record<string, string>>({});
+  const [cronDraft, setCronDraft] = useState<Record<string, string>>({});
+  const [schedBusyJob, setSchedBusyJob] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (summary?.preferences) {
       setPrefDraft(summary.preferences);
+    }
+    if (summary?.scheduled_jobs) {
+      const nextCron: Record<string, string> = {};
+      for (const j of summary.scheduled_jobs) {
+        nextCron[j.job_name] = j.cron;
+      }
+      setCronDraft(nextCron);
     }
   }, [summary]);
 
@@ -195,7 +220,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             "run",
             "--directory",
             summary?.mcp_stdio_command.split("--directory ")[1]?.split(" chavanni")[0] ||
-              "/home/shantanu/dev/chavanni",
+              "/path/to/chavanni",
             "chavanni",
             "mcp",
           ],
@@ -789,6 +814,207 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {/* 4. System & Backups */}
       {subTab === "system" && (
         <div className="space-y-4">
+          {/* Scheduled Sync & Backup Jobs */}
+          <div className="border border-[var(--cv-rule-strong)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-[var(--cv-accent)]" />
+                  <span>Scheduled Sync &amp; Backup Jobs (IST)</span>
+                </h2>
+                <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
+                  Toggle automated jobs or customize their 5-field cron schedules (Asia/Kolkata).
+                  Changes apply live to <span className="font-mono-code">chavanni scheduler</span>{" "}
+                  with no container restart required.
+                </p>
+              </div>
+            </div>
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Enabled</th>
+                    <th>Schedule (IST cron)</th>
+                    <th>Next run (IST)</th>
+                    <th>Last run</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(summary?.scheduled_jobs || []).map((job) => {
+                    const draft = cronDraft[job.job_name] ?? job.cron;
+                    const dirty = draft.trim() !== job.cron;
+                    const presetValue = CRON_PRESETS.some((p) => p.value === draft.trim())
+                      ? draft.trim()
+                      : "__custom__";
+                    const isBusy = schedBusyJob === job.job_name;
+                    return (
+                      <tr key={job.job_name}>
+                        <td>
+                          <div className="font-semibold text-[13px]">{job.label}</div>
+                          <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                            {job.description}
+                          </div>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            aria-pressed={job.enabled}
+                            onClick={async () => {
+                              setSchedBusyJob(job.job_name);
+                              setErrMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                await onUpdateSchedule(job.job_name, !job.enabled, job.cron);
+                                setStatusMsg(
+                                  `${job.label} ${!job.enabled ? "enabled" : "paused"}.`
+                                );
+                              } catch (err) {
+                                setErrMsg(
+                                  err instanceof Error ? err.message : "Failed to update schedule"
+                                );
+                              } finally {
+                                setSchedBusyJob(null);
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-[4px] border text-[12px] font-semibold disabled:opacity-50 ${
+                              job.enabled
+                                ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                                : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
+                            }`}
+                          >
+                            {job.enabled ? "Enabled" : "Paused"}
+                          </button>
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              aria-label={`Preset schedule for ${job.label}`}
+                              value={presetValue}
+                              onChange={(e) => {
+                                if (e.target.value !== "__custom__") {
+                                  setCronDraft({ ...cronDraft, [job.job_name]: e.target.value });
+                                }
+                              }}
+                              className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                            >
+                              {CRON_PRESETS.map((p) => (
+                                <option key={p.value} value={p.value}>
+                                  {p.label}
+                                </option>
+                              ))}
+                              <option value="__custom__">Custom cron</option>
+                            </select>
+                            <input
+                              type="text"
+                              aria-label={`Cron expression for ${job.label}`}
+                              value={draft}
+                              onChange={(e) =>
+                                setCronDraft({ ...cronDraft, [job.job_name]: e.target.value })
+                              }
+                              className="w-32 px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
+                            />
+                            {dirty && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setSchedBusyJob(job.job_name);
+                                  setErrMsg(null);
+                                  setStatusMsg(null);
+                                  try {
+                                    await onUpdateSchedule(job.job_name, job.enabled, draft);
+                                    setStatusMsg(`Saved schedule for ${job.label}.`);
+                                  } catch (err) {
+                                    setErrMsg(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Invalid cron expression"
+                                    );
+                                  } finally {
+                                    setSchedBusyJob(null);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="font-mono-code text-[12px] text-[var(--cv-ink-muted)] whitespace-nowrap">
+                          {job.enabled && job.next_run_at
+                            ? job.next_run_at.slice(0, 16).replace("T", " ")
+                            : "Paused"}
+                        </td>
+                        <td>
+                          {job.last_status ? (
+                            <div className="space-y-0.5">
+                              <span
+                                className={`inline-block px-1.5 py-0.5 text-[11px] rounded-[3px] border ${
+                                  job.last_status === "ok"
+                                    ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                                    : job.last_status === "failed"
+                                    ? "border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+                                    : "border-[var(--cv-rule)]"
+                                }`}
+                              >
+                                {job.last_status}
+                              </span>
+                              {job.last_started_at && (
+                                <div className="font-mono-code text-[10px] text-[var(--cv-ink-muted)]">
+                                  {job.last_started_at.slice(0, 16).replace("T", " ")}
+                                </div>
+                              )}
+                              {job.last_error && (
+                                <div
+                                  title={job.last_error}
+                                  className="text-[10px] text-[var(--cv-error)] max-w-[180px] truncate"
+                                >
+                                  {job.last_error}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[12px] text-[var(--cv-ink-muted)]">Never</span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            disabled={schedBusyJob !== null}
+                            onClick={async () => {
+                              setSchedBusyJob(job.job_name);
+                              setErrMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                await onRunJob(job.job_name);
+                                setStatusMsg(`Completed ${job.label}.`);
+                              } catch (err) {
+                                setErrMsg(
+                                  err instanceof Error ? err.message : `${job.label} failed`
+                                );
+                              } finally {
+                                setSchedBusyJob(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>{isBusy ? "Working…" : "Run now"}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
               <h2 className="text-[15px] font-semibold">Freshness &amp; Staleness Thresholds (Days)</h2>

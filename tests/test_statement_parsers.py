@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -32,8 +33,10 @@ from fastapi.testclient import TestClient
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
+from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.cas_pdf import PARSER_VERSION as CAS_PARSER_VERSION
 from chavanni.core.ingest.parsers.cas_pdf import parse_cas_pdf
+from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
 from chavanni.core.ingest.pipeline import commit_import, preview_import
 from chavanni.core.ledger.engine import compute_reconcile, load_ledger, replay_lots
 from chavanni.core.tax.gains import realized_gains
@@ -969,4 +972,116 @@ def test_review_regressions_account_override_reversal_negative_cas_and_retry(tmp
     assert hdfc_lots[0].remaining_units == Decimal("10")
     assert hdfc_lots[0].remaining_cost == Decimal("16500.00")
     conn3.close()
+
+
+def test_zerodha_xlsx_header_aliases_broken_dimensions_and_diagnostics(tmp_path: Path) -> None:
+    """Handle broken XLSX dimensions, blank col A + metadata rows, aliased headers, and report diagnostics."""
+    # 1. Broken <dimension ref="A1:A1"/> with blank col A + 14 metadata rows + Tradebook for client
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Equity"
+    ws.cell(row=4, column=2, value="Tradebook for AB1234")
+    headers = ["Symbol", "ISIN", "Trade-Date", "Exchange", "Segment", "Buy/Sell", "Qty.", "Avg. Price", "Trade ID"]
+    for ci, h in enumerate(headers, start=2):
+        ws.cell(row=15, column=ci, value=h)
+    row1 = ["INFY", "INE009A01021", "2026-04-10", "NSE", "EQ", "buy", 5, 1800.0, 1001]
+    row2 = ["TCS", "INE467B01029", "2026-04-12", "NSE", "EQ", "sell", 2, 4100.0, 1002]
+    for ci, v in enumerate(row1, start=2):
+        ws.cell(row=16, column=ci, value=v)
+    for ci, v in enumerate(row2, start=2):
+        ws.cell(row=17, column=ci, value=v)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    wb.close()
+
+    # Patch sheet1.xml dimension ref to A1:A1 (reproduces Console XLSX read_only truncation bug)
+    patched = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(
+        patched, "w", zipfile.ZIP_DEFLATED
+    ) as zout:
+        for item in zin.infolist():
+            content = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                xml_txt = content.decode("utf-8")
+                idx_a = xml_txt.find("<dimension ")
+                idx_b = xml_txt.find(">", idx_a)
+                assert idx_a != -1 and idx_b != -1
+                content = (xml_txt[:idx_a] + '<dimension ref="A1:A1"/>' + xml_txt[idx_b + 1 :]).encode("utf-8")
+            zout.writestr(item, content)
+
+    parsed = parse_zerodha_tradebook(patched.getvalue(), is_xlsx=True, filename="tradebook.xlsx")
+    assert parsed.accounts[0].external_id == "ZERODHA-AB1234"
+    assert len(parsed.events) == 2
+    assert parsed.events[0].event_type == "BUY"
+    assert parsed.events[1].event_type == "SELL"
+
+    # 2. Coin / MF XLSX aliased headers ("Scheme Name", "Date", "Type", "Units", "NAV")
+    wb_mf = openpyxl.Workbook()
+    ws_mf = wb_mf.active
+    assert ws_mf is not None
+    ws_mf.title = "Mutual Funds"
+    ws_mf.append(["Client ID", "XY9876"])
+    ws_mf.append(["Scheme Name", "ISIN", "Date", "Type", "Units", "NAV", "Segment"])
+    ws_mf.append(["PPFAS FLEXI CAP", "INF879O01027", "2026-05-01", "buy", 12.5, 80.0, "MF"])
+    buf_mf = io.BytesIO()
+    wb_mf.save(buf_mf)
+    wb_mf.close()
+    parsed_mf = parse_zerodha_tradebook(buf_mf.getvalue(), is_xlsx=True, filename="coin_mf.xlsx")
+    assert parsed_mf.accounts[0].external_id == "ZERODHA-XY9876"
+    assert parsed_mf.instruments["INF879O01027"].kind == "mutual_fund"
+    assert parsed_mf.events[0].quantity == Decimal("12.5")
+
+    # 3. Holdings XLSX produces actionable guidance error
+    wb_hold = openpyxl.Workbook()
+    ws_hold = wb_hold.active
+    assert ws_hold is not None
+    ws_hold.append(["Symbol", "ISIN", "Quantity Available", "Average Price", "Unrealized P&L"])
+    ws_hold.append(["HDFCBANK", "INE040A01034", 10, 1700.0, 500.0])
+    buf_hold = io.BytesIO()
+    wb_hold.save(buf_hold)
+    wb_hold.close()
+    try:
+        parse_zerodha_tradebook(buf_hold.getvalue(), is_xlsx=True, filename="holdings.xlsx")
+        raise AssertionError("Expected IngestionError for Holdings XLSX")
+    except IngestionError as exc:
+        assert "Holdings snapshot" in str(exc)
+
+    # 4. Tax P&L XLSX produces actionable guidance error
+    wb_pnl = openpyxl.Workbook()
+    ws_pnl = wb_pnl.active
+    assert ws_pnl is not None
+    ws_pnl.append(["Symbol", "ISIN", "Entry Date", "Exit Date", "Quantity", "Buy Value", "Sell Value"])
+    buf_pnl = io.BytesIO()
+    wb_pnl.save(buf_pnl)
+    wb_pnl.close()
+    try:
+        parse_zerodha_tradebook(buf_pnl.getvalue(), is_xlsx=True, filename="taxpnl.xlsx")
+        raise AssertionError("Expected IngestionError for Tax P&L XLSX")
+    except IngestionError as exc:
+        assert "Tax P&L" in str(exc)
+
+
+def test_zerodha_csv_spaced_headers_and_xls_error(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    try:
+        csv_bytes = (
+            b"Symbol,ISIN,Trade Date,Exchange,Segment,Buy/Sell,Qty.,Avg. Price,Trade ID\n"
+            b"HDFCBANK,INE040A01034,2026-06-01,NSE,EQ,buy,5,1750.00,77001\n"
+        )
+        prev = preview_import(conn, csv_bytes, "spaced.csv")
+        assert prev.source_kind == "zerodha_tradebook"
+        assert prev.new_count == 1
+
+        try:
+            preview_import(conn, b"\xd0\xcf\x11\xe0dummy", "legacy.xls")
+            raise AssertionError("Expected IngestionError for legacy .xls")
+        except IngestionError as exc:
+            assert ".xlsx" in str(exc)
+    finally:
+        conn.close()
 

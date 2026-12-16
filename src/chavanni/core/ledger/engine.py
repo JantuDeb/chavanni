@@ -381,9 +381,47 @@ def _event_sort_key(ev: LedgerEvent) -> tuple[date, int, str, int]:
     return (ev.trade_date, prio, exec_time, ev.id)
 
 
+Checkpoint = tuple[Decimal, Decimal, Decimal | None]
+"""(units, remaining cost incl. fees, cash-ledger value or None) for one (account, instrument)."""
+
+
 def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
     """Replay FIFO lots per (account_id, instrument_id) up to `as_of`."""
-    cutoff = as_of or ledger.as_of
+    return _replay(ledger, as_of or ledger.as_of, None)[0]
+
+
+def replay_checkpoints(
+    ledger: Ledger, dates: list[date]
+) -> dict[tuple[int, int], list[Checkpoint]]:
+    """Return per-(account, instrument) state at each date in ONE forward FIFO pass.
+
+    `dates` must be sorted ascending and unique; each returned list is index-aligned with it.
+    State at date d is identical to `replay_lots(ledger, as_of=d)` (events with trade_date <= d and
+    corporate actions with ex_date <= d applied).
+    """
+    if not dates:
+        return {}
+    if any(dates[i] >= dates[i + 1] for i in range(len(dates) - 1)):
+        raise ValueError("replay_checkpoints requires sorted, unique dates")
+    return _replay(ledger, dates[-1], dates)[1]
+
+
+def _lots_checkpoint(lots: deque[OpenLot]) -> Checkpoint:
+    units = ZERO
+    cost = ZERO
+    for lot in lots:
+        if lot.remaining_units > ZERO:
+            units += lot.remaining_units
+            cost += lot.remaining_cost + lot.remaining_fees
+    return (units, cost, None)
+
+
+def _replay(
+    ledger: Ledger, cutoff: date, checkpoints: list[date] | None
+) -> tuple[ReplayResult, dict[tuple[int, int], list[Checkpoint]]]:
+    cps = checkpoints or []
+    n_cps = len(cps)
+    cp_out: dict[tuple[int, int], list[Checkpoint]] = {}
     grouped_events: dict[tuple[int, int], list[LedgerEvent]] = defaultdict(list)
     for ev in ledger.events:
         if ev.trade_date > cutoff:
@@ -414,7 +452,11 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
             )
             exempt_corpus = ZERO
             taxable_corpus = ZERO
+            cash_cps: list[Checkpoint] = []
             for ev in evs:
+                while len(cash_cps) < n_cps and cps[len(cash_cps)] < ev.trade_date:
+                    bal = state.balance
+                    cash_cps.append((bal, state.total_contributions - state.total_withdrawals, bal))
                 if ev.event_type in ("CONTRIBUTION", "OPENING_LOT", "BUY"):
                     state.manual_valuation = None
                     state.total_contributions += ev.amount
@@ -472,6 +514,11 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
                 elif ev.event_type == "VALUATION":
                     state.manual_valuation = ev.amount
                     state.manual_valuation_date = ev.trade_date
+            while len(cash_cps) < n_cps:
+                bal = state.balance
+                cash_cps.append((bal, state.total_contributions - state.total_withdrawals, bal))
+            if n_cps:
+                cp_out[key] = cash_cps
             cash_balances[key] = state
             units_by_acc_inst[key] = state.balance
             continue
@@ -479,8 +526,15 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
         lots: deque[OpenLot] = deque()
         actions = [ca for ca in ledger.corporate_actions.get(instrument_id, []) if ca.ex_date <= cutoff]
         ca_idx = 0
+        lot_cps: list[Checkpoint] = []
 
         for ev in evs:
+            while len(lot_cps) < n_cps and cps[len(lot_cps)] < ev.trade_date:
+                cp_d = cps[len(lot_cps)]
+                while ca_idx < len(actions) and actions[ca_idx].ex_date <= cp_d:
+                    _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
+                    ca_idx += 1
+                lot_cps.append(_lots_checkpoint(lots))
             while ca_idx < len(actions) and actions[ca_idx].ex_date <= ev.trade_date:
                 _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
                 ca_idx += 1
@@ -603,6 +657,15 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
                 if qty_to_close > ZERO:
                     unmatched_disposals.append((account_id, instrument_id, ev.trade_date, qty_to_close))
 
+        while len(lot_cps) < n_cps:
+            cp_d = cps[len(lot_cps)]
+            while ca_idx < len(actions) and actions[ca_idx].ex_date <= cp_d:
+                _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
+                ca_idx += 1
+            lot_cps.append(_lots_checkpoint(lots))
+        if n_cps:
+            cp_out[key] = lot_cps
+
         while ca_idx < len(actions):
             _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
             ca_idx += 1
@@ -611,12 +674,15 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
         units_by_acc_inst[key] = rem_units
         open_lots.extend(lots)
 
-    return ReplayResult(
-        open_lots=open_lots,
-        closed_matches=closed_matches,
-        cash_balances=cash_balances,
-        units_by_acc_inst=units_by_acc_inst,
-        unmatched_disposals=unmatched_disposals,
+    return (
+        ReplayResult(
+            open_lots=open_lots,
+            closed_matches=closed_matches,
+            cash_balances=cash_balances,
+            units_by_acc_inst=units_by_acc_inst,
+            unmatched_disposals=unmatched_disposals,
+        ),
+        cp_out,
     )
 
 
@@ -632,7 +698,11 @@ def latest_price(
     series = ledger.prices_by_inst.get(instrument_id)
     if not series:
         return None
-    dates = [p.as_of for p in series]
+    memo_key = ("price_dates", instrument_id)
+    dates = ledger.memo.get(memo_key)
+    if dates is None or len(dates) != len(series):
+        dates = [p.as_of for p in series]
+        ledger.memo[memo_key] = dates
     idx = bisect_right(dates, target) - 1
     if idx < 0:
         return None
@@ -822,8 +892,10 @@ def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[Reconci
             latest_by_key[key] = snap
 
     rows: list[ReconcileRow] = []
-    # Cache replay by snapshot date so historical snapshots reconcile accurately at snap.as_of
-    replay_cache: dict[date, ReplayResult] = {}
+    # Reconcile each snapshot at its own as_of date using one forward replay pass.
+    snap_dates = sorted({s.as_of for s in latest_by_key.values()})
+    date_idx = {d: i for i, d in enumerate(snap_dates)}
+    cps = replay_checkpoints(ledger, snap_dates)
 
     for (acc_id, inst_id), snap in latest_by_key.items():
         acc = ledger.accounts.get(acc_id)
@@ -833,10 +905,8 @@ def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[Reconci
         if pan and acc.owner_pan != pan:
             continue
 
-        if snap.as_of not in replay_cache:
-            replay_cache[snap.as_of] = replay_lots(ledger, as_of=snap.as_of)
-        rep = replay_cache[snap.as_of]
-        computed = rep.units_by_acc_inst.get((acc_id, inst_id), ZERO)
+        key_cps = cps.get((acc_id, inst_id))
+        computed = key_cps[date_idx[snap.as_of]][0] if key_cps else ZERO
         diff = computed - snap.reported_units
         status = "match" if abs(diff) <= Decimal("0.005") else "mismatch"
         rows.append(

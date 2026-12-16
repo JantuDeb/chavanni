@@ -44,15 +44,16 @@ from chavanni.core.ingest.pipeline import (
     reverse_import,
 )
 from chavanni.core.jobs import JOBS, run_job
+from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
     fy_bounds,
     indian_fy,
-    load_ledger,
     replay_lots,
 )
 from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import (
     create_mcp_token,
@@ -132,6 +133,8 @@ from chavanni.web.schemas import (
     RegisterOptionsRequest,
     RegisterVerifyRequest,
     RiskNoteDto,
+    ScheduledJobDto,
+    ScheduleUpdateRequest,
     SecretSetRequest,
     SettingsSummaryResponse,
     TaxHarvestResponse,
@@ -144,7 +147,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _PREVIEW_CACHE: dict[str, tuple[ImportPreview, bytes, datetime]] = {}
 _PREVIEW_LOCK = Lock()
-_MAX_PREVIEW_CACHE = 64
+_MAX_PREVIEW_CACHE = 128
 _MAX_IMPORT_BYTES = 50 * 1024 * 1024
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -169,6 +172,7 @@ _ALLOWED_MANUAL_EVENTS = frozenset(
     }
 )
 _ALLOWED_CA_KINDS = frozenset({"SPLIT", "BONUS", "DEMERGER", "MERGER", "ISIN_CHANGE"})
+_MAX_CHART_POINTS = 400
 
 
 def _validate_fy_param(fy: str) -> str:
@@ -241,9 +245,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI):
         async with mcp_server.session_manager.run():
             yield
+        _app.state.ledger_cache.close()
 
     app = FastAPI(title="Chavanni API", version="0.1.0", lifespan=lifespan)
     app.state.config = cfg
+    ledger_cache = LedgerCache(cfg.db_path)
+    app.state.ledger_cache = ledger_cache
 
     @app.middleware("http")
     async def _mcp_exact_path(request: Request, call_next):
@@ -383,7 +390,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> OverviewResponse:
         require_full_session(request, conn, cfg)
         today = date.today()
-        ledger = load_ledger(conn, as_of=today)
+        ledger = ledger_cache.get(today)
         rep = replay_lots(ledger)
         holdings_list = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
 
@@ -410,7 +417,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         )
 
         start_d = _period_start(period.upper(), today)
-        twr_res = twr_and_series(ledger, start_d, today, pan=pan or None, bucket=bucket)
+        twr_res = twr_and_series(
+            ledger, start_d, today, pan=pan or None, bucket=bucket, max_points=_MAX_CHART_POINTS
+        )
         cfs = portfolio_cashflows(
             ledger,
             pan=pan or None,
@@ -577,7 +586,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             for r in conn.execute("SELECT * FROM dismissed_notes")
         }
         notes = compute_risk_notes(
-            ledger, cfg, dismissed=dismissed, pan=pan or None, holdings_list=holdings_list, lookthrough=lt
+            ledger,
+            cfg,
+            dismissed=dismissed,
+            pan=pan or None,
+            holdings_list=holdings_list,
+            lookthrough=lt,
+            replay=rep,
         )
 
         return OverviewResponse(
@@ -630,7 +645,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         bucket: str = Query(default="all"),
     ) -> list[HoldingDto]:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rows = compute_holdings(ledger, pan=pan or None, bucket=bucket)
         return [
             HoldingDto(
@@ -675,7 +690,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str | None = Query(default=None),
     ) -> HoldingDetailResponse:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         if instrument_id not in ledger.instruments:
             raise HTTPException(status_code=404, detail="Instrument not found.")
         rep = replay_lots(ledger)
@@ -807,7 +822,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         bucket: str = Query(default="all"),
     ) -> list[LotDto]:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rep = replay_lots(ledger)
         holdings_map = {h.instrument_id: h for h in compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)}
         out: list[LotDto] = []
@@ -859,7 +874,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         limit: int = Query(default=200, ge=1, le=1000),
     ) -> list[RecentEventDto]:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         out: list[RecentEventDto] = []
         for ev in reversed(ledger.events):
             acc = ledger.accounts[ev.account_id]
@@ -895,7 +910,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str | None = Query(default=None),
     ) -> list[ReconcileRowDto]:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rows = compute_reconcile(ledger, pan=pan or None)
         return [
             ReconcileRowDto(
@@ -925,7 +940,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> GainsResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rep = realized_gains(ledger, clean_fy, pan)
         return GainsResponse(
             fy=rep.fy,
@@ -982,7 +997,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rep = realized_gains(ledger, clean_fy, pan)
         csv_text = export_schedule_112a_csv(rep)
         safe_pan = _safe_filename_part(pan)
@@ -1004,7 +1019,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> TaxHarvestResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         res = tax_harvesting(ledger, clean_fy, pan)
 
         def _map_cand(c) -> HarvestCandidateDto:
@@ -1044,7 +1059,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         bucket: str = Query(default="all"),
     ) -> LookThroughResponse:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         lt = compute_look_through(ledger, pan=pan or None, bucket=bucket)
         return LookThroughResponse(
             total_equity_value=_s(lt.total_equity_value) or "0.00",
@@ -1500,7 +1515,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> IncomeResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rep = compute_income(ledger, clean_fy, pan=pan or None)
         return IncomeResponse(
             fy=rep.fy,
@@ -1562,7 +1577,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         rep = compute_income(ledger, clean_fy, pan=pan or None)
         safe_pan = _safe_filename_part(pan or "family")
         safe_fy = _safe_filename_part(clean_fy)
@@ -1654,7 +1669,24 @@ def create_app(config: Config | None = None) -> FastAPI:
             preferences=prefs,
             dismissed_notes_count=dismissed_cnt,
             backups=backups[:20],
+            scheduled_jobs=[ScheduledJobDto(**j) for j in get_job_schedules(conn)],
         )
+
+    @app.put("/api/settings/schedules/{job_name}", response_model=ScheduledJobDto, tags=["settings"])
+    def put_job_schedule(
+        job_name: str,
+        body: ScheduleUpdateRequest,
+        request: Request,
+        conn: DbDep,
+    ) -> ScheduledJobDto:
+        require_full_session(request, conn, cfg)
+        try:
+            updated = update_job_schedule(conn, job_name, enabled=body.enabled, cron=body.cron)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ScheduledJobDto(**updated)
 
     @app.patch("/api/settings/preferences", response_model=dict[str, str], tags=["settings"])
     def update_preferences(
@@ -1836,7 +1868,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str | None = Query(default=None),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
-        ledger = load_ledger(conn)
+        ledger = ledger_cache.get()
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(
