@@ -7,12 +7,14 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request, Response, status
 from webauthn import (
@@ -23,6 +25,7 @@ from webauthn import (
     verify_registration_response,
 )
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.exceptions import InvalidAuthenticationResponse, InvalidRegistrationResponse
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
@@ -39,6 +42,8 @@ CHALLENGE_TTL = timedelta(minutes=5)
 
 _CHALLENGES: dict[str, tuple[bytes, datetime, str]] = {}
 _CHALLENGE_LOCK = Lock()
+_MAX_CHALLENGES = 1000
+_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,11 +114,13 @@ def _generate_recovery_key(conn: sqlite3.Connection) -> str:
 
 
 def verify_recovery_key(conn: sqlite3.Connection, candidate: str) -> bool:
-    """Verify recovery key against stored scrypt hash."""
+    """Verify unused recovery key against stored scrypt hash and atomically consume it."""
     cleaned = candidate.strip().replace("-", "").replace(" ", "").upper()
     if not cleaned:
         return False
-    rows = conn.execute("SELECT id, key_hash, salt FROM recovery_keys ORDER BY id DESC").fetchall()
+    rows = conn.execute(
+        "SELECT id, key_hash, salt FROM recovery_keys WHERE used_at IS NULL ORDER BY id DESC"
+    ).fetchall()
     for r in rows:
         digest = hashlib.scrypt(
             cleaned.encode("utf-8"),
@@ -125,11 +132,12 @@ def verify_recovery_key(conn: sqlite3.Connection, candidate: str) -> bool:
         ).hex()
         if hmac.compare_digest(digest, str(r["key_hash"])):
             with write_tx(conn):
-                conn.execute(
-                    "UPDATE recovery_keys SET used_at = ? WHERE id = ?",
+                cur = conn.execute(
+                    "UPDATE recovery_keys SET used_at = ? WHERE id = ? AND used_at IS NULL",
                     (datetime.now(UTC).isoformat(), r["id"]),
                 )
-            return True
+            if cur.rowcount == 1:
+                return True
     return False
 
 
@@ -138,6 +146,7 @@ def create_session(conn: sqlite3.Connection, *, scope: str = "full") -> SessionI
     now = datetime.now(UTC)
     exp = now + SESSION_TTL
     with write_tx(conn):
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now.isoformat(),))
         conn.execute(
             """
             INSERT INTO sessions (id, scope, created_at, expires_at, last_seen_at)
@@ -190,21 +199,46 @@ def current_session(request: Request, conn: sqlite3.Connection, config: Config) 
 
 
 def check_origin(request: Request, config: Config) -> None:
-    """Enforce matching Origin header on unsafe HTTP methods."""
+    """Enforce Sec-Fetch-Site / Origin / Referer CSRF checks on unsafe HTTP methods."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
-    origin = request.headers.get("origin")
-    if origin is None:
-        return
-    allowed = set(config.allowed_origins)
-    host = request.headers.get("host")
-    if host:
-        allowed.add(f"https://{host}")
-        allowed.add(f"http://{host}")
-    if origin not in allowed:
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site == "cross-site":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Origin '{origin}' is not allowed.",
+            detail="Cross-site request blocked.",
+        )
+
+    allowed = set(config.allowed_origins)
+    host = (request.headers.get("host") or "").strip()
+    if host and _HOST_RE.match(host):
+        allowed.add(f"https://{host}")
+        allowed.add(f"http://{host}")
+
+    origin = request.headers.get("origin")
+    if origin is not None:
+        if origin not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Origin '{origin}' is not allowed.",
+            )
+        return
+
+    referer = request.headers.get("referer")
+    if referer is not None:
+        parsed = urlparse(referer)
+        ref_origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
+        if ref_origin not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Referer origin is not allowed.",
+            )
+        return
+
+    if session_cookie_name(config) in request.cookies:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin or Referer header required for cookie-authenticated requests.",
         )
 
 
@@ -232,6 +266,9 @@ def _store_challenge(challenge: bytes, kind: str) -> str:
         expired = [k for k, (_, t, _) in _CHALLENGES.items() if t < now]
         for k in expired:
             _CHALLENGES.pop(k, None)
+        while len(_CHALLENGES) >= _MAX_CHALLENGES:
+            oldest_key = min(_CHALLENGES, key=lambda k: _CHALLENGES[k][1])
+            _CHALLENGES.pop(oldest_key, None)
         _CHALLENGES[cid] = (challenge, exp, kind)
     return cid
 
@@ -256,15 +293,12 @@ def _effective_rp_id(request: Request, config: Config) -> str:
 
 def _expected_origins(request: Request, config: Config) -> list[str]:
     origins = list(config.allowed_origins)
-    origin_hdr = request.headers.get("origin")
-    host = request.headers.get("host")
-    if host:
+    host = (request.headers.get("host") or "").strip()
+    if host and _HOST_RE.match(host):
         for scheme in ("https", "http"):
             cand = f"{scheme}://{host}"
             if cand not in origins:
                 origins.append(cand)
-    if origin_hdr and origin_hdr in origins:
-        return origins
     return origins
 
 
@@ -331,28 +365,34 @@ def complete_registration(
     bootstrap_token: str | None = None,
     label: str = "Primary Passkey",
 ) -> dict[str, Any]:
-    challenge = _pop_challenge(challenge_id, "reg")
     sess = current_session(request, conn, config)
     registered = has_passkeys(conn)
 
     if registered and sess is None:
         raise HTTPException(status_code=401, detail="Session required.")
 
+    challenge = _pop_challenge(challenge_id, "reg")
     rp_id = _effective_rp_id(request, config)
-    verified = verify_registration_response(
-        credential=credential,
-        expected_challenge=challenge,
-        expected_rp_id=rp_id,
-        expected_origin=_expected_origins(request, config),
-    )
+    try:
+        verified = verify_registration_response(
+            credential=credential,
+            expected_challenge=challenge,
+            expected_rp_id=rp_id,
+            expected_origin=_expected_origins(request, config),
+        )
+    except (InvalidRegistrationResponse, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid passkey registration: {exc}") from exc
 
     now = datetime.now(UTC).isoformat()
     recovery_key_display: str | None = None
     with write_tx(conn):
-        if not registered:
+        still_registered = has_passkeys(conn)
+        if not still_registered:
             if not bootstrap_token or not _consume_bootstrap_token(conn, bootstrap_token):
                 raise HTTPException(status_code=403, detail="Bootstrap token invalid or expired.")
             recovery_key_display = _generate_recovery_key(conn)
+        elif sess is None:
+            raise HTTPException(status_code=401, detail="Session required.")
 
         transports = credential.get("response", {}).get("transports") or []
         conn.execute(
@@ -370,6 +410,8 @@ def complete_registration(
                 now,
             ),
         )
+        if sess is not None and sess.scope == "passkey_recovery_only":
+            conn.execute("DELETE FROM sessions WHERE id = ?", (sess.session_id,))
 
     full_sess = create_session(conn, scope="full")
     set_session_cookie(response, config, full_sess)
@@ -408,7 +450,10 @@ def complete_authentication(
     raw_id = credential.get("rawId") or credential.get("id")
     if not raw_id:
         raise HTTPException(status_code=400, detail="Missing credential id.")
-    cred_id_bytes = base64url_to_bytes(raw_id)
+    try:
+        cred_id_bytes = base64url_to_bytes(raw_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Malformed credential id.") from exc
     row = conn.execute(
         "SELECT id, public_key, sign_count FROM webauthn_credentials WHERE credential_id = ?",
         (cred_id_bytes,),
@@ -417,14 +462,17 @@ def complete_authentication(
         raise HTTPException(status_code=401, detail="Unknown passkey credential.")
 
     rp_id = _effective_rp_id(request, config)
-    verified = verify_authentication_response(
-        credential=credential,
-        expected_challenge=challenge,
-        expected_rp_id=rp_id,
-        expected_origin=_expected_origins(request, config),
-        credential_public_key=bytes(row["public_key"]),
-        credential_current_sign_count=int(row["sign_count"]),
-    )
+    try:
+        verified = verify_authentication_response(
+            credential=credential,
+            expected_challenge=challenge,
+            expected_rp_id=rp_id,
+            expected_origin=_expected_origins(request, config),
+            credential_public_key=bytes(row["public_key"]),
+            credential_current_sign_count=int(row["sign_count"]),
+        )
+    except (InvalidAuthenticationResponse, ValueError) as exc:
+        raise HTTPException(status_code=401, detail=f"Passkey verification failed: {exc}") from exc
     now = datetime.now(UTC).isoformat()
     with write_tx(conn):
         conn.execute(

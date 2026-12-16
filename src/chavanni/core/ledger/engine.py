@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from bisect import bisect_right
 from collections import defaultdict, deque
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from chavanni.core.ledger.models import (
     HUNDRED,
@@ -51,11 +52,13 @@ DISPOSAL_EVENTS = frozenset(
     {
         "SELL",
         "SWITCH_OUT",
+        "SWITCH_OUT_MERGER",
         "REDEMPTION",
         "TRANSFER_OUT",
     }
 )
 CASH_LEDGER_KINDS = frozenset({"epf", "ppf", "custom"})
+FY_RE = re.compile(r"^(\d{4})-(\d{2})$")
 
 
 def indian_fy(d: date) -> str:
@@ -67,8 +70,13 @@ def indian_fy(d: date) -> str:
 
 def fy_bounds(fy: str) -> tuple[date, date]:
     """Return (start_date, end_date) for an Indian FY like '2026-27'."""
-    parts = fy.split("-")
-    start_year = int(parts[0])
+    m = FY_RE.match(fy.strip())
+    if not m:
+        raise ValueError(f"Invalid Indian FY '{fy}'; expected YYYY-YY (e.g. 2026-27).")
+    start_year = int(m.group(1))
+    end_short = int(m.group(2))
+    if end_short != (start_year + 1) % 100:
+        raise ValueError(f"Invalid Indian FY '{fy}'; end year does not follow start year.")
     return date(start_year, 4, 1), date(start_year + 1, 3, 31)
 
 
@@ -169,7 +177,12 @@ def load_ledger(conn: sqlite3.Connection, as_of: date | None = None) -> Ledger:
 
     corporate_actions: dict[int, list[CorporateAction]] = defaultdict(list)
     for r in conn.execute(
-        "SELECT * FROM corporate_actions WHERE ex_date <= ? ORDER BY ex_date ASC, id ASC",
+        """
+        SELECT * FROM corporate_actions WHERE ex_date <= ?
+        ORDER BY ex_date ASC,
+                 CASE action_kind WHEN 'SPLIT' THEN 0 WHEN 'DEMERGER' THEN 1 ELSE 2 END ASC,
+                 id ASC
+        """,
         (as_of_iso,),
     ):
         corporate_actions[r["instrument_id"]].append(
@@ -289,7 +302,7 @@ def load_ledger(conn: sqlite3.Connection, as_of: date | None = None) -> Ledger:
 
 
 def _apply_corporate_action(
-    lots: deque[OpenLot], ca: CorporateAction, owner_pan: str | None
+    lots: deque[OpenLot], ca: CorporateAction, owner_pan: str | None, account_id: int
 ) -> None:
     """Apply split, bonus, or demerger to existing open lots in place."""
     if not lots:
@@ -318,9 +331,10 @@ def _apply_corporate_action(
         )
         if bonus_units > ZERO:
             first = lots[0]
+            synth_id = -(ca.id * 1_000_000 + account_id)
             lots.append(
                 OpenLot(
-                    lot_id=-ca.id,
+                    lot_id=synth_id,
                     account_id=first.account_id,
                     instrument_id=first.instrument_id,
                     owner_pan=owner_pan,
@@ -335,8 +349,14 @@ def _apply_corporate_action(
                 )
             )
     elif ca.action_kind == "DEMERGER":
-        # detail['retained_cost_pct'] gives percentage of original cost kept in parent
-        pct = Decimal(str(ca.detail.get("retained_cost_pct", "100"))) / HUNDRED
+        raw_pct = ca.detail.get("retained_cost_pct", "100")
+        try:
+            pct_val = Decimal(str(raw_pct if raw_pct not in (None, "") else "100"))
+        except InvalidOperation:
+            return
+        if not pct_val.is_finite() or pct_val < ZERO or pct_val > HUNDRED:
+            return
+        pct = pct_val / HUNDRED
         for lot in lots:
             if lot.acq_date < ca.ex_date:
                 lot.remaining_cost = lot.remaining_cost * pct
@@ -348,6 +368,19 @@ def _apply_corporate_action(
                 )
 
 
+def _event_sort_key(ev: LedgerEvent) -> tuple[date, int, str, int]:
+    if ev.event_type == "OPENING_LOT":
+        prio = 0
+    elif ev.event_type in ACQUISITION_EVENTS:
+        prio = 1
+    elif ev.event_type in DISPOSAL_EVENTS:
+        prio = 2
+    else:
+        prio = 3
+    exec_time = str(ev.detail.get("order_execution_time") or "")
+    return (ev.trade_date, prio, exec_time, ev.id)
+
+
 def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
     """Replay FIFO lots per (account_id, instrument_id) up to `as_of`."""
     cutoff = as_of or ledger.as_of
@@ -356,7 +389,7 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
         if ev.trade_date > cutoff:
             continue
         acc = ledger.accounts.get(ev.account_id)
-        if acc is not None and acc.status == "superseded":
+        if acc is not None and (acc.status == "superseded" or acc.superseded_by is not None):
             continue
         grouped_events[(ev.account_id, ev.instrument_id)].append(ev)
 
@@ -364,9 +397,11 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
     closed_matches: list[ClosedLotMatch] = []
     cash_balances: dict[tuple[int, int], CashBalanceState] = {}
     units_by_acc_inst: dict[tuple[int, int], Decimal] = {}
+    unmatched_disposals: list[tuple[int, int, date, Decimal]] = []
 
     for key, evs in grouped_events.items():
         account_id, instrument_id = key
+        evs.sort(key=_event_sort_key)
         inst = ledger.instruments[instrument_id]
         acc = ledger.accounts[account_id]
         owner_pan = acc.owner_pan
@@ -377,28 +412,63 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
                 instrument_id=instrument_id,
                 owner_pan=owner_pan,
             )
+            exempt_corpus = ZERO
+            taxable_corpus = ZERO
             for ev in evs:
                 if ev.event_type in ("CONTRIBUTION", "OPENING_LOT", "BUY"):
+                    state.manual_valuation = None
                     state.total_contributions += ev.amount
                     if inst.kind == "epf":
-                        emp_amt = Decimal(str(ev.detail.get("employee_amount", ev.amount)))
-                        fy = indian_fy(ev.trade_date)
-                        state.fy_employee_contrib[fy] = state.fy_employee_contrib.get(fy, ZERO) + emp_amt
+                        if ev.event_type == "OPENING_LOT" and not ev.detail.get("current_fy_employee_contrib"):
+                            exempt_corpus += Decimal(str(ev.detail.get("exempt_corpus", ev.amount)))
+                            taxable_corpus += Decimal(str(ev.detail.get("taxable_corpus", "0")))
+                        else:
+                            emp_amt = Decimal(str(ev.detail.get("employee_amount", ev.amount)))
+                            emplr_amt = max(ZERO, ev.amount - emp_amt)
+                            fy = indian_fy(ev.trade_date)
+                            prev_emp = state.fy_employee_contrib.get(fy, ZERO)
+                            state.fy_employee_contrib[fy] = prev_emp + emp_amt
+                            rem_headroom = max(ZERO, EPF_TAXABLE_THRESHOLD - prev_emp)
+                            emp_ex = min(emp_amt, rem_headroom)
+                            emp_tax = emp_amt - emp_ex
+                            exempt_corpus += emp_ex + emplr_amt
+                            taxable_corpus += emp_tax
                 elif ev.event_type in ("WITHDRAWAL", "SELL", "REDEMPTION"):
+                    state.manual_valuation = None
                     state.total_withdrawals += ev.amount
+                    if inst.kind == "epf":
+                        tot_c = exempt_corpus + taxable_corpus
+                        if tot_c > ZERO and ev.amount > ZERO:
+                            w = min(ev.amount, tot_c)
+                            tax_w = (w * taxable_corpus / tot_c).quantize(Decimal("0.01"))
+                            taxable_corpus = max(ZERO, taxable_corpus - tax_w)
+                            exempt_corpus = max(ZERO, exempt_corpus - (w - tax_w))
                 elif ev.event_type == "INTEREST":
+                    state.manual_valuation = None
                     if inst.kind == "epf":
                         fy = indian_fy(ev.trade_date)
-                        emp_total = state.fy_employee_contrib.get(fy, ZERO)
-                        if emp_total > EPF_TAXABLE_THRESHOLD and emp_total > ZERO:
-                            taxable_share = (emp_total - EPF_TAXABLE_THRESHOLD) / emp_total
-                            tax_int = (ev.amount * taxable_share).quantize(Decimal("0.01"))
-                            state.taxable_interest += tax_int
-                            state.exempt_interest += ev.amount - tax_int
+                        tot_c = exempt_corpus + taxable_corpus
+                        if tot_c > ZERO and taxable_corpus > ZERO:
+                            tax_int = (ev.amount * taxable_corpus / tot_c).quantize(Decimal("0.01"))
                         else:
-                            state.exempt_interest += ev.amount
+                            emp_total = state.fy_employee_contrib.get(fy, ZERO)
+                            if emp_total > EPF_TAXABLE_THRESHOLD and emp_total > ZERO:
+                                taxable_share = (emp_total - EPF_TAXABLE_THRESHOLD) / emp_total
+                                tax_int = (ev.amount * taxable_share).quantize(Decimal("0.01"))
+                            else:
+                                tax_int = ZERO
+                        ex_int = ev.amount - tax_int
+                        state.taxable_interest += tax_int
+                        state.exempt_interest += ex_int
+                        taxable_corpus += tax_int
+                        exempt_corpus += ex_int
+                        prev_tx, prev_ex = state.fy_interest.get(fy, (ZERO, ZERO))
+                        state.fy_interest[fy] = (prev_tx + tax_int, prev_ex + ex_int)
                     else:
                         state.exempt_interest += ev.amount
+                        fy = indian_fy(ev.trade_date)
+                        prev_tx, prev_ex = state.fy_interest.get(fy, (ZERO, ZERO))
+                        state.fy_interest[fy] = (prev_tx, prev_ex + ev.amount)
                 elif ev.event_type == "VALUATION":
                     state.manual_valuation = ev.amount
                     state.manual_valuation_date = ev.trade_date
@@ -412,7 +482,7 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
 
         for ev in evs:
             while ca_idx < len(actions) and actions[ca_idx].ex_date <= ev.trade_date:
-                _apply_corporate_action(lots, actions[ca_idx], owner_pan)
+                _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
                 ca_idx += 1
 
             if ev.event_type in ACQUISITION_EVENTS:
@@ -420,28 +490,44 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
                 if qty <= ZERO:
                     continue
                 acq_date = ev.trade_date
+                split_factor = ONE
                 if ev.event_type in ("SWITCH_IN_MERGER", "TRANSFER_IN", "SEGREGATION"):
                     orig = ev.detail.get("original_acq_date")
                     if orig:
                         acq_date = date.fromisoformat(orig)
+                    if ev.detail.get("post_2018_split_factor") is not None:
+                        split_factor = Decimal(str(ev.detail["post_2018_split_factor"]))
+                    elif acq_date <= DATE_2018_01_31:
+                        for ca in actions:
+                            if (
+                                ca.action_kind == "SPLIT"
+                                and DATE_2018_01_31 < ca.ex_date <= ev.trade_date
+                                and acq_date < ca.ex_date
+                                and ca.ratio_den > ZERO
+                                and ca.ratio_num > ZERO
+                            ):
+                                split_factor *= ca.ratio_num / ca.ratio_den
                 unit_cost = ev.amount / qty if qty > ZERO else ZERO
-                lots.append(
-                    OpenLot(
-                        lot_id=ev.id,
-                        account_id=account_id,
-                        instrument_id=instrument_id,
-                        owner_pan=owner_pan,
-                        acq_date=acq_date,
-                        event_type=ev.event_type,
-                        original_units=qty,
-                        remaining_units=qty,
-                        unit_cost=unit_cost,
-                        remaining_cost=ev.amount,
-                        remaining_fees=ev.fees,
-                        post_2018_split_factor=ONE,
-                        is_sgb_primary=(ev.event_type == "SGB_ISSUE"),
-                    )
+                new_lot = OpenLot(
+                    lot_id=ev.id,
+                    account_id=account_id,
+                    instrument_id=instrument_id,
+                    owner_pan=owner_pan,
+                    acq_date=acq_date,
+                    event_type=ev.event_type,
+                    original_units=qty,
+                    remaining_units=qty,
+                    unit_cost=unit_cost,
+                    remaining_cost=ev.amount,
+                    remaining_fees=ev.fees,
+                    post_2018_split_factor=split_factor,
+                    is_sgb_primary=(ev.event_type == "SGB_ISSUE"),
                 )
+                if lots and new_lot.acq_date < lots[-1].acq_date:
+                    ordered = sorted([*lots, new_lot], key=lambda l_item: (l_item.acq_date, l_item.lot_id))
+                    lots = deque(ordered)
+                else:
+                    lots.append(new_lot)
             elif ev.event_type in DISPOSAL_EVENTS:
                 qty_to_close = abs(ev.quantity)
                 if qty_to_close <= ZERO:
@@ -514,8 +600,11 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
                     )
                     qty_to_close -= take
 
+                if qty_to_close > ZERO:
+                    unmatched_disposals.append((account_id, instrument_id, ev.trade_date, qty_to_close))
+
         while ca_idx < len(actions):
-            _apply_corporate_action(lots, actions[ca_idx], owner_pan)
+            _apply_corporate_action(lots, actions[ca_idx], owner_pan, account_id)
             ca_idx += 1
 
         rem_units = sum((lot.remaining_units for lot in lots), ZERO)
@@ -527,6 +616,7 @@ def replay_lots(ledger: Ledger, as_of: date | None = None) -> ReplayResult:
         closed_matches=closed_matches,
         cash_balances=cash_balances,
         units_by_acc_inst=units_by_acc_inst,
+        unmatched_disposals=unmatched_disposals,
     )
 
 
@@ -569,10 +659,10 @@ def scheme_basis_on(ledger: Ledger, instrument_id: int, on_date: date) -> str:
     if inst.kind == "mutual_fund":
         cat = (inst.category or "").lower()
         sub = (inst.sub_category or "").lower()
+        if any(k in cat or k in sub for k in ("debt", "liquid", "overnight", "money market", "gilt")):
+            return "specified_mf"
         if "equity" in cat or "elss" in sub or "index" in sub or "aggressive hybrid" in sub:
             return "equity_oriented"
-        if "debt" in cat or "liquid" in sub or "overnight" in sub or "money market" in sub:
-            return "specified_mf"
     return "other"
 
 
@@ -738,7 +828,7 @@ def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[Reconci
     for (acc_id, inst_id), snap in latest_by_key.items():
         acc = ledger.accounts.get(acc_id)
         inst = ledger.instruments.get(inst_id)
-        if acc is None or inst is None or acc.status == "superseded":
+        if acc is None or inst is None or acc.status == "superseded" or acc.superseded_by is not None:
             continue
         if pan and acc.owner_pan != pan:
             continue

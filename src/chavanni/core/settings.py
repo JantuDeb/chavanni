@@ -6,7 +6,7 @@ import hashlib
 import secrets
 import sqlite3
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from chavanni.core.db.connect import write_tx
 
@@ -43,7 +43,15 @@ def set_app_settings(conn: sqlite3.Connection, updates: Mapping[str, str]) -> di
                 raise ValueError(f"Unsupported setting key '{k}'.")
             clean = str(v).strip()
             if k == "mcp_http_enabled":
-                clean = "true" if clean.lower() in ("1", "true", "yes", "on") else "false"
+                low = clean.lower()
+                if low in ("1", "true", "yes", "on"):
+                    clean = "true"
+                elif low in ("0", "false", "no", "off"):
+                    clean = "false"
+                else:
+                    raise ValueError(
+                        "Setting 'mcp_http_enabled' must be boolean ('true' or 'false')."
+                    )
             else:
                 days = int(clean)
                 if days < 1 or days > 3650:
@@ -81,22 +89,45 @@ def create_mcp_token(conn: sqlite3.Connection, label: str) -> tuple[int, str, st
     return tid, prefix, raw
 
 
-def verify_mcp_token(conn: sqlite3.Connection, raw_token: str) -> int | None:
-    """Verify a Bearer token against non-revoked mcp_tokens rows and update last_used_at."""
+def check_mcp_token_ro(conn: sqlite3.Connection, raw_token: str) -> tuple[int, bool] | None:
+    """Verify a Bearer token read-only and report whether last_used_at should be refreshed."""
     cleaned = raw_token.strip()
     if not cleaned:
         return None
     digest = _hash_mcp_token(cleaned)
     row = conn.execute(
-        "SELECT id, revoked_at FROM mcp_tokens WHERE token_hash = ?",
+        "SELECT id, revoked_at, last_used_at FROM mcp_tokens WHERE token_hash = ?",
         (digest,),
     ).fetchone()
     if row is None or row["revoked_at"] is not None:
         return None
+    needs_touch = True
+    if row["last_used_at"]:
+        try:
+            last_dt = datetime.fromisoformat(str(row["last_used_at"]))
+            if (datetime.now(UTC) - last_dt) < timedelta(seconds=60):
+                needs_touch = False
+        except ValueError:
+            needs_touch = True
+    return int(row["id"]), needs_touch
+
+
+def touch_mcp_token(conn: sqlite3.Connection, token_id: int) -> None:
+    """Record token last_used_at timestamp."""
     now = datetime.now(UTC).isoformat()
     with write_tx(conn):
-        conn.execute("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?", (now, row["id"]))
-    return int(row["id"])
+        conn.execute("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?", (now, token_id))
+
+
+def verify_mcp_token(conn: sqlite3.Connection, raw_token: str) -> int | None:
+    """Verify a Bearer token against non-revoked mcp_tokens rows and update last_used_at (throttled)."""
+    res = check_mcp_token_ro(conn, raw_token)
+    if res is None:
+        return None
+    tid, needs_touch = res
+    if needs_touch:
+        touch_mcp_token(conn, tid)
+    return tid
 
 
 def list_mcp_tokens(conn: sqlite3.Connection) -> list[dict]:

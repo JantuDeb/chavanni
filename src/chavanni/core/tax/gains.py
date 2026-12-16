@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -17,6 +18,7 @@ from chavanni.core.ledger.engine import (
 from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger, ReplayResult
 from chavanni.core.tax.rules import (
     GRANDFATHERING_DATE,
+    add_months,
     classify_disposal,
     equity_ltcg_exemption,
 )
@@ -104,6 +106,45 @@ def _q2(val: Decimal) -> Decimal:
     return val.quantize(Decimal("0.01"))
 
 
+def _csv_safe(val: object) -> str:
+    s = str(val if val is not None else "")
+    if s and (s[0] in ("=", "+", "-", "@", "\t", "\r") or s.lstrip(" ").startswith(("=", "+", "-", "@"))):
+        return "'" + s
+    return s
+
+
+def _estimate_section_tax(
+    rows: list[RealizedGainRow],
+    section: str,
+    *,
+    exemption: Decimal = ZERO,
+    extra_offset: Decimal = ZERO,
+) -> Decimal:
+    """Estimate tax respecting per-row rate_pct (e.g. pre/post 23-Jul-2024) and loss/exemption offsets."""
+    by_rate: dict[Decimal, Decimal] = defaultdict(Decimal)
+    for r in rows:
+        if r.section == section and r.tax_rate_pct is not None:
+            by_rate[r.tax_rate_pct] += r.gain
+
+    if not by_rate:
+        return ZERO
+
+    # Apply intra-bucket negative rate totals first, then external Sec 70 loss offset & 112A exemption
+    negatives = sum((-g for g in by_rate.values() if g < ZERO), ZERO)
+    total_offset = negatives + max(ZERO, extra_offset) + max(ZERO, exemption)
+
+    positives = sorted(((rate, g) for rate, g in by_rate.items() if g > ZERO), key=lambda x: x[0])
+    tax = ZERO
+    # Apply exemption/offsets to lower-rate bucket first (or proportionally; sequential lowest-rate first is standard)
+    for rate, g in positives:
+        absorbed = min(g, total_offset)
+        total_offset -= absorbed
+        taxable = g - absorbed
+        if taxable > ZERO:
+            tax += taxable * (rate / HUNDRED)
+    return _q2(tax)
+
+
 def realized_gains(
     ledger: Ledger,
     fy: str,
@@ -120,8 +161,8 @@ def realized_gains(
             continue
         if m.sell_date < fy_start or m.sell_date > fy_end:
             continue
-        # Transfers between own demats are non-taxable relocations
-        if m.sell_event_type == "TRANSFER_OUT":
+        # Transfers between own demats & Section 47(xviii) MF mergers are non-taxable
+        if m.sell_event_type in ("TRANSFER_OUT", "SWITCH_OUT_MERGER"):
             continue
 
         inst = ledger.instruments[m.instrument_id]
@@ -160,7 +201,10 @@ def realized_gains(
                 grandfathered = True
             cost_of_acq = deemed
 
-        gain = m.sale_amount - m.allocated_sell_fees - cost_of_acq
+        sale_q = _q2(m.sale_amount)
+        sell_fee_q = _q2(m.allocated_sell_fees)
+        cost_q = _q2(cost_of_acq)
+        gain_q = sale_q - sell_fee_q - cost_q
         rows.append(
             RealizedGainRow(
                 sell_event_id=m.sell_event_id,
@@ -179,11 +223,11 @@ def realized_gains(
                 actual_cost=_q2(actual_cost),
                 fmv_2018_total=_q2(fmv_total) if fmv_total is not None else None,
                 grandfathered=grandfathered,
-                cost_of_acquisition=_q2(cost_of_acq),
-                sale_consideration=_q2(m.sale_amount),
-                transfer_expenses=_q2(m.allocated_sell_fees),
+                cost_of_acquisition=cost_q,
+                sale_consideration=sale_q,
+                transfer_expenses=sell_fee_q,
                 stt=_q2(m.stt),
-                gain=_q2(gain),
+                gain=gain_q,
                 term=decision.term,
                 section=decision.section,
                 tax_rate_pct=decision.rate_pct,
@@ -199,19 +243,33 @@ def realized_gains(
     ltcg_112 = sum((r.gain for r in rows if r.section == "112"), ZERO)
     exempt = sum((r.gain for r in rows if r.term == "EXEMPT"), ZERO)
 
+    # Section 70 intra-head loss set-off: net STCL can offset LTCG; net 112 LTCL can offset 112A LTCG
+    net_stcg = stcg_111a + stcg_slab
+    stcl_offset = -net_stcg if net_stcg < ZERO else ZERO
+    ltcl_112_offset = -ltcg_112 if ltcg_112 < ZERO else ZERO
+    ltcl_112a_offset = -ltcg_112a if ltcg_112a < ZERO else ZERO
+
+    eff_112a = ltcg_112a - min(max(ZERO, ltcg_112a), stcl_offset + ltcl_112_offset)
+    rem_stcl_after_112a = max(ZERO, stcl_offset - max(ZERO, ltcg_112a))
+
     limit = equity_ltcg_exemption(fy)
-    if ltcg_112a > ZERO:
-        exemption_used = min(ltcg_112a, limit)
-        taxable_112a = max(ZERO, ltcg_112a - limit)
-        headroom = max(ZERO, limit - ltcg_112a)
+    if eff_112a > ZERO:
+        exemption_used = min(eff_112a, limit)
+        taxable_112a = max(ZERO, eff_112a - limit)
+        headroom = max(ZERO, limit - eff_112a)
     else:
         exemption_used = ZERO
         taxable_112a = ZERO
         headroom = limit
 
-    est_stcg_111a = _q2(max(ZERO, stcg_111a) * Decimal("0.20"))
-    est_ltcg_112a = _q2(taxable_112a * Decimal("0.125"))
-    est_ltcg_112 = _q2(max(ZERO, ltcg_112) * Decimal("0.125"))
+    stcg_111a_offset = -stcg_slab if stcg_slab < ZERO else ZERO
+    est_stcg_111a = _estimate_section_tax(rows, "111A", extra_offset=stcg_111a_offset)
+    est_ltcg_112a = _estimate_section_tax(
+        rows, "112A", exemption=limit, extra_offset=stcl_offset + ltcl_112_offset
+    )
+    est_ltcg_112 = _estimate_section_tax(
+        rows, "112", extra_offset=rem_stcl_after_112a + ltcl_112a_offset
+    )
 
     return GainsReport(
         fy=fy,
@@ -271,11 +329,11 @@ def export_schedule_112a_csv(report: GainsReport) -> str:
         total_deductions = r.cost_of_acquisition + r.transfer_expenses
         writer.writerow(
             [
-                report.pan,
-                report.fy,
+                _csv_safe(report.pan),
+                _csv_safe(report.fy),
                 acquired_tag,
-                r.isin or "",
-                r.instrument_name,
+                _csv_safe(r.isin or ""),
+                _csv_safe(r.instrument_name),
                 f"{r.units:.4f}",
                 f"{sale_per_unit:.4f}",
                 f"{r.sale_consideration:.2f}",
@@ -290,7 +348,7 @@ def export_schedule_112a_csv(report: GainsReport) -> str:
                 f"{r.gain:.2f}",
                 r.lot_id,
                 r.sell_event_id,
-                r.rule_version,
+                _csv_safe(r.rule_version),
             ]
         )
 
@@ -304,13 +362,13 @@ def tax_harvesting(
     replay: ReplayResult | None = None,
 ) -> TaxHarvestReport:
     """Identify LTCG exemption harvest candidates and tax-loss harvesting lots."""
-    rep = replay or replay_lots(ledger)
+    _, fy_end = fy_bounds(fy)
+    eval_date = min(ledger.as_of, fy_end)
+    rep = replay if (replay is not None and eval_date == ledger.as_of) else replay_lots(ledger, as_of=eval_date)
     gains = realized_gains(ledger, fy, pan, replay=rep)
 
     gain_candidates: list[HarvestCandidate] = []
     loss_candidates: list[HarvestCandidate] = []
-    _, fy_end = fy_bounds(fy)
-    eval_date = min(ledger.as_of, fy_end)
 
     for lot in rep.open_lots:
         if lot.owner_pan != pan or lot.remaining_units <= ZERO:
@@ -319,7 +377,7 @@ def tax_harvesting(
         basis = scheme_basis_on(ledger, lot.instrument_id, eval_date)
         if basis != "equity_oriented":
             continue
-        pt = latest_price(ledger, lot.instrument_id, ledger.as_of)
+        pt = latest_price(ledger, lot.instrument_id, eval_date)
         if pt is None:
             continue
 
@@ -336,7 +394,7 @@ def tax_harvesting(
 
         unrealized = _q2(mkt_val - cost)
         days = (eval_date - lot.acq_date).days
-        term = "LTCG" if days > 365 else "STCG"
+        term = "LTCG" if eval_date > add_months(lot.acq_date, 12) else "STCG"
 
         cand = HarvestCandidate(
             lot_id=lot.lot_id,
@@ -354,7 +412,7 @@ def tax_harvesting(
             term=term,
             eligible_for="LTCG_EXEMPTION" if unrealized > ZERO else "LOSS_OFFSET",
         )
-        if unrealized > HUNDRED and term == "LTCG":
+        if unrealized > HUNDRED and term == "LTCG" and gains.ltcg_112a_headroom > ZERO:
             gain_candidates.append(cand)
         elif unrealized < -HUNDRED:
             loss_candidates.append(cand)
@@ -377,7 +435,7 @@ def tax_harvesting(
 def has_approaching_ltcg_lot(
     ledger: Ledger, *, pan: str | None = None, within_days: int = 30
 ) -> list[tuple[str, int, date]]:
-    """Return lots crossing the 365-day equity LTCG boundary within `within_days`."""
+    """Return lots crossing the 12-month equity LTCG boundary within `within_days`."""
     rep = replay_lots(ledger)
     hits: list[tuple[str, int, date]] = []
     for lot in rep.open_lots:
@@ -388,7 +446,7 @@ def has_approaching_ltcg_lot(
         inst = ledger.instruments[lot.instrument_id]
         if scheme_basis_on(ledger, lot.instrument_id, ledger.as_of) != "equity_oriented":
             continue
-        ltcg_date = lot.acq_date + timedelta(days=366)
+        ltcg_date = add_months(lot.acq_date, 12) + timedelta(days=1)
         delta = (ltcg_date - ledger.as_of).days
         if 0 <= delta <= within_days:
             hits.append((inst.name, delta, ltcg_date))

@@ -47,6 +47,8 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           backgroundColor: tokens.surfaceRaised,
           borderColor: tokens.rule,
           textStyle: { color: tokens.ink, fontSize: 12 },
+          valueFormatter: (value: unknown) =>
+            privacy ? "₹••••" : `₹${Number(value || 0).toLocaleString("en-IN")}`,
         },
         legend: {
           top: 0,
@@ -61,7 +63,11 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         },
         yAxis: {
           type: "value" as const,
-          axisLabel: { color: tokens.inkMuted, fontSize: 11, formatter: "₹{value}" },
+          axisLabel: {
+            color: tokens.inkMuted,
+            fontSize: 11,
+            formatter: privacy ? "₹••••" : "₹{value}",
+          },
           splitLine: { lineStyle: { color: tokens.rule, type: "dashed" as const } },
         },
         series: [
@@ -89,7 +95,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         ],
       };
     },
-    [income]
+    [income, privacy]
   );
 
   const renderIncomeView = () => {

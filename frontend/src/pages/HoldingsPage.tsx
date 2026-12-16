@@ -13,6 +13,7 @@ export interface HoldingsPageProps {
   holdings: HoldingDto[];
   lots: LotDto[];
   events: RecentEventDto[];
+  selectedPan?: string;
   privacy: boolean;
   onSelectInstrument: (id: number | null) => void;
   onOpenManualPanel: () => void;
@@ -23,6 +24,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   holdings,
   lots,
   events,
+  selectedPan,
   privacy,
   onSelectInstrument,
   onOpenManualPanel,
@@ -271,7 +273,11 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             <span>Add transaction / asset</span>
           </button>
           <a
-            href="/api/export/ledger.csv"
+            href={
+              selectedPan
+                ? `/api/export/ledger.csv?pan=${encodeURIComponent(selectedPan)}`
+                : "/api/export/ledger.csv"
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Download className="w-3.5 h-3.5" />

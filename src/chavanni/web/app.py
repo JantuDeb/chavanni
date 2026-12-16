@@ -7,10 +7,11 @@ import csv
 import hashlib
 import io
 import json
+import re
 import secrets
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
@@ -39,19 +40,20 @@ from chavanni.core.ingest.models import ImportPreview
 from chavanni.core.ingest.pipeline import (
     IngestionError,
     commit_import,
-    preview_import,
+    preview_import_with_auto_unlock,
     reverse_import,
 )
 from chavanni.core.jobs import JOBS, run_job
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
+    fy_bounds,
     indian_fy,
     load_ledger,
     replay_lots,
 )
 from chavanni.core.ledger.models import HUNDRED, ZERO
-from chavanni.core.secrets import get_secret, list_secret_names, set_secret
+from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import (
     create_mcp_token,
     get_app_settings,
@@ -59,7 +61,12 @@ from chavanni.core.settings import (
     revoke_mcp_token,
     set_app_settings,
 )
-from chavanni.core.tax.gains import export_schedule_112a_csv, realized_gains, tax_harvesting
+from chavanni.core.tax.gains import (
+    _csv_safe,
+    export_schedule_112a_csv,
+    realized_gains,
+    tax_harvesting,
+)
 from chavanni.mcp.server import create_http_mcp_asgi, create_mcp_server
 from chavanni.web.auth import (
     begin_authentication,
@@ -137,6 +144,45 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _PREVIEW_CACHE: dict[str, tuple[ImportPreview, bytes, datetime]] = {}
 _PREVIEW_LOCK = Lock()
+_MAX_PREVIEW_CACHE = 64
+_MAX_IMPORT_BYTES = 50 * 1024 * 1024
+_PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+_SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_ALLOWED_MANUAL_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom"})
+_ALLOWED_MANUAL_EVENTS = frozenset(
+    {
+        "OPENING_LOT",
+        "BUY",
+        "SELL",
+        "SWITCH_IN",
+        "SWITCH_OUT",
+        "REDEMPTION",
+        "DIVIDEND",
+        "DIVIDEND_REINVEST",
+        "INTEREST",
+        "CONTRIBUTION",
+        "WITHDRAWAL",
+        "TRANSFER_IN",
+        "TRANSFER_OUT",
+        "SGB_ISSUE",
+        "RSU_VEST",
+    }
+)
+_ALLOWED_CA_KINDS = frozenset({"SPLIT", "BONUS", "DEMERGER", "MERGER", "ISIN_CHANGE"})
+
+
+def _validate_fy_param(fy: str) -> str:
+    clean = fy.strip()
+    try:
+        fy_bounds(clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return clean
+
+
+def _safe_filename_part(val: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_-]", "", val)
+    return clean or "export"
 
 
 def _s(v: Decimal | None, places: int = 2) -> str | None:
@@ -443,7 +489,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             ("sync-bhavcopy", "NSE Bhavcopy", bhav_thresh),
         ]:
             jrow = conn.execute(
-                "SELECT substr(finished_at, 1, 10) AS d FROM job_runs WHERE job_name = ? AND status = 'ok' ORDER BY id DESC LIMIT 1",
+                "SELECT substr(finished_at, 1, 10) AS d FROM job_runs WHERE job_name IN (?, 'sync-all') AND status = 'ok' ORDER BY id DESC LIMIT 1",
                 (jname,),
             ).fetchone()
             ld = date.fromisoformat(jrow["d"]) if jrow and jrow["d"] else None
@@ -810,7 +856,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         conn: DbDep,
         pan: str | None = Query(default=None),
         bucket: str = Query(default="all"),
-        limit: int = Query(default=200, le=1000),
+        limit: int = Query(default=200, ge=1, le=1000),
     ) -> list[RecentEventDto]:
         require_full_session(request, conn, cfg)
         ledger = load_ledger(conn)
@@ -878,8 +924,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str = Query(...),
     ) -> GainsResponse:
         require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
         ledger = load_ledger(conn)
-        rep = realized_gains(ledger, fy, pan)
+        rep = realized_gains(ledger, clean_fy, pan)
         return GainsResponse(
             fy=rep.fy,
             pan=rep.pan,
@@ -934,14 +981,17 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str = Query(...),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
         ledger = load_ledger(conn)
-        rep = realized_gains(ledger, fy, pan)
+        rep = realized_gains(ledger, clean_fy, pan)
         csv_text = export_schedule_112a_csv(rep)
+        safe_pan = _safe_filename_part(pan)
+        safe_fy = _safe_filename_part(clean_fy)
         return PlainTextResponse(
             content=csv_text,
             media_type="text/csv",
             headers={
-                "Content-Disposition": f'attachment; filename="schedule_112a_{pan}_{fy}.csv"'
+                "Content-Disposition": f'attachment; filename="schedule_112a_{safe_pan}_{safe_fy}.csv"'
             },
         )
 
@@ -953,8 +1003,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str = Query(...),
     ) -> TaxHarvestResponse:
         require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
         ledger = load_ledger(conn)
-        res = tax_harvesting(ledger, fy, pan)
+        res = tax_harvesting(ledger, clean_fy, pan)
 
         def _map_cand(c) -> HarvestCandidateDto:
             return HarvestCandidateDto(
@@ -1070,49 +1121,25 @@ def create_app(config: Config | None = None) -> FastAPI:
         force_reparse: Annotated[bool, Form()] = False,
     ) -> ImportPreviewResponse:
         require_full_session(request, conn, cfg)
-        raw = file.file.read()
+        raw = file.file.read(_MAX_IMPORT_BYTES + 1)
+        if len(raw) > _MAX_IMPORT_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Uploaded statement exceeds 50 MB size limit.",
+            )
         fname = file.filename or "upload.dat"
-        eff_password = password
         try:
-            prev = preview_import(
+            prev = preview_import_with_auto_unlock(
                 conn,
+                cfg,
                 raw,
                 fname,
-                password=eff_password,
+                password=password,
                 source_kind=source_kind or None,
                 force_reparse=force_reparse,
             )
-        except Exception as first_exc:
-            # Auto-unlock CAS PDFs using saved cas_password* encrypted secrets if no password given
-            if not eff_password and (fname.lower().endswith(".pdf") or raw[:5] == b"%PDF-"):
-                secret_names = [n for n in list_secret_names(conn) if n.startswith("cas_password")]
-                prev_unlocked = None
-                for sname in secret_names:
-                    try:
-                        cand_pw = get_secret(conn, cfg, sname)
-                    except Exception:
-                        cand_pw = None
-                    if not cand_pw:
-                        continue
-                    try:
-                        prev_unlocked = preview_import(
-                            conn,
-                            raw,
-                            fname,
-                            password=cand_pw,
-                            source_kind=source_kind or None,
-                            force_reparse=force_reparse,
-                        )
-                        prev_unlocked.warnings.append(f"Unlocked using saved secret '{sname}'.")
-                        break
-                    except Exception:
-                        continue
-                if prev_unlocked is not None:
-                    prev = prev_unlocked
-                else:
-                    raise HTTPException(status_code=400, detail=str(first_exc)) from first_exc
-            else:
-                raise HTTPException(status_code=400, detail=str(first_exc)) from first_exc
+        except (IngestionError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         token = secrets.token_urlsafe(18)
         with _PREVIEW_LOCK:
@@ -1120,6 +1147,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             expired = [k for k, (_, _, ts) in _PREVIEW_CACHE.items() if now - ts > timedelta(minutes=30)]
             for k in expired:
                 _PREVIEW_CACHE.pop(k, None)
+            while len(_PREVIEW_CACHE) >= _MAX_PREVIEW_CACHE:
+                oldest_tok = min(_PREVIEW_CACHE, key=lambda k: _PREVIEW_CACHE[k][2])
+                _PREVIEW_CACHE.pop(oldest_tok, None)
             _PREVIEW_CACHE[token] = (prev, raw, now)
 
         return ImportPreviewResponse(
@@ -1212,7 +1242,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         rows = conn.execute(
             """
             SELECT f.id, f.filename, f.source_kind, f.parser_version, f.imported_at, f.status,
-                   (SELECT count(*) FROM ledger_events le WHERE le.import_file_id = f.id AND le.event_type != 'REVERSAL') AS cnt
+                   (SELECT count(*) FROM ledger_events le WHERE le.import_file_id = f.id AND le.event_type != 'REVERSAL'
+                    AND NOT EXISTS (SELECT 1 FROM ledger_events r WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id)) AS cnt
             FROM import_files f
             ORDER BY f.id DESC
             """
@@ -1241,8 +1272,34 @@ def create_app(config: Config | None = None) -> FastAPI:
         require_full_session(request, conn, cfg)
         now = datetime.now(UTC).isoformat()
         pan = body.pan.strip().upper()
+        if not _PAN_RE.match(pan):
+            raise HTTPException(status_code=400, detail="PAN must match format ABCDE1234F.")
+        kind = body.kind.strip().lower()
+        if kind not in _ALLOWED_MANUAL_KINDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported instrument kind '{body.kind}'.")
+        ev_type = body.event_type.strip().upper()
+        if ev_type not in _ALLOWED_MANUAL_EVENTS:
+            raise HTTPException(status_code=400, detail=f"Unsupported event_type '{body.event_type}'.")
+        inst_name = body.name.strip()
+        if not inst_name:
+            raise HTTPException(status_code=400, detail="Instrument name is required.")
+        try:
+            trade_d = date.fromisoformat(body.trade_date.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="trade_date must be YYYY-MM-DD.") from exc
+        try:
+            qty_d = Decimal(str(body.quantity).strip())
+            px_d = Decimal(str(body.price).strip())
+            amt_d = Decimal(str(body.amount).strip())
+            fees_d = Decimal(str(body.fees).strip() or "0")
+        except InvalidOperation as exc:
+            raise HTTPException(status_code=400, detail="Quantity, price, amount, and fees must be valid numbers.") from exc
+        for fld_name, val_d in (("quantity", qty_d), ("price", px_d), ("amount", amt_d), ("fees", fees_d)):
+            if not val_d.is_finite() or val_d < ZERO:
+                raise HTTPException(status_code=400, detail=f"{fld_name} must be finite and non-negative.")
+
         ext_id = body.account_external_id or f"MANUAL-{pan[-4:]}"
-        acc_kind = "fixed_income" if body.kind in ("epf", "ppf", "custom") else "demat"
+        acc_kind = "fixed_income" if kind in ("epf", "ppf", "custom") else "demat"
 
         with write_tx(conn):
             if conn.execute("SELECT 1 FROM pans WHERE pan = ?", (pan,)).fetchone() is None:
@@ -1274,7 +1331,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             if inst is None and body.ticker:
                 inst = conn.execute(
                     "SELECT id FROM instruments WHERE ticker = ? AND kind = ?",
-                    (body.ticker.upper(), body.kind),
+                    (body.ticker.upper(), kind),
                 ).fetchone()
             if inst is None:
                 inst_id = int(
@@ -1284,15 +1341,15 @@ def create_app(config: Config | None = None) -> FastAPI:
                         VALUES (?, ?, ?, ?, ?, 'INR')
                         """,
                         (
-                            body.kind,
+                            kind,
                             body.isin.upper() if body.isin else None,
                             body.ticker.upper() if body.ticker else None,
-                            "NSE" if body.kind in ("equity", "etf", "sgb") else None,
-                            body.name.strip(),
+                            "NSE" if kind in ("equity", "etf", "sgb") else None,
+                            inst_name,
                         ),
                     ).lastrowid
                 )
-                basis = "equity_oriented" if body.kind in ("equity", "etf") else "other"
+                basis = "equity_oriented" if kind in ("equity", "etf") else "other"
                 conn.execute(
                     "INSERT OR IGNORE INTO scheme_classification (instrument_id, effective_from, basis, source) VALUES (?, '1990-01-01', ?, 'manual')",
                     (inst_id, basis),
@@ -1301,7 +1358,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 inst_id = int(inst["id"])
 
             dkey = hashlib.sha256(
-                f"MANUAL|{acc_id}|{inst_id}|{body.event_type}|{body.trade_date}|{body.quantity}|{body.amount}|{now}".encode()
+                f"MANUAL|{acc_id}|{inst_id}|{ev_type}|{trade_d.isoformat()}|{qty_d}|{amt_d}|{now}".encode()
             ).hexdigest()[:32]
             ev_id = int(
                 conn.execute(
@@ -1312,14 +1369,14 @@ def create_app(config: Config | None = None) -> FastAPI:
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INR', 'manual', ?, 0, '{}', ?)
                     """,
                     (
-                        body.event_type.upper(),
+                        ev_type,
                         acc_id,
                         inst_id,
-                        body.trade_date,
-                        body.quantity,
-                        body.price,
-                        body.amount,
-                        body.fees,
+                        trade_d.isoformat(),
+                        str(qty_d),
+                        str(px_d),
+                        str(amt_d),
+                        str(fees_d),
                         dkey,
                         now,
                     ),
@@ -1330,7 +1387,32 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.post("/api/corporate-actions", tags=["portfolio"])
     def add_corporate_action(body: CorporateActionRequest, request: Request, conn: DbDep) -> dict:
         require_full_session(request, conn, cfg)
+        action_kind = body.action_kind.strip().upper()
+        if action_kind not in _ALLOWED_CA_KINDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported corporate action kind '{body.action_kind}'.")
+        try:
+            ex_d = date.fromisoformat(body.ex_date.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="ex_date must be YYYY-MM-DD.") from exc
+        try:
+            num_d = Decimal(str(body.ratio_num).strip())
+            den_d = Decimal(str(body.ratio_den).strip())
+            ret_pct_d = (
+                Decimal(str(body.retained_cost_pct).strip())
+                if body.retained_cost_pct not in (None, "")
+                else None
+            )
+        except InvalidOperation as exc:
+            raise HTTPException(status_code=400, detail="ratio_num, ratio_den, and retained_cost_pct must be valid numbers.") from exc
+        if not num_d.is_finite() or num_d <= ZERO or not den_d.is_finite() or den_d <= ZERO:
+            raise HTTPException(status_code=400, detail="ratio_num and ratio_den must be finite positive numbers.")
+        if ret_pct_d is not None and (not ret_pct_d.is_finite() or ret_pct_d < ZERO or ret_pct_d > HUNDRED):
+            raise HTTPException(status_code=400, detail="retained_cost_pct must be between 0 and 100.")
+        if conn.execute("SELECT 1 FROM instruments WHERE id = ?", (body.instrument_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Instrument not found.")
+
         now = datetime.now(UTC).isoformat()
+        detail_obj = {"retained_cost_pct": str(ret_pct_d)} if ret_pct_d is not None else {}
         with write_tx(conn):
             cur = conn.execute(
                 """
@@ -1344,11 +1426,11 @@ def create_app(config: Config | None = None) -> FastAPI:
                 """,
                 (
                     body.instrument_id,
-                    body.action_kind.upper(),
-                    body.ex_date,
-                    body.ratio_num,
-                    body.ratio_den,
-                    json.dumps({"retained_cost_pct": body.retained_cost_pct}),
+                    action_kind,
+                    ex_d.isoformat(),
+                    str(num_d),
+                    str(den_d),
+                    json.dumps(detail_obj),
                     now,
                 ),
             )
@@ -1385,6 +1467,10 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.post("/api/notes/{note_key:path}/dismiss", tags=["portfolio"])
     def dismiss_note(note_key: str, body: NoteActionRequest, request: Request, conn: DbDep) -> dict:
         require_full_session(request, conn, cfg)
+        if body.action not in ("dismiss", "snooze"):
+            raise HTTPException(status_code=400, detail="action must be 'dismiss' or 'snooze'.")
+        if body.action == "snooze" and (body.snooze_days < 1 or body.snooze_days > 3650):
+            raise HTTPException(status_code=400, detail="snooze_days must be between 1 and 3650.")
         now = datetime.now(UTC).isoformat()
         until = (
             (date.today() + timedelta(days=body.snooze_days)).isoformat()
@@ -1413,8 +1499,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str | None = Query(default=None),
     ) -> IncomeResponse:
         require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
         ledger = load_ledger(conn)
-        rep = compute_income(ledger, fy, pan=pan or None)
+        rep = compute_income(ledger, clean_fy, pan=pan or None)
         return IncomeResponse(
             fy=rep.fy,
             pan=rep.pan,
@@ -1474,13 +1561,16 @@ def create_app(config: Config | None = None) -> FastAPI:
         pan: str | None = Query(default=None),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
         ledger = load_ledger(conn)
-        rep = compute_income(ledger, fy, pan=pan or None)
+        rep = compute_income(ledger, clean_fy, pan=pan or None)
+        safe_pan = _safe_filename_part(pan or "family")
+        safe_fy = _safe_filename_part(clean_fy)
         return PlainTextResponse(
             content=export_income_csv(rep),
             media_type="text/csv",
             headers={
-                "Content-Disposition": f'attachment; filename="income_{pan or "family"}_{fy}.csv"'
+                "Content-Disposition": f'attachment; filename="income_{safe_pan}_{safe_fy}.csv"'
             },
         )
 
@@ -1580,8 +1670,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     def upsert_pan(body: PanUpsertRequest, request: Request, conn: DbDep) -> PanDto:
         require_full_session(request, conn, cfg)
         pan = body.pan.strip().upper()
-        if len(pan) != 10:
-            raise HTTPException(status_code=400, detail="PAN must be 10 characters.")
+        if not _PAN_RE.match(pan):
+            raise HTTPException(status_code=400, detail="PAN must match format ABCDE1234F.")
         now = datetime.now(UTC).isoformat()
         with write_tx(conn):
             if body.is_primary:
@@ -1623,6 +1713,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     ) -> dict:
         require_full_session(request, conn, cfg)
         new_pan = body.owner_pan.strip().upper()
+        if not _PAN_RE.match(new_pan):
+            raise HTTPException(status_code=400, detail="PAN must match format ABCDE1234F.")
         row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Account not found.")
@@ -1707,17 +1799,28 @@ def create_app(config: Config | None = None) -> FastAPI:
         name = body.name.strip()
         if not name or not body.value:
             raise HTTPException(status_code=400, detail="Secret name and value are required.")
-        set_secret(conn, cfg, name, body.value)
+        if not _SECRET_NAME_RE.match(name):
+            raise HTTPException(
+                status_code=400,
+                detail="Secret name may only contain letters, digits, '.', '_', and '-' (max 128 chars).",
+            )
+        try:
+            set_secret(conn, cfg, name, body.value)
+        except SecretKeyError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
         return {"saved": True, "name": name}
 
     @app.delete("/api/settings/secrets/{name}", tags=["settings"])
     def delete_secret(name: str, request: Request, conn: DbDep) -> dict:
         require_full_session(request, conn, cfg)
+        clean_name = name.strip()
+        if not _SECRET_NAME_RE.match(clean_name):
+            raise HTTPException(status_code=400, detail="Invalid secret name.")
         with write_tx(conn):
-            cur = conn.execute("DELETE FROM secrets WHERE name = ?", (name,))
+            cur = conn.execute("DELETE FROM secrets WHERE name = ?", (clean_name,))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Secret not found.")
-        return {"deleted": True, "name": name}
+        return {"deleted": True, "name": clean_name}
 
     @app.post("/api/settings/notes/reset", tags=["settings"])
     def reset_dismissed_notes(request: Request, conn: DbDep) -> dict:
@@ -1762,17 +1865,17 @@ def create_app(config: Config | None = None) -> FastAPI:
                 [
                     ev.id,
                     ev.trade_date.isoformat(),
-                    ev.event_type,
-                    acc.owner_pan or "",
-                    f"{acc.institution} · {acc.external_id}",
-                    inst.name,
-                    inst.isin or "",
-                    inst.kind,
+                    _csv_safe(ev.event_type),
+                    _csv_safe(acc.owner_pan or ""),
+                    _csv_safe(f"{acc.institution} · {acc.external_id}"),
+                    _csv_safe(inst.name),
+                    _csv_safe(inst.isin or ""),
+                    _csv_safe(inst.kind),
                     str(ev.quantity),
                     str(ev.price),
                     str(ev.amount),
                     str(ev.fees),
-                    ev.source_kind,
+                    _csv_safe(ev.source_kind),
                 ]
             )
         return PlainTextResponse(

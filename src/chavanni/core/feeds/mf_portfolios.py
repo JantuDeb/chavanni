@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import io
+import re
 import sqlite3
 import tempfile
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import httpx
@@ -81,7 +82,8 @@ def sync_mf_portfolios(
             cols = {
                 r["name"] for r in ext.execute("PRAGMA table_info(holdings)").fetchall()
             }
-            if "isin" in cols and "scheme_isin" in cols:
+            req_cols = {"scheme_isin", "month", "isin", "name", "pct_nav", "industry", "asset_type"}
+            if req_cols <= cols:
                 isins = list(isin_to_id.keys())
                 ph = ",".join("?" for _ in isins)
                 rows = ext.execute(
@@ -96,11 +98,22 @@ def sync_mf_portfolios(
                         scheme_id = isin_to_id.get(str(r["scheme_isin"]))
                         if scheme_id is None or not r["isin"]:
                             continue
-                        w = Decimal(str(r["pct_nav"] or "0"))
-                        if w <= Decimal("0"):
+                        month_str = str(r["month"] or "").strip()[:7]
+                        if not re.match(r"^\d{4}-\d{2}$", month_str):
                             continue
-                        asset_t = str(r["asset_type"] or "equity").lower()
+                        try:
+                            w = Decimal(str(r["pct_nav"] or "0"))
+                        except InvalidOperation:
+                            continue
+                        if not w.is_finite() or w <= Decimal("0"):
+                            continue
+                        asset_t = str(r["asset_type"] or "equity").lower().strip()
                         is_hedged = 1 if "hedg" in asset_t or "deriv" in asset_t else 0
+                        norm_asset = (
+                            "equity"
+                            if ("equity" in asset_t or asset_t in ("eq", "stock", "stocks"))
+                            else asset_t
+                        )
                         conn.execute(
                             """
                             INSERT INTO mf_portfolio_holdings (
@@ -108,16 +121,19 @@ def sync_mf_portfolios(
                                 asset_type, sector, is_hedged, source
                             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'india_mf_info')
                             ON CONFLICT(scheme_id, month, holding_isin, source) DO UPDATE SET
+                                holding_name = excluded.holding_name,
                                 weight = excluded.weight,
-                                sector = excluded.sector
+                                asset_type = excluded.asset_type,
+                                sector = excluded.sector,
+                                is_hedged = excluded.is_hedged
                             """,
                             (
                                 scheme_id,
-                                str(r["month"])[:7],
+                                month_str,
                                 str(r["isin"]).upper(),
                                 str(r["name"] or r["isin"]),
                                 str(w),
-                                "equity" if "eq" in asset_t else asset_t,
+                                norm_asset,
                                 r["industry"],
                                 is_hedged,
                             ),

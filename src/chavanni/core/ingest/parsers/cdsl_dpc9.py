@@ -24,6 +24,7 @@ PARSER_VERSION = "cdsl-dpc9-v2"
 ISIN_RE = re.compile(r"^IN[A-Z0-9]{10}$")
 PAN_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
 BOID_RE = re.compile(r"^\d{16}$")
+DPID_RE = re.compile(r"^\d{8}$")
 PERIOD_RANGE_RE = re.compile(
     r"(\d{2}[-/]\d{2}[-/]\d{4}|\d{4}-\d{2}-\d{2})\s+to\s+(\d{2}[-/]\d{2}[-/]\d{4}|\d{4}-\d{2}-\d{2})",
     re.I,
@@ -50,9 +51,10 @@ def _dec(val: object) -> Decimal | None:
     if not s:
         return None
     try:
-        return Decimal(s)
+        dec = Decimal(s)
     except InvalidOperation:
         return None
+    return dec if dec.is_finite() else None
 
 
 def _infer_kind(isin: str, name: str) -> tuple[str, str | None]:
@@ -83,7 +85,7 @@ def _ensure_instrument(
     )
 
 
-def _parse_dpc9_txn_fields(parts: list[str], fallback_date: date) -> tuple[str, str, str, date, Decimal, Decimal, str] | None:
+def _parse_dpc9_txn_fields(parts: list[str]) -> tuple[str, str, str, date, Decimal, Decimal, str] | None:
     """Extract (isin, name, ev_type, trade_date, qty, price, drcr) from multi-column DPC9 txn row."""
     isin_idx = next((i for i, p in enumerate(parts) if ISIN_RE.match(p.upper())), None)
     if isin_idx is None:
@@ -93,8 +95,7 @@ def _parse_dpc9_txn_fields(parts: list[str], fallback_date: date) -> tuple[str, 
     primary_drcr = ""
     fallback_drcr = ""
     t_date: date | None = None
-    decimal_nums: list[Decimal] = []
-    int_nums: list[Decimal] = []
+    nums: list[Decimal] = []
     text_candidates: list[str] = []
 
     for i, raw in enumerate(parts):
@@ -121,44 +122,50 @@ def _parse_dpc9_txn_fields(parts: list[str], fallback_date: date) -> tuple[str, 
             if t_date is None:
                 t_date = parsed_d
             continue
-        if BOID_RE.match(tok) or PAN_RE.match(up) or re.match(r"^\d{8}$", tok):
+        if BOID_RE.match(tok) or PAN_RE.match(up) or DPID_RE.match(tok):
             continue
         dec_val = _dec(tok)
         if dec_val is not None:
-            if "." in tok:
-                decimal_nums.append(abs(dec_val))
-            else:
-                int_nums.append(abs(dec_val))
+            nums.append(abs(dec_val))
             continue
         text_candidates.append(tok)
 
     drcr = primary_drcr or fallback_drcr
-    nums = decimal_nums or int_nums
-    if not drcr or not nums:
+    if not drcr or not nums or t_date is None:
         return None
+    # Skip leading numeric settlement/sequence integer when multiple numbers appear after ISIN/DRCR
+    # unless the first number itself has a decimal point or there are <= 2 numbers.
+    if len(nums) >= 3 and "." not in next((p for p in parts if _dec(p) is not None and abs(_dec(p)) == nums[0]), ""):
+        nums = nums[1:]
     qty = nums[0]
     if qty <= Decimal("0"):
         return None
     price = nums[1] if len(nums) >= 2 else Decimal("0")
     name = max(text_candidates, key=len) if text_candidates else isin
     ev_type = "TRANSFER_IN" if drcr in ("CR", "IN", "C", "BUY", "CREDIT") else "TRANSFER_OUT"
-    return isin, name, ev_type, (t_date or fallback_date), qty, price, drcr
+    return isin, name, ev_type, t_date, qty, price, drcr
 
 
 def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
     """Parse CDSL Easi DPC9 line-typed (~-separated) statement text."""
     text = data.decode("utf-8-sig", errors="replace")
-    bo_id = "CDSL-DEMAT"
-    pan: str | None = None
-    stmt_date = date.today()
-    cov_start: date | None = None
+    cur_bo_id = "CDSL-DEMAT"
+    cur_stmt_date = date.today()
+    pan_by_bo: dict[str, str] = {}
+    stmt_date_by_bo: dict[str, date] = {}
+    cov_start_by_bo: dict[str, date] = {}
+    bo_order: list[str] = []
+
+    def _register_bo(boid: str) -> None:
+        if boid not in bo_order:
+            bo_order.append(boid)
 
     instruments: dict[str, ParsedInstrument] = {}
-    raw_snapshots: list[tuple[str, date, Decimal, Decimal | None]] = []
-    raw_events: list[tuple[str, str, date, Decimal, Decimal, str, dict[str, Any]]] = []
+    raw_snapshots: list[tuple[str, str, date, Decimal, Decimal | None]] = []
+    raw_events: list[tuple[str, str, str, date, Decimal, Decimal, str, dict[str, Any]]] = []
     warnings: list[str] = []
 
-    for raw_line in text.splitlines():
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if not line:
             continue
@@ -166,63 +173,76 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
         rec = parts[0]
 
         if rec == "01" and len(parts) >= 2:
-            # Supports both compact `01~BO_ID~PAN~DATE` and real CDSL header `01~DP_ID~...~DDMMYYYY~...`
+            row_pan: str | None = None
+            row_date: date | None = None
             if len(parts) <= 5 and len(parts) >= 3:
-                bo_id = parts[1] or bo_id
+                if parts[1]:
+                    cur_bo_id = parts[1]
                 if parts[2]:
                     cand_pan = parts[2].upper()
                     if PAN_RE.match(cand_pan):
-                        pan = cand_pan
+                        row_pan = cand_pan
                 if len(parts) >= 4 and parts[3]:
-                    d = _parse_cdsl_date(parts[3])
-                    if d:
-                        stmt_date = d
+                    row_date = _parse_cdsl_date(parts[3])
             else:
                 for p in parts[1:]:
                     up = p.upper()
                     if BOID_RE.match(p):
-                        bo_id = p
+                        cur_bo_id = p
                     elif PAN_RE.match(up):
-                        pan = up
+                        row_pan = up
                     else:
                         d = _parse_cdsl_date(p)
                         if d and 1990 <= d.year <= 2100:
-                            stmt_date = d
+                            row_date = d
+            _register_bo(cur_bo_id)
+            if row_pan:
+                pan_by_bo[cur_bo_id] = row_pan
+            if row_date:
+                cur_stmt_date = row_date
+                stmt_date_by_bo[cur_bo_id] = row_date
         elif rec in ("02", "03"):
             for p in parts[1:]:
                 up = p.upper()
                 if BOID_RE.match(p):
-                    bo_id = p
+                    cur_bo_id = p
                 elif PAN_RE.match(up):
-                    pan = up
+                    pan_by_bo[cur_bo_id] = up
+            _register_bo(cur_bo_id)
         elif rec == "04" and len(parts) >= 4:
-            # Compact layout: 04~ISIN~NAME~UNITS[~VALUE][~AS_OF]
             if len(parts) <= 7 and ISIN_RE.match(parts[1].upper()):
+                _register_bo(cur_bo_id)
                 isin = parts[1].upper()
                 name = parts[2] or isin
-                units = _dec(parts[3]) or Decimal("0")
+                units = _dec(parts[3])
+                if units is None:
+                    warnings.append(f"Line {line_no}: skipped DPC9 holding row with invalid units.")
+                    continue
                 val = _dec(parts[4]) if len(parts) >= 5 and parts[4] else None
                 snap_d = (
                     (_parse_cdsl_date(parts[5]) if len(parts) >= 6 and parts[5] else None)
-                    or stmt_date
+                    or cur_stmt_date
                 )
                 _ensure_instrument(instruments, isin, name)
-                raw_snapshots.append((isin, snap_d, units, val))
+                raw_snapshots.append((cur_bo_id, isin, snap_d, abs(units), abs(val) if val is not None else None))
             else:
-                # Real CDSL DPC9: `04` can be a multi-column transaction or client master row
                 for p in parts[1:]:
                     up = p.upper()
                     if BOID_RE.match(p):
-                        bo_id = p
+                        cur_bo_id = p
                     elif PAN_RE.match(up):
-                        pan = up
-                parsed_txn = _parse_dpc9_txn_fields(parts, stmt_date)
+                        pan_by_bo[cur_bo_id] = up
+                _register_bo(cur_bo_id)
+                parsed_txn = _parse_dpc9_txn_fields(parts)
                 if parsed_txn is not None:
                     isin, name, ev_type, t_date, qty, price, drcr = parsed_txn
                     _ensure_instrument(instruments, isin, name)
-                    cov_start = t_date if cov_start is None or t_date < cov_start else cov_start
+                    prev_cs = cov_start_by_bo.get(cur_bo_id)
+                    if prev_cs is None or t_date < prev_cs:
+                        cov_start_by_bo[cur_bo_id] = t_date
                     raw_events.append(
                         (
+                            cur_bo_id,
                             isin,
                             ev_type,
                             t_date,
@@ -232,8 +252,10 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
                             {"cdsl_depository_txn": True},
                         )
                     )
+                elif any(ISIN_RE.match(p.upper()) for p in parts):
+                    warnings.append(f"Line {line_no}: skipped unparseable DPC9 04 transaction row.")
         elif rec == "05" and len(parts) >= 6:
-            # Compact: 05~ISIN~NAME~DR_CR~DATE~QTY[~PRICE] or multi-column transfer
+            _register_bo(cur_bo_id)
             if ISIN_RE.match(parts[1].upper()) and parts[3].upper() in (
                 "CR",
                 "DR",
@@ -247,15 +269,21 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
                 isin = parts[1].upper()
                 name = parts[2] or isin
                 drcr = parts[3].upper()
-                t_date = _parse_cdsl_date(parts[4]) or stmt_date
-                qty = abs(_dec(parts[5]) or Decimal("0"))
-                price = _dec(parts[6]) if len(parts) >= 7 and parts[6] else Decimal("0")
-                price = price or Decimal("0")
+                t_date = _parse_cdsl_date(parts[4])
+                qty_dec = _dec(parts[5])
+                if t_date is None or qty_dec is None or qty_dec == Decimal("0"):
+                    warnings.append(f"Line {line_no}: skipped malformed DPC9 05 transaction row.")
+                    continue
+                qty = abs(qty_dec)
+                price = abs(_dec(parts[6]) or Decimal("0")) if len(parts) >= 7 and parts[6] else Decimal("0")
                 ev_type = "TRANSFER_IN" if drcr in ("CR", "IN", "C", "BUY") else "TRANSFER_OUT"
                 _ensure_instrument(instruments, isin, name)
-                cov_start = t_date if cov_start is None or t_date < cov_start else cov_start
+                prev_cs = cov_start_by_bo.get(cur_bo_id)
+                if prev_cs is None or t_date < prev_cs:
+                    cov_start_by_bo[cur_bo_id] = t_date
                 raw_events.append(
                     (
+                        cur_bo_id,
                         isin,
                         ev_type,
                         t_date,
@@ -266,13 +294,16 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
                     )
                 )
             else:
-                parsed_txn = _parse_dpc9_txn_fields(parts, stmt_date)
+                parsed_txn = _parse_dpc9_txn_fields(parts)
                 if parsed_txn is not None:
                     isin, name, ev_type, t_date, qty, price, drcr = parsed_txn
                     _ensure_instrument(instruments, isin, name)
-                    cov_start = t_date if cov_start is None or t_date < cov_start else cov_start
+                    prev_cs = cov_start_by_bo.get(cur_bo_id)
+                    if prev_cs is None or t_date < prev_cs:
+                        cov_start_by_bo[cur_bo_id] = t_date
                     raw_events.append(
                         (
+                            cur_bo_id,
                             isin,
                             ev_type,
                             t_date,
@@ -282,19 +313,25 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
                             {"cdsl_depository_txn": True},
                         )
                     )
+                elif any(ISIN_RE.match(p.upper()) for p in parts):
+                    warnings.append(f"Line {line_no}: skipped unparseable DPC9 05 transaction row.")
         elif rec == "07" and len(parts) >= 4:
-            # Real CDSL DPC9 ISIN holding balance record
+            row_bo = cur_bo_id
+            for p in parts[1:]:
+                if BOID_RE.match(p):
+                    row_bo = p
+                    break
+            _register_bo(row_bo)
             isin_idx = next((i for i, p in enumerate(parts) if ISIN_RE.match(p.upper())), None)
             if isin_idx is not None:
                 isin = parts[isin_idx].upper()
-                decimal_nums: list[Decimal] = []
-                int_nums: list[Decimal] = []
+                nums: list[Decimal] = []
                 texts: list[str] = []
-                snap_d = stmt_date
+                snap_d = stmt_date_by_bo.get(row_bo, cur_stmt_date)
                 for i, p in enumerate(parts):
                     if i == 0 or i == isin_idx or not p:
                         continue
-                    if BOID_RE.match(p) or PAN_RE.match(p.upper()) or re.match(r"^\d{8}$", p):
+                    if BOID_RE.match(p) or PAN_RE.match(p.upper()) or DPID_RE.match(p):
                         continue
                     d = _parse_cdsl_date(p)
                     if d and (not p.isdigit() or (len(p) == 8 and 1990 <= d.year <= 2100)):
@@ -302,26 +339,25 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
                         continue
                     dv = _dec(p)
                     if dv is not None:
-                        if "." in p:
-                            decimal_nums.append(dv)
-                        else:
-                            int_nums.append(dv)
+                        nums.append(abs(dv))
                     else:
                         texts.append(p)
-                nums = decimal_nums or int_nums
                 if nums:
-                    units = abs(nums[0])
-                    val = abs(nums[1]) if len(nums) >= 2 else None
+                    units = nums[0]
+                    val = nums[1] if len(nums) >= 2 else None
                     name = max(texts, key=len) if texts else isin
                     _ensure_instrument(instruments, isin, name)
-                    raw_snapshots.append((isin, snap_d, units, val))
+                    raw_snapshots.append((row_bo, isin, snap_d, units, val))
 
-    acc_key = f"demat:CDSL:{bo_id}"
-    seen_occ: dict[str, int] = defaultdict(int)
+    if not bo_order:
+        bo_order.append(cur_bo_id)
+
+    seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     events: list[ParsedEvent] = []
-    for isin, ev_type, t_date, qty, price, desc, detail in raw_events:
+    for bo_id, isin, ev_type, t_date, qty, price, desc, detail in raw_events:
         if qty <= Decimal("0"):
             continue
+        acc_key = f"demat:CDSL:{bo_id}"
         amt = (qty * price).quantize(Decimal("0.01"))
         dkey = compute_dedup_key(
             event_type=ev_type,
@@ -330,8 +366,8 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
             quantity=qty,
             amount=amt,
         )
-        occ = seen_occ[dkey]
-        seen_occ[dkey] += 1
+        occ = seen_occ_by_acc[acc_key][dkey]
+        seen_occ_by_acc[acc_key][dkey] += 1
         events.append(
             ParsedEvent(
                 account_key=acc_key,
@@ -351,25 +387,26 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
 
     snapshots = [
         ParsedSnapshot(
-            account_key=acc_key,
+            account_key=f"demat:CDSL:{bo_id}",
             instrument_key=isin,
             as_of=snap_d,
             reported_units=units,
             reported_value=val,
         )
-        for isin, snap_d, units, val in raw_snapshots
+        for bo_id, isin, snap_d, units, val in raw_snapshots
     ]
 
     accounts = [
         ParsedAccount(
-            account_key=acc_key,
+            account_key=f"demat:CDSL:{bo_id}",
             kind="demat",
             institution="CDSL",
             external_id=bo_id,
-            detected_pan=pan,
-            coverage_start=cov_start,
-            coverage_end=stmt_date,
+            detected_pan=pan_by_bo.get(bo_id),
+            coverage_start=cov_start_by_bo.get(bo_id),
+            coverage_end=stmt_date_by_bo.get(bo_id, cur_stmt_date),
         )
+        for bo_id in bo_order
     ]
     return ParsedStatement(
         source_kind="cdsl_dpc9",
@@ -382,26 +419,51 @@ def parse_cdsl_dpc9(data: bytes) -> ParsedStatement:
     )
 
 
+def _detect_csv_section(norm_cells: list[str]) -> str | None:
+    if "isin" not in norm_cells:
+        return None
+    if (
+        "debit/credit" in norm_cells
+        or "dr/cr" in norm_cells
+        or "txn date" in norm_cells
+        or "transaction date" in norm_cells
+    ):
+        return "sot"
+    if (
+        "total holding quantity" in norm_cells
+        or "free quantity" in norm_cells
+        or "current balance" in norm_cells
+        or "holding quantity" in norm_cells
+    ):
+        return "soh"
+    return None
+
+
 def parse_cdsl_csv(data: bytes) -> ParsedStatement:
     """Parse CDSL Easi/Easiest UDiFF Transaction-cum-Holding CSV (SOT + SOH sections)."""
     text = data.decode("utf-8-sig", errors="replace")
     rows = list(csv.reader(io.StringIO(text)))
 
-    bo_id = "CDSL-DEMAT"
-    pan: str | None = None
-    holder_name: str | None = None
-    cov_start: date | None = None
-    cov_end: date | None = None
+    cur_bo_id = "CDSL-DEMAT"
+    pan_by_bo: dict[str, str] = {}
+    holder_by_bo: dict[str, str] = {}
+    cov_start_by_bo: dict[str, date] = {}
+    cov_end_by_bo: dict[str, date] = {}
+    bo_order: list[str] = []
+
+    def _register_bo(boid: str) -> None:
+        if boid not in bo_order:
+            bo_order.append(boid)
 
     instruments: dict[str, ParsedInstrument] = {}
-    raw_events: list[tuple[str, str, date, Decimal, str, dict[str, Any], str | None]] = []
-    raw_snapshots: list[tuple[str, Decimal, Decimal | None]] = []
+    raw_events: list[tuple[str, str, str, date, Decimal, str, dict[str, Any], str | None]] = []
+    raw_snapshots: list[tuple[str, str, Decimal, Decimal | None]] = []
     warnings: list[str] = []
 
-    section: str | None = None  # "sot" | "soh"
+    section: str | None = None
     headers: list[str] = []
 
-    for row in rows:
+    for line_no, row in enumerate(rows, start=1):
         cells = [c.strip() for c in row]
         if not any(cells):
             section = None
@@ -410,63 +472,66 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
 
         norm_cells = [c.lower() for c in cells]
 
-        # Metadata detection before or between tables
+        # Allow seamless transition between SOT and SOH tables even without a blank row
+        new_sec = _detect_csv_section(norm_cells)
+        if new_sec is not None:
+            section = new_sec
+            headers = norm_cells
+            continue
+
         if section is None:
-            joined = " ".join(c for c in cells if c)
             first = norm_cells[0] if norm_cells else ""
             if first in ("bo id", "boid", "demat account") and len(cells) >= 2 and cells[1]:
-                bo_id = cells[1].strip()
+                cur_bo_id = cells[1].strip()
+                _register_bo(cur_bo_id)
                 continue
             if first in ("client name", "holder name", "name") and len(cells) >= 2 and cells[1]:
-                holder_name = cells[1].strip()
+                holder_by_bo[cur_bo_id] = cells[1].strip()
                 continue
             if first == "pan" and len(cells) >= 2 and PAN_RE.match(cells[1].upper()):
-                pan = cells[1].upper()
+                pan_by_bo[cur_bo_id] = cells[1].upper()
                 continue
-            if first == "period" and len(cells) >= 2 and cells[1]:
+            if first in ("period", "statement period") and len(cells) >= 2 and cells[1]:
                 m = PERIOD_RANGE_RE.search(cells[1])
                 if m:
-                    cov_start = _parse_cdsl_date(m.group(1))
-                    cov_end = _parse_cdsl_date(m.group(2))
+                    cs = _parse_cdsl_date(m.group(1))
+                    ce = _parse_cdsl_date(m.group(2))
+                    if cs:
+                        cov_start_by_bo[cur_bo_id] = cs
+                    if ce:
+                        cov_end_by_bo[cur_bo_id] = ce
+                continue
+            if first in ("statement date", "as on date", "holding date", "as of") and len(cells) >= 2 and cells[1]:
+                sd = _parse_cdsl_date(cells[1])
+                if sd:
+                    cov_end_by_bo[cur_bo_id] = sd
                 continue
 
-            has_isin = "isin" in norm_cells
-            if has_isin and (
-                "debit/credit" in norm_cells
-                or "dr/cr" in norm_cells
-                or "txn date" in norm_cells
-                or "transaction date" in norm_cells
-            ):
-                section = "sot"
-                headers = norm_cells
-                continue
-            if has_isin and (
-                "total holding quantity" in norm_cells
-                or "free quantity" in norm_cells
-                or "current balance" in norm_cells
-                or "holding quantity" in norm_cells
-            ):
-                section = "soh"
-                headers = norm_cells
-                continue
-            # Also capture BOID / PAN if embedded inline in header lines
             for c in cells:
                 if BOID_RE.match(c):
-                    bo_id = c
+                    cur_bo_id = c
+                    _register_bo(cur_bo_id)
                 elif PAN_RE.match(c.upper()):
-                    pan = c.upper()
+                    pan_by_bo[cur_bo_id] = c.upper()
                 elif "to" in c.lower():
                     m = PERIOD_RANGE_RE.search(c)
                     if m:
-                        cov_start = cov_start or _parse_cdsl_date(m.group(1))
-                        cov_end = cov_end or _parse_cdsl_date(m.group(2))
-            _ = joined
+                        cs = _parse_cdsl_date(m.group(1))
+                        ce = _parse_cdsl_date(m.group(2))
+                        if cs and cur_bo_id not in cov_start_by_bo:
+                            cov_start_by_bo[cur_bo_id] = cs
+                        if ce and cur_bo_id not in cov_end_by_bo:
+                            cov_end_by_bo[cur_bo_id] = ce
             continue
 
         row_map = {headers[i]: cells[i] for i in range(min(len(headers), len(cells))) if headers[i]}
         isin = str(row_map.get("isin") or "").strip().upper()
         if not ISIN_RE.match(isin):
+            # Might be a sub-header banner between sections
             continue
+        row_bo = str(row_map.get("bo id") or row_map.get("boid") or cur_bo_id).strip() or cur_bo_id
+        _register_bo(row_bo)
+
         name = str(
             row_map.get("security description")
             or row_map.get("security name")
@@ -480,9 +545,16 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
             t_date = _parse_cdsl_date(t_date_str)
             drcr = str(row_map.get("debit/credit") or row_map.get("dr/cr") or "").strip().upper()
             qty = _dec(row_map.get("quantity"))
-            if t_date is None or qty is None or qty == Decimal("0") or not drcr:
+            if t_date is None or qty is None or qty == Decimal("0"):
+                warnings.append(f"Row {line_no} ({isin}): skipped malformed CDSL SOT row.")
                 continue
-            ev_type = "TRANSFER_IN" if drcr in ("CR", "C", "CREDIT", "IN") else "TRANSFER_OUT"
+            if drcr in ("CR", "C", "CREDIT", "IN"):
+                ev_type = "TRANSFER_IN"
+            elif drcr in ("DR", "D", "DEBIT", "OUT"):
+                ev_type = "TRANSFER_OUT"
+            else:
+                warnings.append(f"Row {line_no} ({isin}): skipped unsupported Debit/Credit marker {drcr!r}.")
+                continue
             settle_id = str(row_map.get("settlement id") or "").strip()
             counter_bo = str(row_map.get("counter party bo id") or "").strip()
             desc = str(row_map.get("description") or f"CDSL {drcr} {name}").strip()
@@ -494,8 +566,9 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
                 detail["settlement_id"] = settle_id
             if counter_bo:
                 detail["counter_bo_id"] = counter_bo
-            raw_events.append((isin, ev_type, t_date, abs(qty), desc, detail, settle_id or None))
-            cov_end = t_date if cov_end is None or t_date > cov_end else cov_end
+            raw_events.append((row_bo, isin, ev_type, t_date, abs(qty), desc, detail, settle_id or None))
+            if row_bo not in cov_end_by_bo or t_date > cov_end_by_bo[row_bo]:
+                cov_end_by_bo[row_bo] = t_date
         elif section == "soh":
             total_qty = _dec(
                 row_map.get("total holding quantity")
@@ -515,13 +588,15 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
                 or row_map.get("market value")
                 or row_map.get("value")
             )
-            raw_snapshots.append((isin, abs(total_qty), abs(mkt_val) if mkt_val is not None else None))
+            raw_snapshots.append((row_bo, isin, abs(total_qty), abs(mkt_val) if mkt_val is not None else None))
 
-    as_of = cov_end or date.today()
-    acc_key = f"demat:CDSL:{bo_id}"
-    seen_occ: dict[str, int] = defaultdict(int)
+    if not bo_order:
+        bo_order.append(cur_bo_id)
+
+    seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     events: list[ParsedEvent] = []
-    for isin, ev_type, t_date, qty, desc, detail, ext_ref in raw_events:
+    for row_bo, isin, ev_type, t_date, qty, desc, detail, ext_ref in raw_events:
+        acc_key = f"demat:CDSL:{row_bo}"
         dkey = compute_dedup_key(
             event_type=ev_type,
             instrument_key=isin,
@@ -530,8 +605,8 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
             amount=Decimal("0"),
             external_ref=ext_ref,
         )
-        occ = seen_occ[dkey]
-        seen_occ[dkey] += 1
+        occ = seen_occ_by_acc[acc_key][dkey]
+        seen_occ_by_acc[acc_key][dkey] += 1
         events.append(
             ParsedEvent(
                 account_key=acc_key,
@@ -551,13 +626,13 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
 
     snapshots = [
         ParsedSnapshot(
-            account_key=acc_key,
+            account_key=f"demat:CDSL:{row_bo}",
             instrument_key=isin,
-            as_of=as_of,
+            as_of=cov_end_by_bo.get(row_bo) or date.today(),
             reported_units=qty,
             reported_value=val,
         )
-        for isin, qty, val in raw_snapshots
+        for row_bo, isin, qty, val in raw_snapshots
     ]
 
     if events:
@@ -568,15 +643,16 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
 
     accounts = [
         ParsedAccount(
-            account_key=acc_key,
+            account_key=f"demat:CDSL:{row_bo}",
             kind="demat",
             institution="CDSL",
-            external_id=bo_id,
-            detected_pan=pan,
-            holder_names=(holder_name,) if holder_name else (),
-            coverage_start=cov_start,
-            coverage_end=as_of,
+            external_id=row_bo,
+            detected_pan=pan_by_bo.get(row_bo),
+            holder_names=(holder_by_bo[row_bo],) if holder_by_bo.get(row_bo) else (),
+            coverage_start=cov_start_by_bo.get(row_bo),
+            coverage_end=cov_end_by_bo.get(row_bo) or date.today(),
         )
+        for row_bo in bo_order
     ]
     return ParsedStatement(
         source_kind="cdsl_dpc9",

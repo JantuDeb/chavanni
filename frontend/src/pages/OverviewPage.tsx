@@ -17,6 +17,10 @@ export interface OverviewPageProps {
   syncing: boolean;
 }
 
+function maskInrText(text: string): string {
+  return text.replace(/₹\s*[\d,]+(?:\.\d+)?(?:\s*(?:Cr|L|K)\b)?/g, "₹••••");
+}
+
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   data,
   privacy,
@@ -91,7 +95,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* Lead Sentence */}
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 pb-3 border-b border-[var(--cv-rule)]">
         <div className="max-w-[72ch] space-y-2">
-          <p className="font-serif-lead text-[var(--cv-ink)]">{data.lead_sentence}</p>
+          <p className="font-serif-lead text-[var(--cv-ink)]">
+            {privacy ? maskInrText(data.lead_sentence) : data.lead_sentence}
+          </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
             <span>
               <span className="text-[var(--cv-ink-muted)] mr-1.5">Net worth:</span>
@@ -369,7 +375,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   </button>
                 </div>
                 <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
-                  {note.body}
+                  {privacy ? maskInrText(note.body) : note.body}
                 </p>
                 <div className="flex items-center justify-between pt-1">
                   <button

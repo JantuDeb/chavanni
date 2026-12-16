@@ -283,13 +283,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  const next = summary?.mcp_http_enabled ? "false" : "true";
-                  await onUpdatePreferences({ mcp_http_enabled: next });
-                  setStatusMsg(
-                    next === "true"
-                      ? "Network Streamable HTTP MCP enabled."
-                      : "Network Streamable HTTP MCP disabled."
-                  );
+                  setErrMsg(null);
+                  try {
+                    const next = summary?.mcp_http_enabled ? "false" : "true";
+                    await onUpdatePreferences({ mcp_http_enabled: next });
+                    setStatusMsg(
+                      next === "true"
+                        ? "Network Streamable HTTP MCP enabled."
+                        : "Network Streamable HTTP MCP disabled."
+                    );
+                  } catch (err) {
+                    setErrMsg(err instanceof Error ? err.message : "Failed to update preference");
+                  }
                 }}
                 className={`px-3 py-1.5 rounded-[4px] border text-[13px] font-semibold ${
                   summary?.mcp_http_enabled
@@ -397,7 +402,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           {!t.revoked_at && (
                             <button
                               type="button"
-                              onClick={() => onRevokeMcpToken(t.id)}
+                              onClick={async () => {
+                                setErrMsg(null);
+                                try {
+                                  await onRevokeMcpToken(t.id);
+                                  setStatusMsg(`Revoked MCP token '${t.label}'.`);
+                                } catch (err) {
+                                  setErrMsg(
+                                    err instanceof Error ? err.message : "Failed to revoke token"
+                                  );
+                                }
+                              }}
                               className="inline-flex items-center gap-1 text-[12px] text-[var(--cv-loss)] hover:underline"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -573,8 +588,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             onClick={async () => {
                               const target = acctPanDraft[a.id] ?? a.owner_pan;
                               if (!target) return;
-                              await onReassignAccountPan(a.id, target);
-                              setStatusMsg(`Updated PAN for ${a.institution} · ${a.external_id}.`);
+                              setErrMsg(null);
+                              try {
+                                await onReassignAccountPan(a.id, target);
+                                setStatusMsg(`Updated PAN for ${a.institution} · ${a.external_id}.`);
+                              } catch (err) {
+                                setErrMsg(
+                                  err instanceof Error ? err.message : "Failed to reassign PAN"
+                                );
+                              }
                             }}
                             className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule-strong)] text-[12px]"
                           >
@@ -738,7 +760,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         <td>
                           <button
                             type="button"
-                            onClick={() => onDeleteSecret(n)}
+                            onClick={async () => {
+                              setErrMsg(null);
+                              try {
+                                await onDeleteSecret(n);
+                                setStatusMsg(`Deleted secret '${n}'.`);
+                              } catch (err) {
+                                setErrMsg(
+                                  err instanceof Error ? err.message : "Failed to delete secret"
+                                );
+                              }
+                            }}
                             className="text-[12px] text-[var(--cv-loss)] hover:underline"
                           >
                             Delete
@@ -763,13 +795,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await onUpdatePreferences({
-                    staleness_cas_days: prefDraft.staleness_cas_days || "35",
-                    staleness_broker_days: prefDraft.staleness_broker_days || "35",
-                    staleness_nav_days: prefDraft.staleness_nav_days || "3",
-                    staleness_bhavcopy_days: prefDraft.staleness_bhavcopy_days || "4",
-                  });
-                  setStatusMsg("Staleness thresholds updated.");
+                  setErrMsg(null);
+                  try {
+                    await onUpdatePreferences({
+                      staleness_cas_days: prefDraft.staleness_cas_days || "35",
+                      staleness_broker_days: prefDraft.staleness_broker_days || "35",
+                      staleness_nav_days: prefDraft.staleness_nav_days || "3",
+                      staleness_bhavcopy_days: prefDraft.staleness_bhavcopy_days || "4",
+                    });
+                    setStatusMsg("Staleness thresholds updated.");
+                  } catch (err) {
+                    setErrMsg(err instanceof Error ? err.message : "Failed to save thresholds");
+                  }
                 }}
                 className="grid grid-cols-2 gap-3 text-[13px]"
               >
@@ -803,8 +840,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      await onResetNotes();
-                      setStatusMsg("Dismissed/snoozed margin notes restored.");
+                      setErrMsg(null);
+                      try {
+                        await onResetNotes();
+                        setStatusMsg("Dismissed/snoozed margin notes restored.");
+                      } catch (err) {
+                        setErrMsg(err instanceof Error ? err.message : "Failed to restore notes");
+                      }
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
                   >
@@ -823,9 +865,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
+                    setErrMsg(null);
                     try {
                       await onRunBackup();
                       setStatusMsg("SQLite backup completed and passed integrity_check.");
+                    } catch (err) {
+                      setErrMsg(err instanceof Error ? err.message : "Backup failed");
                     } finally {
                       setBusy(false);
                     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import sqlite3
 import zipfile
 from dataclasses import dataclass
@@ -56,6 +57,10 @@ def parse_bhavcopy_csv(text: str) -> list[BhavcopyRow]:
             prv = Decimal(prv_str) if prv_str else None
         except InvalidOperation:
             continue
+        if not cls.is_finite() or cls <= Decimal("0"):
+            continue
+        if prv is not None and (not prv.is_finite() or prv <= Decimal("0")):
+            prv = None
         try:
             td = datetime.strptime(dt_str[:10], "%Y-%m-%d").date()
         except ValueError:
@@ -81,10 +86,18 @@ def _extract_csv_from_zip(zip_bytes: bytes) -> str:
         info = infos[0]
         if info.file_size > MAX_ZIP_UNCOMPRESSED:
             raise ValueError(f"Bhavcopy CSV exceeds {MAX_ZIP_UNCOMPRESSED} byte cap.")
-        raw = zf.read(info.filename)
-        if len(raw) > MAX_ZIP_UNCOMPRESSED:
-            raise ValueError("Decompressed Bhavcopy CSV exceeds cap.")
-        return raw.decode("utf-8-sig", errors="replace")
+        chunks: list[bytes] = []
+        total = 0
+        with zf.open(info.filename) as member:
+            while True:
+                chunk = member.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ZIP_UNCOMPRESSED:
+                    raise ValueError("Decompressed Bhavcopy CSV exceeds cap.")
+                chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8-sig", errors="replace")
 
 
 def sync_nse_bhavcopy(
@@ -113,7 +126,10 @@ def sync_nse_bhavcopy(
                 url = NSE_BHAVCOPY_URL.format(ymd=d.strftime("%Y%m%d"))
                 resp = client.get(url)
                 if resp.status_code == 200 and len(resp.content) > 100:
-                    csv_text = _extract_csv_from_zip(resp.content)
+                    try:
+                        csv_text = _extract_csv_from_zip(resp.content)
+                    except (zipfile.BadZipFile, ValueError):
+                        continue
                     fetched_date = d
                     break
         finally:
@@ -137,7 +153,7 @@ def sync_nse_bhavcopy(
         for r in rows:
             inst_row = existing_by_isin.get(r.isin)
             if inst_row is None:
-                # Store EQ/ETF/SGB catalog items only for EQ series to keep DB lean
+                # Store EQ/ETF/SGB catalog items only for EQ/BE series to keep DB lean
                 if r.series not in ("EQ", "BE"):
                     continue
                 kind = "etf" if ("BEES" in r.symbol or "ETF" in r.symbol) else "equity"
@@ -153,7 +169,16 @@ def sync_nse_bhavcopy(
                 inst_id = int(cur.lastrowid) if cur.lastrowid else int(
                     conn.execute("SELECT id FROM instruments WHERE isin = ?", (r.isin,)).fetchone()["id"]
                 )
+                inserted_row = conn.execute(
+                    "SELECT id, isin, kind, metadata FROM instruments WHERE id = ?",
+                    (inst_id,),
+                ).fetchone()
+                if inserted_row is not None:
+                    existing_by_isin[r.isin] = inserted_row
+                    inst_row = inserted_row
             else:
+                if inst_row["kind"] in ("equity", "etf") and r.series not in ("EQ", "BE", "SM", "ST", "BZ"):
+                    continue
                 inst_id = int(inst_row["id"])
                 conn.execute(
                     "UPDATE instruments SET ticker = COALESCE(ticker, ?) WHERE id = ?",
@@ -161,10 +186,36 @@ def sync_nse_bhavcopy(
                 )
 
             price = r.close_price
-            # If SGB row has issue_date metadata, strip accrued 2.5% annual coupon on face value 100
-            if inst_row is not None and inst_row["kind"] == "sgb":
-                # Store clean price when coupon_accrued_days known; otherwise raw exchange close
-                pass
+            # If SGB row has issue_date & face_value metadata, strip accrued 2.5% coupon since last semi-annual coupon date
+            if inst_row is not None and inst_row["kind"] == "sgb" and inst_row["metadata"]:
+                try:
+                    meta = json.loads(inst_row["metadata"])
+                    if isinstance(meta, dict) and meta.get("issue_date") and meta.get("face_value"):
+                        issue_d = date.fromisoformat(str(meta["issue_date"])[:10])
+                        fv = Decimal(str(meta["face_value"]))
+                        if fv > Decimal("0") and r.trade_date > issue_d:
+                            # Semi-annual coupon dates are at 6-month intervals from issue_date
+                            m = issue_d.month
+                            d_day = issue_d.day
+                            c_month1 = m
+                            c_month2 = ((m - 1 + 6) % 12) + 1
+                            candidates = []
+                            for yr in (r.trade_date.year - 1, r.trade_date.year):
+                                for cm in (c_month1, c_month2):
+                                    try:
+                                        cd = date(yr, cm, d_day)
+                                    except ValueError:
+                                        cd = date(yr, cm, 28)
+                                    if cd <= r.trade_date:
+                                        candidates.append(cd)
+                            last_coupon = max(candidates) if candidates else issue_d
+                            accrued_days = (r.trade_date - last_coupon).days
+                            if accrued_days > 0:
+                                accrued = (fv * Decimal("0.025") * Decimal(accrued_days) / Decimal("365")).quantize(Decimal("0.01"))
+                                if price > accrued:
+                                    price = price - accrued
+                except (ValueError, TypeError, InvalidOperation):
+                    pass
 
             conn.execute(
                 """

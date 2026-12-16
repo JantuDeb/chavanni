@@ -92,7 +92,7 @@ def parse_nav_all(text: str) -> list[AmfiRow]:
         if not line:
             continue
         if ";" not in line:
-            if "(" in line and line.endswith(")"):
+            if "(" in line and line.endswith(")") and "schemes" in line.lower():
                 inner = line[line.find("(") + 1 : -1].strip()
                 if " - " in inner:
                     cat, sub = inner.split(" - ", 1)
@@ -148,7 +148,7 @@ def parse_nav_all(text: str) -> list[AmfiRow]:
             continue
         try:
             nav = Decimal(nav_str)
-            if nav <= Decimal("0"):
+            if not nav.is_finite() or nav <= Decimal("0"):
                 continue
         except InvalidOperation:
             continue

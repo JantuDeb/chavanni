@@ -6,7 +6,7 @@ import io
 import sqlite3
 import tempfile
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import httpx
@@ -62,10 +62,32 @@ def sync_historical_mf_navs(
         """
     ).fetchall()
     if not held:
-        return {"fmv_2018_seeded": fmv_seeded, "prices_upserted": 0}
+        return {"fmv_2018_seeded": fmv_seeded, "held_schemes": 0, "prices_upserted": 0}
 
     amfi_to_id = {str(r["amfi_code"]): int(r["id"]) for r in held if r["amfi_code"]}
     isin_to_id = {str(r["isin"]): int(r["id"]) for r in held if r["isin"]}
+    missing_amfi = [
+        (int(r["id"]), str(r["isin"]))
+        for r in held
+        if not r["amfi_code"] and r["isin"]
+    ]
+    if missing_amfi:
+        try:
+            with MFISINDb() as isin_db:
+                for iid, isin_val in missing_amfi:
+                    try:
+                        info = isin_db.direct_isin_lookup(isin_val)
+                    except Exception:
+                        info = None
+                    code = None
+                    if isinstance(info, dict):
+                        code = info.get("amfi_code") or info.get("scheme_code")
+                    elif info is not None:
+                        code = getattr(info, "amfi_code", None) or getattr(info, "scheme_code", None)
+                    if code:
+                        amfi_to_id[str(code)] = iid
+        except Exception:
+            pass
 
     if local_zst_path is not None:
         zst_bytes = local_zst_path.read_bytes()
@@ -116,29 +138,41 @@ def sync_historical_mf_navs(
                 ).fetchall()
             }
             if "nav" in tables and amfi_to_id:
-                codes = list(amfi_to_id.keys())
-                placeholders = ",".join("?" for _ in codes)
-                rows = ext.execute(
-                    f"""
-                    SELECT scheme_code, date, nav FROM nav
-                    WHERE scheme_code IN ({placeholders}) AND date >= ?
-                    """,
-                    (*codes, cutoff),
-                ).fetchall()
-                with write_tx(conn):
-                    for row in rows:
-                        inst_id = amfi_to_id.get(str(row["scheme_code"]))
-                        if inst_id is None:
-                            continue
-                        conn.execute(
-                            """
-                            INSERT INTO prices (instrument_id, as_of, source, price, currency)
-                            VALUES (?, ?, 'historical_mf_db', ?, 'INR')
-                            ON CONFLICT(instrument_id, as_of, source) DO NOTHING
-                            """,
-                            (inst_id, str(row["date"])[:10], str(row["nav"])),
-                        )
-                        prices_upserted += 1
+                nav_cols = {
+                    r["name"] for r in ext.execute("PRAGMA table_info(nav)").fetchall()
+                }
+                if {"scheme_code", "date", "nav"} <= nav_cols:
+                    codes = list(amfi_to_id.keys())
+                    placeholders = ",".join("?" for _ in codes)
+                    rows = ext.execute(
+                        f"""
+                        SELECT scheme_code, date, nav FROM nav
+                        WHERE scheme_code IN ({placeholders}) AND date >= ?
+                        """,
+                        (*codes, cutoff),
+                    ).fetchall()
+                    with write_tx(conn):
+                        for row in rows:
+                            inst_id = amfi_to_id.get(str(row["scheme_code"]))
+                            if inst_id is None:
+                                continue
+                            d_str = str(row["date"] or "")[:10]
+                            try:
+                                date.fromisoformat(d_str)
+                                nav_val = Decimal(str(row["nav"]))
+                            except (ValueError, InvalidOperation):
+                                continue
+                            if not nav_val.is_finite() or nav_val <= Decimal("0"):
+                                continue
+                            conn.execute(
+                                """
+                                INSERT INTO prices (instrument_id, as_of, source, price, currency)
+                                VALUES (?, ?, 'historical_mf_db', ?, 'INR')
+                                ON CONFLICT(instrument_id, as_of, source) DO NOTHING
+                                """,
+                                (inst_id, d_str, str(nav_val)),
+                            )
+                            prices_upserted += 1
         finally:
             ext.close()
 

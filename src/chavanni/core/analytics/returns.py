@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from chavanni.core.ledger.engine import latest_price, replay_lots
+from chavanni.core.ledger.engine import CASH_LEDGER_KINDS, latest_price, replay_lots
 from chavanni.core.ledger.models import HUNDRED, ZERO, Ledger
 
 INFLOW_TYPES = frozenset(
@@ -21,7 +22,7 @@ INFLOW_TYPES = frozenset(
         "RSU_VEST",
     }
 )
-OUTFLOW_TYPES = frozenset({"SELL", "SWITCH_OUT", "REDEMPTION", "WITHDRAWAL", "DIVIDEND"})
+OUTFLOW_TYPES = frozenset({"SELL", "SWITCH_OUT", "REDEMPTION", "WITHDRAWAL", "DIVIDEND", "TRANSFER_OUT"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,11 +59,13 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
     Refuses to annualise when span < 365 days (returns simple return with annualised=False)
     and flags potential multi-root cashflow streams.
     """
-    filtered = [(d, amt) for d, amt in cashflows if amt != ZERO]
+    by_date: dict[date, Decimal] = defaultdict(Decimal)
+    for d, amt in cashflows:
+        by_date[d] += amt
+    filtered = [(d, amt) for d, amt in sorted(by_date.items()) if amt != ZERO]
     if len(filtered) < 2:
         return XirrResult(rate_pct=None, annualised=False)
 
-    filtered.sort(key=lambda x: x[0])
     start_d = filtered[0][0]
     end_d = filtered[-1][0]
     span_days = (end_d - start_d).days
@@ -92,13 +95,14 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
 
     pts = [((d - start_d).days / 365.0, float(amt)) for d, amt in filtered]
 
-    # Scan brackets in (-0.95, 5.0) to detect roots reliably
-    grid = [-0.95, -0.75, -0.5, -0.25, -0.1, 0.0, 0.08, 0.15, 0.3, 0.6, 1.0, 2.0, 5.0]
+    # Scan brackets in (-0.999, 100.0) to detect roots reliably
+    grid = [-0.999, -0.95, -0.75, -0.5, -0.25, -0.1, 0.0, 0.08, 0.15, 0.3, 0.6, 1.0, 2.0, 5.0, 10.0, 25.0, 100.0]
     roots: list[float] = []
     vals = []
     for g in grid:
         try:
-            vals.append((g, _xnpv(g, pts)))
+            v = _xnpv(g, pts)
+            vals.append((g, v if math.isfinite(v) else float("nan")))
         except Exception:
             vals.append((g, float("nan")))
 
@@ -114,7 +118,12 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
             lo, hi, flo = a, b, fa
             for _ in range(80):
                 mid = (lo + hi) / 2.0
-                fmid = _xnpv(mid, pts)
+                try:
+                    fmid = _xnpv(mid, pts)
+                except (OverflowError, ZeroDivisionError, ValueError):
+                    break
+                if not math.isfinite(fmid):
+                    break
                 if abs(fmid) < 1e-9 or (hi - lo) < 1e-8:
                     roots.append(mid)
                     break
@@ -125,6 +134,9 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
             else:
                 roots.append((lo + hi) / 2.0)
 
+    if vals and vals[-1][1] == 0.0:
+        roots.append(vals[-1][0])
+
     if not roots:
         return XirrResult(rate_pct=None, annualised=True, multi_root_warning=sign_changes > 1)
 
@@ -134,7 +146,7 @@ def xirr(cashflows: list[tuple[date, Decimal]]) -> XirrResult:
     return XirrResult(
         rate_pct=pct,
         annualised=True,
-        multi_root_warning=(len(roots) > 1 or sign_changes > 2),
+        multi_root_warning=(len(roots) > 1 or sign_changes > 1),
     )
 
 
@@ -173,6 +185,9 @@ def portfolio_cashflows(
             cfs.append((ev.trade_date, -(ev.amount + ev.fees)))
         elif ev.event_type in OUTFLOW_TYPES:
             cfs.append((ev.trade_date, max(ZERO, ev.amount - ev.fees)))
+        elif ev.event_type == "INTEREST":
+            if inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
+                cfs.append((ev.trade_date, max(ZERO, ev.amount - ev.fees)))
 
     if current_value is not None and current_value > ZERO:
         cfs.append((cutoff, current_value))
@@ -207,6 +222,16 @@ def _portfolio_value_on(
     total_val = ZERO
     total_cost = ZERO
 
+    trade_px_on_date: dict[int, Decimal] = {}
+    for ev in ledger.events:
+        if ev.trade_date == target_date and ev.price > ZERO:
+            acc = ledger.accounts.get(ev.account_id)
+            if acc is None or acc.status == "superseded":
+                continue
+            if pan and acc.owner_pan != pan:
+                continue
+            trade_px_on_date[ev.instrument_id] = ev.price
+
     for lot in rep.open_lots:
         if pan and lot.owner_pan != pan:
             continue
@@ -220,6 +245,8 @@ def _portfolio_value_on(
         pt = latest_price(ledger, lot.instrument_id, target_date, max_step_back_days=45)
         if pt is not None:
             total_val += lot.remaining_units * pt.price
+        elif lot.instrument_id in trade_px_on_date:
+            total_val += lot.remaining_units * trade_px_on_date[lot.instrument_id]
         else:
             total_val += cost
 
@@ -288,6 +315,9 @@ def twr_and_series(
             flows_by_date[ev.trade_date] += ev.amount + ev.fees
         elif ev.event_type in OUTFLOW_TYPES:
             flows_by_date[ev.trade_date] -= max(ZERO, ev.amount - ev.fees)
+        elif ev.event_type == "INTEREST":
+            if inst.kind not in CASH_LEDGER_KINDS and ev.amount > ZERO:
+                flows_by_date[ev.trade_date] -= max(ZERO, ev.amount - ev.fees)
 
     if first_event_date is None:
         return TwrSeries(twr_pct=None, annualised=False, benchmark_twr_pct=None, points=[])
@@ -322,7 +352,7 @@ def twr_and_series(
                 break
 
     cumulative_factor = Decimal("1")
-    prev_val, _ = _portfolio_value_on(ledger, dates[0], pan=pan, bucket=bucket)
+    prev_val = ZERO
     points: list[TwrPoint] = []
 
     for i, d in enumerate(dates):
@@ -331,12 +361,12 @@ def twr_and_series(
             net_flow = flows_by_date.get(d, ZERO)
             if prev_val > ZERO:
                 sub_return = (val - net_flow) / prev_val
-                if sub_return > Decimal("0.05"):
+                if sub_return > ZERO:
                     cumulative_factor *= sub_return
         prev_val = val
 
         bench_pct: Decimal | None = None
-        if bench_id and bench_start and bench_start.price > ZERO:
+        if bench_id and bench_start and bench_start.price > ZERO and d >= bench_start.as_of:
             b_pt = latest_price(ledger, bench_id, d, max_step_back_days=15)
             if b_pt is not None:
                 bench_pct = ((b_pt.price / bench_start.price - Decimal("1")) * HUNDRED).quantize(
@@ -366,11 +396,14 @@ def twr_and_series(
     bench_headline: Decimal | None = None
     if bench_id and bench_start and bench_start.price > ZERO:
         b_end = latest_price(ledger, bench_id, end, max_step_back_days=15)
-        if b_end is not None:
+        if b_end is not None and b_end.as_of >= bench_start.as_of:
+            bench_span_days = (b_end.as_of - bench_start.as_of).days
             ratio = float(b_end.price / bench_start.price)
-            if annualised and ratio > 0:
-                b_ann = (ratio ** (365.0 / span_days)) - 1.0
+            if annualised and bench_span_days > 0 and ratio > 0:
+                b_ann = (ratio ** (365.0 / bench_span_days)) - 1.0
                 bench_headline = Decimal(str(round(b_ann * 100.0, 1)))
+            elif bench_span_days == 0:
+                bench_headline = ZERO
             else:
                 bench_headline = ((b_end.price / bench_start.price - Decimal("1")) * HUNDRED).quantize(
                     Decimal("0.1")

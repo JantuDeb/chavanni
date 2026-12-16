@@ -72,8 +72,14 @@ class LookThroughReport:
 
 def overlap(a: list[MfHoldingRow], b: list[MfHoldingRow]) -> tuple[Decimal, int]:
     """SEBI Feb-2026 mutual fund overlap formula: Σ min(wA_i, wB_i), excluding hedged equity."""
-    wa = {r.holding_isin: r.weight for r in a if not r.is_hedged and r.asset_type == "equity"}
-    wb = {r.holding_isin: r.weight for r in b if not r.is_hedged and r.asset_type == "equity"}
+    wa: dict[str, Decimal] = defaultdict(Decimal)
+    for r in a:
+        if not r.is_hedged and r.asset_type == "equity":
+            wa[r.holding_isin] += r.weight
+    wb: dict[str, Decimal] = defaultdict(Decimal)
+    for r in b:
+        if not r.is_hedged and r.asset_type == "equity":
+            wb[r.holding_isin] += r.weight
     common = set(wa.keys()) & set(wb.keys())
     total = sum((min(wa[k], wb[k]) for k in common), ZERO)
     return total.quantize(Decimal("0.1")), len(common)
@@ -98,7 +104,13 @@ def _latest_month_rows(rows: list[MfHoldingRow]) -> list[MfHoldingRow]:
     if not rows:
         return []
     latest_month = max(r.month for r in rows)
-    return [r for r in rows if r.month == latest_month]
+    in_month = [r for r in rows if r.month == latest_month]
+    sources = sorted({r.source for r in in_month})
+    if len(sources) <= 1:
+        return in_month
+    # Pick a single preferred source deterministically so multiple feeds in one month never double-count
+    chosen_source = sources[0]
+    return [r for r in in_month if r.source == chosen_source]
 
 
 def compute_look_through(
@@ -178,8 +190,10 @@ def compute_look_through(
             drag: Decimal | None = None
             if plan_t == "regular":
                 regular_val += val
-                # Conservative 0.75% typical distributor commission spread if TER not detailed
+                # Conservative 0.75% typical distributor commission spread, capped by scheme TER if known
                 spread = Decimal("0.0075")
+                if h.ter is not None and h.ter > ZERO:
+                    spread = min(spread, h.ter / HUNDRED)
                 drag = (val * spread).quantize(Decimal("0.01"))
                 total_drag += drag
             plan_audit.append(
@@ -267,16 +281,19 @@ def compute_look_through(
         for k, v in sorted(cap_totals.items(), key=lambda x: x[1], reverse=True)
     ]
 
-    # 3. Pairwise MF overlap matrix
+    # 3. Pairwise MF overlap matrix (only schemes with unhedged equity exposure)
+    equity_mf_schemes = [
+        (iid, name, val)
+        for iid, name, val in mf_schemes
+        if any(not r.is_hedged and r.asset_type == "equity" for r in mf_latest_rows[iid])
+    ]
     overlap_matrix: list[OverlapCell] = []
-    for i in range(len(mf_schemes)):
-        id_a, name_a, _ = mf_schemes[i]
-        for j in range(len(mf_schemes)):
-            id_b, name_b, _ = mf_schemes[j]
+    for i in range(len(equity_mf_schemes)):
+        id_a, name_a, _ = equity_mf_schemes[i]
+        for j in range(len(equity_mf_schemes)):
+            id_b, name_b, _ = equity_mf_schemes[j]
             if i == j:
-                pct, cnt = Decimal("100.0"), len(
-                    [r for r in mf_latest_rows[id_a] if not r.is_hedged and r.asset_type == "equity"]
-                )
+                pct, cnt = overlap(mf_latest_rows[id_a], mf_latest_rows[id_a])
             else:
                 pct, cnt = overlap(mf_latest_rows[id_a], mf_latest_rows[id_b])
             overlap_matrix.append(

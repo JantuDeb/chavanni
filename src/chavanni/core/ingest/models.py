@@ -9,6 +9,14 @@ from decimal import Decimal
 from typing import Any
 
 
+class IngestionError(ValueError):
+    """Raised on unsupported format, bad password, or invalid import state."""
+
+
+class PasswordRequiredError(IngestionError):
+    """Raised when an encrypted statement PDF needs a password or wrong password was given."""
+
+
 def _norm_dec(val: Decimal) -> str:
     # Normalize decimal representation so trailing zeros never alter dedup keys
     q = val.normalize()

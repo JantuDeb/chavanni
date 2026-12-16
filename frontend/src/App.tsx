@@ -155,11 +155,13 @@ export const App: React.FC = () => {
     return p.toString();
   }, [selectedPan, selectedBucket]);
 
-  const refreshData = useCallback(async () => {
+  const refreshData = useCallback(async (signal?: AbortSignal) => {
     if (!auth?.authenticated || auth.scope !== "full") return;
     setBannerError(null);
+    const reqInit: RequestInit | undefined = signal ? { signal } : undefined;
     try {
-      const m = await apiJson<MetaResponse>("/api/meta");
+      const m = await apiJson<MetaResponse>("/api/meta", reqInit);
+      if (signal?.aborted) return;
       setMeta(m);
       const fyToUse = selectedFy || m.current_fy;
       if (!selectedFy) setSelectedFy(m.current_fy);
@@ -169,24 +171,26 @@ export const App: React.FC = () => {
       ovQs.set("period", selectedPeriod);
 
       const [ov, hs, ltList, evList, rec, ltRes, impList, jobList, incRes, setSum, tokList, pkList, secList] = await Promise.all([
-        apiJson<OverviewResponse>(`/api/overview?${ovQs.toString()}`),
-        apiJson<HoldingDto[]>(`/api/holdings?${qs}`),
-        apiJson<LotDto[]>(`/api/lots?${qs}`),
-        apiJson<RecentEventDto[]>(`/api/events?${qs}`),
-        apiJson<ReconcileRowDto[]>(`/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`),
-        apiJson<LookThroughResponse>(`/api/analytics/look-through?${qs}`),
-        apiJson<ImportFileDto[]>("/api/imports"),
-        apiJson<JobRunDto[]>("/api/jobs"),
+        apiJson<OverviewResponse>(`/api/overview?${ovQs.toString()}`, reqInit),
+        apiJson<HoldingDto[]>(`/api/holdings?${qs}`, reqInit),
+        apiJson<LotDto[]>(`/api/lots?${qs}`, reqInit),
+        apiJson<RecentEventDto[]>(`/api/events?${qs}`, reqInit),
+        apiJson<ReconcileRowDto[]>(`/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`, reqInit),
+        apiJson<LookThroughResponse>(`/api/analytics/look-through?${qs}`, reqInit),
+        apiJson<ImportFileDto[]>("/api/imports", reqInit),
+        apiJson<JobRunDto[]>("/api/jobs", reqInit),
         apiJson<IncomeResponse>(
           `/api/income?fy=${encodeURIComponent(fyToUse)}${
             selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
-          }`
+          }`,
+          reqInit
         ),
-        apiJson<SettingsSummaryResponse>("/api/settings/summary"),
-        apiJson<McpTokenDto[]>("/api/settings/mcp-tokens"),
-        apiJson<PasskeyDto[]>("/api/settings/passkeys"),
-        apiJson<string[]>("/api/settings/secrets"),
+        apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
+        apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
+        apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
+        apiJson<string[]>("/api/settings/secrets", reqInit),
       ]);
+      if (signal?.aborted) return;
 
       setOverview(ov);
       setHoldings(hs);
@@ -205,12 +209,15 @@ export const App: React.FC = () => {
       if (selectedPan && fyToUse) {
         const [gRes, hRes] = await Promise.all([
           apiJson<GainsResponse>(
-            `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`
+            `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`,
+            reqInit
           ),
           apiJson<TaxHarvestResponse>(
-            `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`
+            `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(selectedPan)}`,
+            reqInit
           ),
         ]);
+        if (signal?.aborted) return;
         setGains(gRes);
         setHarvest(hRes);
       } else {
@@ -218,12 +225,15 @@ export const App: React.FC = () => {
         setHarvest(null);
       }
     } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return;
       setBannerError(err instanceof Error ? err.message : "Failed to load portfolio data");
     }
   }, [auth, scopeQs, selectedPeriod, selectedPan, selectedFy]);
 
   useEffect(() => {
-    refreshData();
+    const ac = new AbortController();
+    refreshData(ac.signal);
+    return () => ac.abort();
   }, [refreshData]);
 
   useEffect(() => {
@@ -231,10 +241,16 @@ export const App: React.FC = () => {
       setHoldingDetail(null);
       return;
     }
+    const ac = new AbortController();
     const qs = selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : "";
-    apiJson<HoldingDetailResponse>(`/api/holdings/${selectedInstrumentId}${qs}`)
-      .then(setHoldingDetail)
-      .catch(() => setHoldingDetail(null));
+    apiJson<HoldingDetailResponse>(`/api/holdings/${selectedInstrumentId}${qs}`, { signal: ac.signal })
+      .then((res) => {
+        if (!ac.signal.aborted) setHoldingDetail(res);
+      })
+      .catch((err) => {
+        if ((err as { name?: string })?.name !== "AbortError") setHoldingDetail(null);
+      });
+    return () => ac.abort();
   }, [auth, selectedInstrumentId, selectedPan, holdings]);
 
   if (auth === null) {
@@ -250,6 +266,7 @@ export const App: React.FC = () => {
       <AuthScreen
         hasPasskeys={auth.has_passkeys}
         rpId={auth.rp_id}
+        scope={auth.scope}
         onAuthenticated={loadAuth}
       />
     );
@@ -313,8 +330,29 @@ export const App: React.FC = () => {
         setThemeMode((m) => (m === "system" ? "light" : m === "light" ? "dark" : "system"))
       }
       onLogout={async () => {
-        await fetch("/api/auth/logout", { method: "POST" });
-        await loadAuth();
+        try {
+          await fetch("/api/auth/logout", { method: "POST" });
+        } finally {
+          setMeta(null);
+          setOverview(null);
+          setHoldings([]);
+          setLots([]);
+          setEvents([]);
+          setHoldingDetail(null);
+          setGains(null);
+          setHarvest(null);
+          setIncome(null);
+          setReconcileRows([]);
+          setLookThrough(null);
+          setImports([]);
+          setJobs([]);
+          setSettingsSummary(null);
+          setMcpTokens([]);
+          setPasskeys([]);
+          setSecretNames([]);
+          setBannerError(null);
+          await loadAuth();
+        }
       }}
       rightPanel={activeRightPanel}
     >
@@ -339,12 +377,16 @@ export const App: React.FC = () => {
             setTab(nextTab);
           }}
           onDismissNote={async (noteKey, action) => {
-            await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action, snooze_days: 14 }),
-            });
-            await refreshData();
+            try {
+              await apiJson(`/api/notes/${encodeURIComponent(noteKey)}/dismiss`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action, snooze_days: 14 }),
+              });
+              await refreshData();
+            } catch (e) {
+              setBannerError(e instanceof Error ? e.message : "Failed to update note");
+            }
           }}
           onSyncAll={async () => {
             setSyncing(true);
@@ -365,6 +407,7 @@ export const App: React.FC = () => {
           holdings={holdings}
           lots={lots}
           events={events}
+          selectedPan={selectedPan}
           privacy={privacy}
           onSelectInstrument={(id) => {
             setManualPanelOpen(false);

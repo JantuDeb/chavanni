@@ -19,16 +19,16 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
 
     now = datetime.now(UTC).isoformat()
     today = date.today()
-    start_month = date(today.year - 2, today.month, 1)
+    start_month = date(today.year - 3, today.month, 1)
 
     with write_tx(conn):
         # 1. Family PANs
         conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, 1, ?)",
+            "INSERT OR IGNORE INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, 1, ?)",
             ("ABCDE1234F", "Aarav (Primary)", now),
         )
         conn.execute(
-            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, 0, ?)",
+            "INSERT OR IGNORE INTO pans (pan, label, is_primary, created_at) VALUES (?, ?, 0, ?)",
             ("FGHIJ5678K", "Meera (Spouse)", now),
         )
 
@@ -46,14 +46,18 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         ]
         acc_ids: dict[str, int] = {}
         for kind, inst_name, ext_id, pan in accounts_spec:
-            cur = conn.execute(
+            conn.execute(
                 """
-                INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, owner_confirmed_at, status, created_at)
+                INSERT OR IGNORE INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, owner_confirmed_at, status, created_at)
                 VALUES (?, ?, ?, ?, 'single', ?, 'active', ?)
                 """,
                 (kind, inst_name, ext_id, pan, now, now),
             )
-            acc_ids[ext_id] = int(cur.lastrowid)
+            acc_row = conn.execute(
+                "SELECT id FROM accounts WHERE kind = ? AND institution = ? AND external_id = ?",
+                (kind, inst_name, ext_id),
+            ).fetchone()
+            acc_ids[ext_id] = int(acc_row["id"])
 
         # 3. Instruments (MFs, Direct Stocks, ETFs, SGB, EPF, PPF, Benchmark)
         inst_specs = [
@@ -83,57 +87,67 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         inst_ids: dict[str, int] = {}
         latest_px: dict[str, Decimal] = {}
         for key, kind, isin, amfi, ticker, exch, name, amc, cat, sub, plan, opt, sec, mcap, ter, basis, cur_px in inst_specs:
-            cur = conn.execute(
-                """
-                INSERT INTO instruments (
-                    kind, isin, amfi_code, ticker, exchange, name, amc,
-                    category, sub_category, plan_type, option_type, sector, market_cap, ter, currency
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'INR')
-                """,
-                (kind, isin, amfi, ticker, exch, name, amc, cat, sub, plan, opt, sec, mcap, ter),
+            existing_inst = (
+                conn.execute("SELECT id FROM instruments WHERE isin = ?", (isin,)).fetchone()
+                if isin
+                else conn.execute(
+                    "SELECT id FROM instruments WHERE kind = ? AND ticker = ?", (kind, ticker)
+                ).fetchone()
             )
-            iid = int(cur.lastrowid)
+            if existing_inst is not None:
+                iid = int(existing_inst["id"])
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO instruments (
+                        kind, isin, amfi_code, ticker, exchange, name, amc,
+                        category, sub_category, plan_type, option_type, sector, market_cap, ter, currency
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'INR')
+                    """,
+                    (kind, isin, amfi, ticker, exch, name, amc, cat, sub, plan, opt, sec, mcap, ter),
+                )
+                iid = int(cur.lastrowid)
             inst_ids[key] = iid
             latest_px[key] = cur_px
             conn.execute(
-                "INSERT INTO scheme_classification (instrument_id, effective_from, basis, source) VALUES (?, '1990-01-01', ?, 'seed')",
+                "INSERT OR IGNORE INTO scheme_classification (instrument_id, effective_from, basis, source) VALUES (?, '1990-01-01', ?, 'seed')",
                 (iid, basis),
             )
 
         # 31-Jan-2018 grandfathering FMVs for pre-2018 holdings
-        conn.execute("INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '24.85', 'amfi_seed')", (inst_ids["PPFAS"],))
-        conn.execute("INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1810.00', 'nse_seed')", (inst_ids["HDFCBANK"],))
-        conn.execute("INSERT INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1140.00', 'nse_seed')", (inst_ids["INFY"],))
+        conn.execute("INSERT OR IGNORE INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '24.85', 'amfi_seed')", (inst_ids["PPFAS"],))
+        conn.execute("INSERT OR IGNORE INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1810.00', 'nse_seed')", (inst_ids["HDFCBANK"],))
+        conn.execute("INSERT OR IGNORE INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1140.00', 'nse_seed')", (inst_ids["INFY"],))
 
         # Corporate actions: INFY 1:1 bonus (2018-09-04) & RELIANCE 1:1 bonus (2024-10-28)
         conn.execute(
             """
-            INSERT INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
+            INSERT OR IGNORE INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
             VALUES (?, 'BONUS', '2018-09-04', '1', '1', 'nse_corporate', ?)
             """,
             (inst_ids["INFY"], now),
         )
         conn.execute(
             """
-            INSERT INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
+            INSERT OR IGNORE INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
             VALUES (?, 'BONUS', '2024-10-28', '1', '1', 'nse_corporate', ?)
             """,
             (inst_ids["RELIANCE"], now),
         )
 
-        # Historical prices over 25 months for smooth TWR chart and price history
-        for m_idx in range(26):
+        # Historical prices over 37 months for smooth TWR chart and price history
+        for m_idx in range(38):
             d = start_month + timedelta(days=m_idx * 30)
             if d > today:
                 d = today
-            progress = Decimal(m_idx) / Decimal(25)
+            progress = Decimal(min(m_idx, 37)) / Decimal(37)
             for key, cur_px in latest_px.items():
                 if key in ("EPF", "PPF"):
                     continue
                 # Slight deterministic wave + growth from 0.72x to 1.00x
                 wave = Decimal("1") + Decimal(str(((m_idx % 5) - 2) * 0.012))
                 px = (cur_px * (Decimal("0.72") + Decimal("0.28") * progress) * wave).quantize(Decimal("0.01"))
-                if m_idx == 25:
+                if m_idx == 37:
                     px = cur_px
                 prev = (px * Decimal("0.994")).quantize(Decimal("0.01"))
                 src = "amfi_nav" if key in ("PPFAS", "HDFC_MID", "UTI_NIFTY", "KOTAK_ELSS", "AXIS_SMALL", "HDFC_LIQ") else ("yahoo_nse" if key == "NIFTY50" else "nse_bhavcopy")
@@ -198,8 +212,8 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             nav = Decimal("62.00") + Decimal(m) * Decimal("1.10")
             units = (Decimal("25000") / nav).quantize(Decimal("0.001"))
             add_ev("10293847/01", "PPFAS", "BUY", sd, str(units), str(nav), "25000.00", "1.25", "cas_cams", imp_cas)
-        # Realized LTCG sell in current FY
-        add_ev("10293847/01", "PPFAS", "SELL", date(today.year, 6, 18), "650.000", "81.20", "52780.00", "0", "cas_cams", imp_cas, {"stt": "0.53"})
+        # Realized LTCG sell (anchor relative to today so date is never in future)
+        add_ev("10293847/01", "PPFAS", "SELL", today - timedelta(days=55), "650.000", "81.20", "52780.00", "0", "cas_cams", imp_cas, {"stt": "0.53"})
 
         # HDFC Mid-Cap SIPs
         for m in range(14):
@@ -215,8 +229,8 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         add_ev("77123456/09", "UTI_NIFTY", "BUY", date(today.year - 1, 8, 12), "1100.000", "149.10", "164010.00", "8.20", "cas_cams", imp_cas)
 
         # HDFC Liquid (Section 50AA post-Apr 2023) + short gain
-        add_ev("44991122/18", "HDFC_LIQ", "BUY", date(today.year - 1, 4, 15), "65.000", "4620.00", "300300.00", "15.00", "cas_cams", imp_cas)
-        add_ev("44991122/18", "HDFC_LIQ", "SELL", date(today.year, 5, 20), "15.000", "4880.00", "73200.00", "0", "cas_cams", imp_cas)
+        add_ev("44991122/18", "HDFC_LIQ", "BUY", max(date(2023, 5, 1), today - timedelta(days=400)), "65.000", "4620.00", "300300.00", "15.00", "cas_cams", imp_cas)
+        add_ev("44991122/18", "HDFC_LIQ", "SELL", today - timedelta(days=45), "15.000", "4880.00", "73200.00", "0", "cas_cams", imp_cas)
 
         # Spouse MFs: Kotak ELSS (Regular Plan! triggers VRO Regular Plan alert) & Axis Small Cap
         add_ev("55889900/12", "KOTAK_ELSS", "BUY", date(today.year - 2, 3, 20), "2200.000", "94.50", "207900.00", "10.40", "cas_cams", imp_cas)
@@ -230,34 +244,35 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
 
         # Direct NSE Stocks & ETFs
         add_ev("ZRD-AARAV-01", "HDFCBANK", "BUY", date(2017, 9, 10), "110", "1740.00", "191400.00", "95.00", "zerodha_tradebook", imp_zrd)
-        add_ev("ZRD-AARAV-01", "HDFCBANK", "BUY", date(today.year - 1, 7, 14), "65", "1615.00", "104975.00", "52.00", "zerodha_tradebook", imp_zrd)
-        add_ev("ZRD-AARAV-01", "HDFCBANK", "SELL", date(today.year, 7, 10), "30", "1745.00", "52350.00", "25.00", "zerodha_tradebook", imp_zrd, {"stt": "52.35"})
+        add_ev("ZRD-AARAV-01", "HDFCBANK", "BUY", today - timedelta(days=450), "65", "1615.00", "104975.00", "52.00", "zerodha_tradebook", imp_zrd)
+        add_ev("ZRD-AARAV-01", "HDFCBANK", "SELL", today - timedelta(days=25), "30", "1745.00", "52350.00", "25.00", "zerodha_tradebook", imp_zrd, {"stt": "52.35"})
         add_ev("ZRD-AARAV-01", "INFY", "BUY", date(2017, 11, 20), "80", "975.00", "78000.00", "39.00", "zerodha_tradebook", imp_zrd)
         add_ev("ZRD-AARAV-01", "TCS", "BUY", date(today.year - 2, 6, 8), "42", "3580.00", "150360.00", "75.00", "zerodha_tradebook", imp_zrd)
-        add_ev("ZRD-AARAV-01", "RELIANCE", "BUY", date(today.year - 3, 5, 11), "90", "2420.00", "217800.00", "108.00", "zerodha_tradebook", imp_zrd)
+        add_ev("ZRD-AARAV-01", "RELIANCE", "BUY", min(date(today.year - 3, 5, 11), date(2024, 5, 11)), "90", "2420.00", "217800.00", "108.00", "zerodha_tradebook", imp_zrd)
         add_ev("ZRD-AARAV-01", "ICICIBANK", "BUY", date(today.year - 1, 9, 3), "150", "1195.00", "179250.00", "89.00", "zerodha_tradebook", imp_zrd)
         add_ev("ZRD-AARAV-01", "GOLDBEES", "BUY", date(today.year - 2, 10, 24), "3200", "52.40", "167680.00", "83.00", "zerodha_tradebook", imp_zrd)
         add_ev("ZRD-MEERA-02", "ITC", "BUY", date(today.year - 2, 8, 18), "450", "442.00", "198900.00", "99.00", "zerodha_tradebook", imp_zrd)
-        add_ev("ZRD-MEERA-02", "ICICIBANK", "BUY", date(today.year, 3, 12), "110", "1235.00", "135850.00", "67.00", "zerodha_tradebook", imp_zrd)
+        add_ev("ZRD-MEERA-02", "ICICIBANK", "BUY", today - timedelta(days=120), "110", "1235.00", "135850.00", "67.00", "zerodha_tradebook", imp_zrd)
 
         # SGB Primary + Secondary + Half-yearly 2.5% Coupon Interest
         add_ev("ZRD-AARAV-01", "SGB", "SGB_ISSUE", date(2020, 9, 8), "25", "5117.00", "127925.00", "0", "chavanni_csv", None)
         add_ev("ZRD-AARAV-01", "SGB", "BUY", date(2023, 11, 14), "10", "6180.00", "61800.00", "30.00", "zerodha_tradebook", imp_zrd)
-        add_ev("ZRD-AARAV-01", "SGB", "INTEREST", date(today.year, 9, 8), "35", "63.96", "2238.69", "0", "manual", None)
+        add_ev("ZRD-AARAV-01", "SGB", "INTEREST", today - timedelta(days=30), "35", "63.96", "2238.69", "0", "manual", None)
 
-        # FY 2026-27 Equity Dividends (Aarav & Meera)
-        add_ev("ZRD-AARAV-01", "HDFCBANK", "DIVIDEND", date(today.year, 5, 16), "175", "19.50", "3412.50", "0", "manual", None)
-        add_ev("ZRD-AARAV-01", "INFY", "DIVIDEND", date(today.year, 6, 4), "160", "22.00", "3520.00", "0", "manual", None)
-        add_ev("ZRD-AARAV-01", "TCS", "DIVIDEND", date(today.year, 8, 12), "42", "28.00", "1176.00", "0", "manual", None)
-        add_ev("ZRD-MEERA-02", "ITC", "DIVIDEND", date(today.year, 7, 22), "450", "7.50", "3375.00", "0", "manual", None)
-        add_ev("ZRD-MEERA-02", "ICICIBANK", "DIVIDEND", date(today.year, 8, 25), "110", "10.00", "1100.00", "0", "manual", None)
+        # Recent Equity Dividends (Aarav & Meera, anchored <= today)
+        add_ev("ZRD-AARAV-01", "HDFCBANK", "DIVIDEND", today - timedelta(days=75), "175", "19.50", "3412.50", "0", "manual", None)
+        add_ev("ZRD-AARAV-01", "INFY", "DIVIDEND", today - timedelta(days=65), "160", "22.00", "3520.00", "0", "manual", None)
+        add_ev("ZRD-AARAV-01", "TCS", "DIVIDEND", today - timedelta(days=50), "42", "28.00", "1176.00", "0", "manual", None)
+        add_ev("ZRD-MEERA-02", "ITC", "DIVIDEND", today - timedelta(days=40), "450", "7.50", "3375.00", "0", "manual", None)
+        add_ev("ZRD-MEERA-02", "ICICIBANK", "DIVIDEND", today - timedelta(days=20), "110", "10.00", "1100.00", "0", "manual", None)
 
-        # EPF (>2.5L employee contrib split demo) & PPF
-        add_ev("MH/BAN/0045123", "EPF", "CONTRIBUTION", date(today.year - 1, 4, 30), "1", "1", "320000.00", "0", "manual", None, {"employee_amount": "320000.00"})
-        add_ev("MH/BAN/0045123", "EPF", "INTEREST", date(today.year, 3, 31), "1", "1", "26400.00", "0", "manual", None)
-        add_ev("PPF-30991122", "PPF", "CONTRIBUTION", date(today.year - 2, 4, 5), "1", "1", "150000.00", "0", "manual", None)
-        add_ev("PPF-30991122", "PPF", "CONTRIBUTION", date(today.year - 1, 4, 5), "1", "1", "150000.00", "0", "manual", None)
-        add_ev("PPF-30991122", "PPF", "INTEREST", date(today.year, 3, 31), "1", "1", "22150.00", "0", "manual", None)
+        # EPF (>2.5L employee contrib split demo) & PPF anchored to most recent closed March 31 <= today
+        fy_prev_end = date(today.year if today.month >= 4 else today.year - 1, 3, 31)
+        add_ev("MH/BAN/0045123", "EPF", "CONTRIBUTION", date(fy_prev_end.year - 1, 4, 30), "1", "1", "320000.00", "0", "manual", None, {"employee_amount": "320000.00"})
+        add_ev("MH/BAN/0045123", "EPF", "INTEREST", fy_prev_end, "1", "1", "26400.00", "0", "manual", None)
+        add_ev("PPF-30991122", "PPF", "CONTRIBUTION", date(fy_prev_end.year - 2, 4, 5), "1", "1", "150000.00", "0", "manual", None)
+        add_ev("PPF-30991122", "PPF", "CONTRIBUTION", date(fy_prev_end.year - 1, 4, 5), "1", "1", "150000.00", "0", "manual", None)
+        add_ev("PPF-30991122", "PPF", "INTEREST", fy_prev_end, "1", "1", "22150.00", "0", "manual", None)
 
         # Statement snapshots for Reconcile (exact matches + 1 intentional small mismatch on Axis Small Cap)
         snap_date = today - timedelta(days=4)
@@ -270,13 +285,14 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
             (imp_cas, acc_ids["55889900/12"], inst_ids["KOTAK_ELSS"], snap_date.isoformat()),
         )
         # Deliberate +12.500 unit gap on Axis Small Cap to demonstrate Reconcile flagging
-        axis_computed = conn.execute(
-            "SELECT SUM(CAST(quantity AS REAL)) FROM ledger_events WHERE account_id = ? AND instrument_id = ?",
+        axis_rows = conn.execute(
+            "SELECT quantity FROM ledger_events WHERE account_id = ? AND instrument_id = ?",
             (acc_ids["33445566/07"], inst_ids["AXIS_SMALL"]),
-        ).fetchone()[0]
+        ).fetchall()
+        axis_computed = sum((Decimal(str(r[0])) for r in axis_rows), Decimal("0"))
         conn.execute(
             "INSERT INTO statement_snapshots (import_file_id, account_id, instrument_id, as_of, reported_units, source_kind) VALUES (?, ?, ?, ?, ?, 'cas_cams')",
-            (imp_cas, acc_ids["33445566/07"], inst_ids["AXIS_SMALL"], snap_date.isoformat(), f"{Decimal(str(axis_computed)) + Decimal('12.500'):.3f}"),
+            (imp_cas, acc_ids["33445566/07"], inst_ids["AXIS_SMALL"], snap_date.isoformat(), f"{axis_computed + Decimal('12.500'):.3f}"),
         )
         # CDSL DPC9 snapshots for stocks
         conn.execute(

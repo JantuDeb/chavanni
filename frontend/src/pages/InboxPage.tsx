@@ -65,6 +65,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
   const selectFile = (nextFile: File | null) => {
     setFile(nextFile);
+    if (!nextFile && fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     setPreview(null);
     setError(null);
     setCommitResult(null);
@@ -125,6 +128,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       );
       setPreview(null);
       setFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       setConflictResolutions({});
       setAccountOverrides({});
       setStepText(null);
@@ -333,7 +339,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </p>
                 </div>
 
-                <div className="hidden md:flex items-center gap-3">
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     disabled={preview.already_imported || committing}
@@ -363,8 +369,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 </div>
               )}
 
-              <div className="md:hidden p-2 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px]">
-                Review and commit wide import diffs on a desktop screen (≥768px).
+              <div className="md:hidden p-2 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[12px]">
+                Tip: scroll horizontally below to inspect all diff columns before committing.
               </div>
 
               {preview.unconfirmed_accounts.length > 0 && (

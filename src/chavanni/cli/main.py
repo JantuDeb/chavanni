@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import sys
 from pathlib import Path
 
 import uvicorn
@@ -12,7 +13,8 @@ import uvicorn
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.db.migrate import migrate
-from chavanni.core.ingest.pipeline import commit_import, preview_import
+from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.pipeline import commit_import, preview_import_with_auto_unlock
 from chavanni.core.jobs import JOBS, run_job
 from chavanni.core.secrets import list_secret_names, set_secret
 from chavanni.core.seed_demo import seed_demo_data
@@ -53,6 +55,8 @@ def main(argv: list[str] | None = None) -> None:
     p_imp.add_argument("--source", default=None)
     p_imp.add_argument("--password", default=None)
     p_imp.add_argument("--pan", default=None, help="PAN confirmation for unconfirmed accounts")
+    p_imp.add_argument("--include-conflicts", action="store_true")
+    p_imp.add_argument("--force-reparse", action="store_true")
     p_imp.add_argument("--commit", action="store_true")
 
     p_sec = sub.add_parser("secret", help="Manage encrypted secrets")
@@ -126,25 +130,51 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "import":
         cfg.ensure_dirs()
         migrate(cfg.db_path)
-        raw = args.file.read_bytes()
+        try:
+            raw = args.file.read_bytes()
+        except OSError as exc:
+            print(f"Error reading {args.file}: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
         conn = connect_rw(cfg.db_path)
         try:
-            prev = preview_import(conn, raw, args.file.name, password=args.password, source_kind=args.source)
-            print(
-                f"Preview {prev.source_kind}: +{prev.new_count} new, "
-                f"={prev.duplicate_count} duplicate, !{prev.conflict_count} conflict"
+            prev = preview_import_with_auto_unlock(
+                conn,
+                cfg,
+                raw,
+                args.file.name,
+                password=args.password,
+                source_kind=args.source,
+                force_reparse=args.force_reparse,
             )
+            print(
+                f"Preview {prev.source_kind} ({prev.parser_version}): +{prev.new_count} new, "
+                f"={prev.duplicate_count} duplicate, !{prev.conflict_count} conflict"
+                + (" [already imported]" if prev.already_imported else "")
+            )
+            for w in prev.warnings:
+                print(f"  warning: {w}")
             if args.commit:
                 confs = (
                     {u.account_key: args.pan for u in prev.unconfirmed_accounts if args.pan}
                     if args.pan
                     else {}
                 )
-                res = commit_import(conn, cfg, prev, raw, pan_confirmations=confs)
+                res = commit_import(
+                    conn,
+                    cfg,
+                    prev,
+                    raw,
+                    pan_confirmations=confs,
+                    include_conflicts=args.include_conflicts,
+                    force_reparse=args.force_reparse,
+                )
                 print(
                     f"Committed import #{res.import_file_id}: "
                     f"inserted={res.inserted_events}, snapshots={res.inserted_snapshots}"
                 )
+        except IngestionError as exc:
+            print(f"Import failed: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
         finally:
             conn.close()
         return

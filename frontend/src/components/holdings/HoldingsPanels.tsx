@@ -25,6 +25,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   onAddCorporateAction,
 }) => {
   const [caFormOpen, setCaFormOpen] = useState(false);
+  const [caError, setCaError] = useState<string | null>(null);
   const [caForm, setCaForm] = useState({
     action_kind: "SPLIT",
     ex_date: new Date().toISOString().slice(0, 10),
@@ -156,14 +157,26 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await onAddCorporateAction({
-                    instrument_id: detail.holding.instrument_id,
-                    ...caForm,
-                  });
-                  setCaFormOpen(false);
+                  setCaError(null);
+                  try {
+                    await onAddCorporateAction({
+                      instrument_id: detail.holding.instrument_id,
+                      ...caForm,
+                    });
+                    setCaFormOpen(false);
+                  } catch (err) {
+                    setCaError(
+                      err instanceof Error ? err.message : "Failed to save corporate action"
+                    );
+                  }
                 }}
                 className="p-2.5 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-2"
               >
+                {caError && (
+                  <div className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+                    {caError}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={caForm.action_kind}
@@ -217,7 +230,11 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                   {detail.lots.map((l) => (
                     <tr key={l.lot_id}>
                       <td className="font-mono-code text-[11px]">{l.acq_date}</td>
-                      <td className="num">{Number(l.remaining_units).toFixed(3)}</td>
+                      <td className="num">
+                        {Number.isFinite(Number(l.remaining_units))
+                          ? Number(l.remaining_units).toFixed(3)
+                          : l.remaining_units}
+                      </td>
                       <td className="num">
                         <Money value={l.remaining_cost} privacy={privacy} decimals={2} />
                       </td>
@@ -246,7 +263,11 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     <tr key={ev.id}>
                       <td className="font-mono-code text-[11px]">{ev.trade_date}</td>
                       <td>{ev.event_type}</td>
-                      <td className="num">{Number(ev.quantity).toFixed(3)}</td>
+                      <td className="num">
+                        {Number.isFinite(Number(ev.quantity))
+                          ? Number(ev.quantity).toFixed(3)
+                          : ev.quantity}
+                      </td>
                       <td className="num">
                         <Money value={ev.amount} privacy={privacy} decimals={2} />
                       </td>
@@ -339,9 +360,11 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
     setBusy(true);
     setFormErr(null);
     try {
+      const q = Number(mForm.quantity || "1");
+      const p = Number(mForm.price || "0");
       const amt =
         mForm.amount ||
-        (Number(mForm.quantity || "1") * Number(mForm.price || "0")).toFixed(2);
+        (Number.isFinite(q) && Number.isFinite(p) ? (q * p).toFixed(2) : "0.00");
       await onAddManualEvent({ ...mForm, amount: amt });
       setMForm((prev) => ({
         ...prev,

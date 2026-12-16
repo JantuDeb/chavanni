@@ -23,6 +23,8 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const buildOptionRef = useRef(buildOption);
+  buildOptionRef.current = buildOption;
   const [showTable, setShowTable] = useState(false);
 
   useEffect(() => {
@@ -31,11 +33,8 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
     const chart = echarts.init(el, undefined, { renderer: "svg" });
     chartRef.current = chart;
 
-    const apply = () => {
-      const tokens = readChartTokens();
-      chart.setOption(buildOption(tokens), true);
-    };
-    apply();
+    const tokens = readChartTokens();
+    chart.setOption(buildOptionRef.current(tokens), true);
 
     const ro = new ResizeObserver(() => {
       chart.resize();
@@ -47,6 +46,12 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
       chart.dispose();
       chartRef.current = null;
     };
+  }, [showTable, themeKey]);
+
+  useEffect(() => {
+    if (showTable || !chartRef.current) return;
+    const tokens = readChartTokens();
+    chartRef.current.setOption(buildOption(tokens), true);
   }, [showTable, themeKey, buildOption]);
 
   return (

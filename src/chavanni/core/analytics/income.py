@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from chavanni.core.ledger.engine import fy_bounds, replay_lots
 from chavanni.core.ledger.models import ZERO, Ledger
+from chavanni.core.tax.gains import _csv_safe
 
 INCOME_EVENT_TYPES = frozenset({"DIVIDEND", "DIVIDEND_REINVEST", "INTEREST"})
 
@@ -122,9 +123,9 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
         if pan and acc.owner_pan != pan:
             continue
         inst = ledger.instruments[ev.instrument_id]
-        amt = _q2(abs(ev.amount))
-        if amt <= ZERO:
+        if ev.amount <= ZERO:
             continue
+        amt = _q2(ev.amount)
 
         if ev.event_type in ("DIVIDEND", "DIVIDEND_REINVEST"):
             tax_amt = amt
@@ -139,7 +140,13 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
             tot_ex_int += ex_amt
             month_buckets[(ev.trade_date.year, ev.trade_date.month)]["ex_int"] += ex_amt
         elif inst.kind == "epf":
-            ratio = epf_taxable_ratio.get((ev.account_id, ev.instrument_id), ZERO)
+            epf_state = rep.cash_balances.get((ev.account_id, ev.instrument_id))
+            fy_split = epf_state.fy_interest.get(fy) if epf_state is not None else None
+            if fy_split is not None and (fy_split[0] + fy_split[1]) > ZERO:
+                ex_total, tax_total = fy_split
+                ratio = tax_total / (ex_total + tax_total)
+            else:
+                ratio = epf_taxable_ratio.get((ev.account_id, ev.instrument_id), ZERO)
             tax_amt = _q2(amt * ratio)
             ex_amt = amt - tax_amt
             bucket = "epf_split" if tax_amt > ZERO else "exempt"
@@ -259,16 +266,16 @@ def export_income_csv(report: IncomeReport) -> str:
             [
                 report.fy,
                 e.trade_date.isoformat(),
-                e.owner_pan or "",
-                e.account_label,
-                e.instrument_name,
-                e.isin or "",
-                e.kind,
-                e.event_type,
+                _csv_safe(e.owner_pan or ""),
+                _csv_safe(e.account_label),
+                _csv_safe(e.instrument_name),
+                _csv_safe(e.isin or ""),
+                _csv_safe(e.kind),
+                _csv_safe(e.event_type),
                 f"{e.amount:.2f}",
                 f"{e.taxable_amount:.2f}",
                 f"{e.exempt_amount:.2f}",
-                e.tax_bucket,
+                _csv_safe(e.tax_bucket),
             ]
         )
     return buf.getvalue()

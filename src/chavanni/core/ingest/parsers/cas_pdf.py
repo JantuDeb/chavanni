@@ -6,23 +6,27 @@ import io
 import re
 from collections import defaultdict
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import casparser
 from casparser.enums import TransactionType
+from casparser.exceptions import CASParseError, IncorrectPasswordError, ParserException
 from casparser_isin import MFISINDb
 
 from chavanni.core.ingest.models import (
+    IngestionError,
     ParsedAccount,
     ParsedEvent,
     ParsedInstrument,
     ParsedSnapshot,
     ParsedStatement,
+    PasswordRequiredError,
     compute_dedup_key,
 )
 
 PARSER_VERSION = "cas-v3"
+PAN_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
 
 TXN_MAP: dict[str, str] = {
     "PURCHASE": "BUY",
@@ -75,7 +79,22 @@ def _parse_date(val: str | date | None) -> date | None:
 def _dec(val: object, default: Decimal = Decimal("0")) -> Decimal:
     if val is None or val == "":
         return default
-    return Decimal(str(val))
+    try:
+        d = Decimal(str(val))
+    except InvalidOperation:
+        return default
+    return d if d.is_finite() else default
+
+
+def _clean_pan(val: object, warnings: list[str] | None = None) -> str | None:
+    s = str(val or "").strip().upper()
+    if not s:
+        return None
+    if PAN_RE.match(s):
+        return s
+    if warnings is not None:
+        warnings.append(f"Ignored masked or non-standard PAN '{s}' in CAS; confirm PAN manually.")
+    return None
 
 
 def _infer_plan_option(name: str) -> tuple[str, str]:
@@ -153,7 +172,7 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
             if not holder_names and inv_name:
                 holder_names = (inv_name,)
             first_pan = (
-                str(owners[0].get("PAN") or "").strip().upper()
+                _clean_pan(owners[0].get("PAN"), warnings)
                 if owners and owners[0].get("PAN")
                 else None
             )
@@ -499,7 +518,14 @@ def _parse_demat_cas(cas_data: dict[str, Any], file_type: str) -> ParsedStatemen
 
 def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatement:
     """Parse CAMS/KFintech MF CAS or NSDL/CDSL Demat CAS PDF bytes."""
-    raw_obj = casparser.read_cas_pdf(io.BytesIO(data), password=password or "", output="dict")
+    try:
+        raw_obj = casparser.read_cas_pdf(io.BytesIO(data), password=password or "", output="dict")
+    except IncorrectPasswordError as exc:
+        raise PasswordRequiredError(
+            "Incorrect or missing CAS PDF password. Enter the password or save it in Settings."
+        ) from exc
+    except (CASParseError, ParserException, ValueError, RuntimeError) as exc:
+        raise IngestionError(f"Could not parse CAS PDF: {exc}") from exc
     cas_data = _as_dict(raw_obj)
     file_type = _enum_name(cas_data.get("file_type") or "CAMS")
 
@@ -536,8 +562,7 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
             if not folio_no:
                 continue
             amc = _normalize_amc(folio.get("amc"))
-            pan_raw = folio.get("PAN")
-            pan = str(pan_raw).strip().upper() if pan_raw else None
+            pan = _clean_pan(folio.get("PAN"), warnings)
             folio_holder = str(folio.get("name") or inv_name or "").strip()
             holder_names = (folio_holder,) if folio_holder else ()
             joint_hint = (
@@ -563,6 +588,20 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                     coverage_start=cov_start,
                     coverage_end=cov_end,
                 )
+            else:
+                prev_acc = accounts_by_key[acc_key]
+                merged_holders = tuple(dict.fromkeys([*prev_acc.holder_names, *holder_names]))
+                accounts_by_key[acc_key] = ParsedAccount(
+                    account_key=acc_key,
+                    kind="mf_folio",
+                    institution=amc,
+                    external_id=folio_no,
+                    detected_pan=prev_acc.detected_pan or pan,
+                    holding_pattern="joint" if ("joint" in (prev_acc.holding_pattern, joint_hint)) else "single",
+                    holder_names=merged_holders,
+                    coverage_start=prev_acc.coverage_start or cov_start,
+                    coverage_end=prev_acc.coverage_end or cov_end,
+                )
             seen_occ = seen_occ_by_acc[acc_key]
 
             for scheme in folio.get("schemes") or []:
@@ -577,6 +616,9 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                         amfi = amfi or str(rows[0]["amfi_code"] or "") or None
                         scheme_type = scheme_type or rows[0]["type"]
 
+                if not isin and not amfi and not scheme_name:
+                    warnings.append(f"Skipped unnamed scheme without ISIN/AMFI in folio {folio_no}.")
+                    continue
                 inst_key = isin or f"MF:{amfi or re.sub(r'\s+', '_', scheme_name.upper())}"
                 plan_type, option_type = _infer_plan_option(scheme_name)
                 if inst_key not in instruments:
@@ -682,7 +724,7 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                     _, mapped, _, t_date, signed_units, _, _ = entry
                     if abs(signed_units) == Decimal("0") and mapped != "DIVIDEND":
                         continue
-                    if mapped in ("BUY", "DIVIDEND_REINVEST", "SWITCH_IN"):
+                    if mapped in ("BUY", "DIVIDEND_REINVEST", "SWITCH_IN", "SWITCH_IN_MERGER"):
                         buy_indices_by_date[t_date].append(idx)
                     elif mapped in ("SELL", "SWITCH_OUT"):
                         sell_indices_by_date[t_date].append(idx)
@@ -708,13 +750,33 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                     units = abs(signed_units)
                     amt = abs(signed_amt)
                     nav = abs(_dec(txn.get("nav")))
-                    if units == Decimal("0") and mapped != "DIVIDEND":
+                    if mapped == "DIVIDEND":
+                        if signed_amt < Decimal("0"):
+                            warnings.append(
+                                f"Skipped negative dividend payout ({signed_amt}) on {t_date.isoformat()} in folio {folio_no}."
+                            )
+                            continue
+                        if amt == Decimal("0") and units == Decimal("0"):
+                            continue
+                    elif units == Decimal("0"):
+                        if amt > Decimal("0") and raw_type_str == "REVERSAL":
+                            warnings.append(
+                                f"Skipped zero-unit cash-only reversal ({signed_amt}) on {t_date.isoformat()} in folio {folio_no}."
+                            )
                         continue
 
                     fees = stamp_alloc.get(idx, Decimal("0"))
                     detail: dict[str, Any] = {"description": str(txn.get("description") or "")}
                     if raw_type_str == "SWITCH_OUT_MERGER":
                         detail["merger"] = True
+                    if raw_type_str in ("GIFT_IN", "GIFT_OUT"):
+                        detail["transfer_reason"] = "gift"
+                    elif raw_type_str in ("TRANSMISSION_IN", "TRANSMISSION_OUT"):
+                        detail["transfer_reason"] = "transmission"
+                    if raw_type_str in ("GIFT_IN", "TRANSMISSION_IN") and amt == Decimal("0"):
+                        warnings.append(
+                            f"{raw_type_str} on {t_date.isoformat()} in folio {folio_no} has zero cost; verify donor/original acquisition cost."
+                        )
                     if raw_type_str == "REVERSAL":
                         detail["cas_reversal"] = True
                     if idx in stt_alloc and stt_alloc[idx] > Decimal("0"):
@@ -802,9 +864,11 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
                             account_key=acc_key,
                             instrument_key=inst_key,
                             as_of=snap_date,
-                            reported_units=_dec(close_units),
+                            reported_units=abs(_dec(close_units)),
                             reported_value=(
-                                _dec(val_obj.get("value")) if val_obj.get("value") is not None else None
+                                abs(_dec(val_obj.get("value")))
+                                if val_obj.get("value") is not None
+                                else None
                             ),
                         )
                     )

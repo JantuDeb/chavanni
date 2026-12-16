@@ -172,7 +172,11 @@ def compute_risk_notes(
             action, until_str = d_info
             if action == "dismiss":
                 continue
-            if action == "snooze" and until_str and date.fromisoformat(until_str) >= today:
-                continue
+            if action == "snooze" and until_str:
+                try:
+                    if date.fromisoformat(until_str) >= today:
+                        continue
+                except ValueError:
+                    pass
         visible.append(n)
     return visible

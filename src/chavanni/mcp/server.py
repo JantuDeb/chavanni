@@ -22,14 +22,34 @@ from chavanni.core.db.connect import connect_ro, connect_rw
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
+    fy_bounds,
     indian_fy,
     load_ledger,
     replay_lots,
 )
 from chavanni.core.ledger.models import ZERO
 from chavanni.core.secrets import mask_pan
-from chavanni.core.settings import get_app_settings, verify_mcp_token
+from chavanni.core.settings import check_mcp_token_ro, get_app_settings, touch_mcp_token
 from chavanni.core.tax.gains import realized_gains, tax_harvesting
+
+
+def _parse_as_of(as_of: str | None) -> date:
+    if not as_of:
+        return date.today()
+    try:
+        return date.fromisoformat(as_of.strip()[:10])
+    except ValueError as exc:
+        raise ValueError(f"Invalid ISO date for as_of: '{as_of}'. Expected YYYY-MM-DD.") from exc
+
+
+def _resolve_fy(fy: str | None) -> str:
+    target = fy.strip() if fy else indian_fy(date.today())
+    fy_bounds(target)
+    return target
+
+
+def _clamp_limit(limit: int, *, maximum: int = 500) -> int:
+    return max(1, min(int(limit), maximum))
 
 
 def create_mcp_server(config: Config | None = None) -> MCPServer:
@@ -42,7 +62,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_overview(pan: str | None = None, bucket: str = "all", as_of: str | None = None) -> dict[str, Any]:
         """Return portfolio net worth, cost basis, TWR, XIRR, and provenance as of date."""
-        eff_date = date.fromisoformat(as_of) if as_of else date.today()
+        eff_date = _parse_as_of(as_of)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn, as_of=eff_date)
@@ -79,7 +99,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_holdings(pan: str | None = None, bucket: str = "all", as_of: str | None = None) -> list[dict[str, Any]]:
         """List valued holdings with units, cost basis, price provenance, and XIRR."""
-        eff_date = date.fromisoformat(as_of) if as_of else date.today()
+        eff_date = _parse_as_of(as_of)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn, as_of=eff_date)
@@ -139,6 +159,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def list_events(pan: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         """List recent append-only ledger events."""
+        safe_limit = _clamp_limit(limit)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn)
@@ -162,7 +183,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
                     "source_kind": ev.source_kind,
                 }
             )
-            if len(out) >= limit:
+            if len(out) >= safe_limit:
                 break
         return out
 
@@ -190,11 +211,12 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_job_status(limit: int = 10) -> list[dict[str, Any]]:
         """Return recent sync and backup job runs."""
+        safe_limit = _clamp_limit(limit, maximum=200)
         conn = _open_ro()
         try:
             rows = conn.execute(
                 "SELECT job_name, status, started_at, finished_at, summary, error FROM job_runs ORDER BY id DESC LIMIT ?",
-                (limit,),
+                (safe_limit,),
             ).fetchall()
         finally:
             conn.close()
@@ -203,7 +225,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_realized_gains(pan: str, fy: str | None = None) -> dict[str, Any]:
         """Compute per-PAN realized FIFO capital gains for a financial year."""
-        target_fy = fy or indian_fy(date.today())
+        target_fy = _resolve_fy(fy)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn)
@@ -225,7 +247,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_tax_harvesting(pan: str, fy: str | None = None) -> dict[str, Any]:
         """Return tax-gain and tax-loss harvesting opportunities for a PAN."""
-        target_fy = fy or indian_fy(date.today())
+        target_fy = _resolve_fy(fy)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn)
@@ -293,7 +315,7 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
     @mcp.tool()
     def get_income_summary(pan: str | None = None, fy: str | None = None) -> dict[str, Any]:
         """Return dividend, SGB coupon, and EPF/PPF interest summary for an Indian FY."""
-        target_fy = fy or indian_fy(date.today())
+        target_fy = _resolve_fy(fy)
         conn = _open_ro()
         try:
             ledger = load_ledger(conn)
@@ -340,9 +362,10 @@ class BearerTokenMcpMiddleware:
         if auth_hdr.lower().startswith("bearer "):
             token = auth_hdr[7:].strip()
 
-        conn = connect_rw(self.config.db_path)
+        token_check: tuple[int, bool] | None = None
+        conn_ro = connect_ro(self.config.db_path)
         try:
-            settings = get_app_settings(conn)
+            settings = get_app_settings(conn_ro)
             if settings.get("mcp_http_enabled", "true") != "true":
                 await self._send_json(
                     send,
@@ -350,17 +373,26 @@ class BearerTokenMcpMiddleware:
                     {"error": "Network MCP endpoint is disabled in Chavanni Settings."},
                 )
                 return
-            token_id = verify_mcp_token(conn, token) if token else None
-            if token_id is None:
-                await self._send_json(
-                    send,
-                    401,
-                    {"error": "Valid MCP Bearer token required (Authorization: Bearer chv_...)."},
-                    extra_headers=[(b"www-authenticate", b"Bearer")],
-                )
-                return
+            token_check = check_mcp_token_ro(conn_ro, token) if token else None
         finally:
-            conn.close()
+            conn_ro.close()
+
+        if token_check is None:
+            await self._send_json(
+                send,
+                401,
+                {"error": "Valid MCP Bearer token required (Authorization: Bearer chv_...)."},
+                extra_headers=[(b"www-authenticate", b"Bearer")],
+            )
+            return
+
+        token_id, needs_touch = token_check
+        if needs_touch:
+            conn_rw = connect_rw(self.config.db_path)
+            try:
+                touch_mcp_token(conn_rw, token_id)
+            finally:
+                conn_rw.close()
 
         # Normalize mounted sub-path "" -> "/" for Starlette Streamable HTTP route
         if not scope.get("path"):

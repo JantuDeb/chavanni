@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -52,11 +54,18 @@ def sync_nifty_benchmark(
             bench_id = int(row["id"])
 
         upserted = 0
+        ist = ZoneInfo("Asia/Kolkata")
         for ts, close in zip(timestamps, closes, strict=False):
-            if close is None:
+            if ts is None or close is None:
                 continue
-            d = datetime.fromtimestamp(int(ts), tz=UTC).date().isoformat()
-            px = Decimal(str(round(float(close), 2)))
+            try:
+                close_f = float(close)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(close_f) or close_f <= 0:
+                continue
+            d = datetime.fromtimestamp(int(ts), tz=ist).date().isoformat()
+            px = Decimal(str(round(close_f, 2)))
             conn.execute(
                 """
                 INSERT INTO prices (instrument_id, as_of, source, price, currency)

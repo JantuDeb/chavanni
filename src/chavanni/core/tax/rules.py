@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -13,10 +14,19 @@ GRANDFATHERING_DATE = date(2018, 1, 31)
 RULE_VERSION = "IN-FY2026-27-v1"
 
 
+def add_months(d: date, months: int) -> date:
+    """Add calendar months clamping day to target month's end (for Sec 2(42A) holding period)."""
+    total_months = (d.year * 12 + (d.month - 1)) + months
+    year, month_idx = divmod(total_months, 12)
+    month = month_idx + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last_day))
+
+
 @dataclass(frozen=True, slots=True)
 class TaxRuleDecision:
     rule_version: str
-    section: str  # 112A | 111A | 112 | 50AA | EXEMPT
+    section: str  # 112A | 111A | 112 | 50AA | EXEMPT | SLAB
     term: str  # LTCG | STCG | EXEMPT
     rate_pct: Decimal | None  # None means slab rate
     holding_days: int
@@ -56,10 +66,11 @@ def classify_disposal(
 
     post_budget_24 = sell_date >= BUDGET_2024_CUTOFF
 
-    # Listed Indian Equity, Equity ETF, Equity-oriented Mutual Fund
+    # Listed Indian Equity, Equity ETF, Equity-oriented Mutual Fund (>12 calendar months)
     if scheme_basis == "equity_oriented":
-        threshold = 365
-        if days > threshold:
+        anniv = add_months(acq_date, 12)
+        threshold = (anniv - acq_date).days
+        if sell_date > anniv:
             return TaxRuleDecision(
                 rule_version=RULE_VERSION,
                 section="112A",
@@ -88,8 +99,10 @@ def classify_disposal(
                 holding_days=days,
                 ltcg_threshold_days=999999,
             )
-        threshold = 730 if post_budget_24 else 1095
-        if days > threshold:
+        months = 24 if post_budget_24 else 36
+        anniv = add_months(acq_date, months)
+        threshold = (anniv - acq_date).days
+        if sell_date > anniv:
             return TaxRuleDecision(
                 rule_version=RULE_VERSION,
                 section="112",
@@ -100,16 +113,21 @@ def classify_disposal(
             )
         return TaxRuleDecision(
             rule_version=RULE_VERSION,
-            section="50AA",
+            section="SLAB",
             term="STCG",
             rate_pct=None,
             holding_days=days,
             ltcg_threshold_days=threshold,
         )
 
-    # Other assets (Gold ETF, SGB secondary sale, Hybrid <=65% equity)
-    threshold = 730 if post_budget_24 else 1095
-    if days > threshold:
+    # Other assets: post-23-Jul-2024 listed ETFs & listed SGB secondary sales are >12m; unlisted >24m
+    is_listed_12m = post_budget_24 and (
+        kind == "etf" or (kind == "sgb" and sell_event_type == "SELL")
+    )
+    months = 12 if is_listed_12m else (24 if post_budget_24 else 36)
+    anniv = add_months(acq_date, months)
+    threshold = (anniv - acq_date).days
+    if sell_date > anniv:
         return TaxRuleDecision(
             rule_version=RULE_VERSION,
             section="112",

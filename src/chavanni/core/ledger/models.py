@@ -193,6 +193,7 @@ class CashBalanceState:
     manual_valuation: Decimal | None = None
     manual_valuation_date: date | None = None
     fy_employee_contrib: dict[str, Decimal] = field(default_factory=dict)
+    fy_interest: dict[str, tuple[Decimal, Decimal]] = field(default_factory=dict)
 
     @property
     def balance(self) -> Decimal:
@@ -228,6 +229,7 @@ class ReplayResult:
     closed_matches: list[ClosedLotMatch]
     cash_balances: dict[tuple[int, int], CashBalanceState]
     units_by_acc_inst: dict[tuple[int, int], Decimal]
+    unmatched_disposals: list[tuple[int, int, date, Decimal]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

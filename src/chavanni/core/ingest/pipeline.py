@@ -16,15 +16,18 @@ from chavanni.core.ingest.models import (
     DiffEvent,
     ImportPreview,
     ImportResult,
+    IngestionError,
     ParsedAccount,
     ParsedInstrument,
     ParsedStatement,
+    PasswordRequiredError,
     UnconfirmedAccount,
 )
 from chavanni.core.ingest.parsers.cas_pdf import normalize_folio, parse_cas_pdf
 from chavanni.core.ingest.parsers.cdsl_dpc9 import parse_cdsl_csv, parse_cdsl_dpc9
 from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
+from chavanni.core.secrets import get_secret, list_secret_names
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 PAN_FORMAT_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
@@ -42,11 +45,9 @@ ACQUISITION_TYPES = frozenset(
         "RSU_VEST",
     }
 )
-DISPOSAL_TYPES = frozenset({"SELL", "SWITCH_OUT", "REDEMPTION", "TRANSFER_OUT"})
-
-
-class IngestionError(ValueError):
-    """Raised on unsupported format, bad password, or invalid import state."""
+DISPOSAL_TYPES = frozenset(
+    {"SELL", "SWITCH_OUT", "SWITCH_OUT_MERGER", "REDEMPTION", "TRANSFER_OUT"}
+)
 
 
 def _is_cdsl_csv_head(head: str) -> bool:
@@ -69,39 +70,48 @@ def detect_and_parse(
     password: str | None = None,
     source_kind: str | None = None,
 ) -> ParsedStatement:
-    """Detect statement format from extension/content and parse into normalized objects."""
+    """Detect statement format from explicit override or extension/content and parse."""
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
         raise IngestionError(f"File exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload cap.")
     if not raw_bytes:
         raise IngestionError("Uploaded file is empty.")
 
     lower_name = filename.lower()
-    kind = source_kind.lower() if source_kind else None
+    kind = source_kind.strip().lower() if source_kind and source_kind.strip() else None
 
-    if kind in ("cas_cams", "cas_kfintech", "cas") or lower_name.endswith(".pdf") or raw_bytes[:5] == b"%PDF-":
+    if kind is not None:
+        if kind in ("cas", "cas_cams", "cas_kfintech", "cas_nsdl", "cas_cdsl"):
+            return parse_cas_pdf(raw_bytes, password=password)
+        if kind == "zerodha_xlsx":
+            return parse_zerodha_tradebook(raw_bytes, is_xlsx=True, filename=filename)
+        if kind == "zerodha_tradebook":
+            is_xlsx = lower_name.endswith(".xlsx") or raw_bytes[:4] == b"PK\x03\x04"
+            return parse_zerodha_tradebook(raw_bytes, is_xlsx=is_xlsx, filename=filename)
+        if kind == "cdsl_csv":
+            return parse_cdsl_csv(raw_bytes)
+        if kind == "cdsl_dpc9":
+            return parse_cdsl_dpc9(raw_bytes)
+        if kind == "chavanni_csv":
+            return parse_chavanni_csv(raw_bytes)
+        raise IngestionError(f"Unsupported source_kind '{source_kind}'.")
+
+    if lower_name.endswith(".pdf") or raw_bytes.lstrip()[:5] == b"%PDF-":
         return parse_cas_pdf(raw_bytes, password=password)
 
-    if kind == "zerodha_xlsx" or lower_name.endswith(".xlsx"):
+    if lower_name.endswith(".xlsx"):
         return parse_zerodha_tradebook(raw_bytes, is_xlsx=True, filename=filename)
 
-    if kind == "cdsl_csv":
-        return parse_cdsl_csv(raw_bytes)
-
-    if kind == "cdsl_dpc9" or lower_name.endswith(".dpc9") or raw_bytes.lstrip(b"\xef\xbb\xbf")[:3] == b"01~":
+    if lower_name.endswith(".dpc9") or raw_bytes.lstrip(b"\xef\xbb\xbf \t\r\n")[:3] == b"01~":
         return parse_cdsl_dpc9(raw_bytes)
 
-    if kind == "zerodha_tradebook" or lower_name.endswith(".csv"):
-        head = raw_bytes[:4096].decode("utf-8-sig", errors="replace").lower()
+    if lower_name.endswith(".csv") or lower_name.endswith(".txt"):
+        head = raw_bytes[:32768].decode("utf-8-sig", errors="replace").lower()
         if "symbol" in head and ("trade_date" in head or "order_execution_time" in head) and (
             "trade_type" in head or "trade_id" in head
         ):
             return parse_zerodha_tradebook(raw_bytes, is_xlsx=False, filename=filename)
         if _is_cdsl_csv_head(head):
             return parse_cdsl_csv(raw_bytes)
-        if "event_type" in head and "trade_date" in head:
-            return parse_chavanni_csv(raw_bytes)
-        if kind == "zerodha_tradebook":
-            return parse_zerodha_tradebook(raw_bytes, is_xlsx=False, filename=filename)
         return parse_chavanni_csv(raw_bytes)
 
     raise IngestionError(
@@ -153,11 +163,9 @@ def _find_existing_account(conn: sqlite3.Connection, acc: ParsedAccount) -> sqli
                     continue
             if not base or cand_base != base:
                 continue
-            # Never merge distinct non-default sub-folios (e.g. 123456/01 vs 123456/02)
             if suf and cand_suf and suf != cand_suf:
                 continue
             if is_acc_generic or is_cand_generic:
-                # For generic AMC placeholders (Demat CAS SOA-MF or Summary CAS), allow base match if suffixes are compatible
                 return cand
             if amc_tok and cand_tok == amc_tok:
                 return cand
@@ -235,6 +243,62 @@ def _find_other_pan_history_account(
     ).fetchone()
 
 
+def _active_events_for_dedup(
+    conn: sqlite3.Connection,
+    source_kind: str,
+    account_id: int,
+    dedup_key: str,
+) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT le.id, le.trade_date, le.quantity, le.amount, le.price
+        FROM ledger_events le
+        WHERE le.source_kind = ? AND le.account_id = ? AND le.dedup_key = ?
+          AND le.event_type != 'REVERSAL'
+          AND NOT EXISTS (
+              SELECT 1 FROM ledger_events rev
+              WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+          )
+        ORDER BY le.occurrence_index ASC, le.id ASC
+        """,
+        (source_kind, account_id, dedup_key),
+    ).fetchall()
+
+
+def _find_same_day_conflict(
+    conn: sqlite3.Connection,
+    account_id: int,
+    instrument_id: int,
+    ev,
+) -> sqlite3.Row | None:
+    incoming_trade_id = str(ev.detail.get("trade_id") or "").strip()
+    same_day_rows = conn.execute(
+        """
+        SELECT le.id, le.quantity, le.amount, le.detail FROM ledger_events le
+        WHERE le.account_id = ? AND le.instrument_id = ?
+          AND le.trade_date = ? AND le.event_type = ?
+          AND le.dedup_key != ?
+          AND le.event_type != 'REVERSAL'
+          AND NOT EXISTS (
+              SELECT 1 FROM ledger_events rev
+              WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+          )
+        ORDER BY le.id ASC
+        """,
+        (account_id, instrument_id, ev.trade_date.isoformat(), ev.event_type, ev.dedup_key),
+    ).fetchall()
+    for srow in same_day_rows:
+        try:
+            sdetail = json.loads(srow["detail"] or "{}")
+        except json.JSONDecodeError:
+            sdetail = {}
+        existing_trade_id = str(sdetail.get("trade_id") or "").strip()
+        if incoming_trade_id and existing_trade_id and incoming_trade_id != existing_trade_id:
+            continue
+        return srow
+    return None
+
+
 def preview_import(
     conn: sqlite3.Connection,
     raw_bytes: bytes,
@@ -280,7 +344,6 @@ def preview_import(
         needs_conf = existing_pan is None or (
             acc.detected_pan is not None and existing_pan != acc.detected_pan and not is_secondary
         )
-        # Disambiguate generic ZERODHA-PRIMARY tradebooks when no Client ID is in file
         if acc.external_id == "ZERODHA-PRIMARY" and row is not None and acc.detected_pan is None:
             needs_conf = True
 
@@ -299,7 +362,6 @@ def preview_import(
             )
         )
 
-    # Warn if importing Zerodha trades while demat_opening_balance OPENING_LOTs already exist for overlapping ISINs
     if parsed.source_kind == "zerodha_tradebook" and parsed.instruments:
         demat_overlap_names: list[str] = []
         for inst in parsed.instruments.values():
@@ -329,6 +391,8 @@ def preview_import(
             )
 
     diff_events: list[DiffEvent] = []
+    dedup_cache: dict[tuple[str, int, str], list[sqlite3.Row]] = {}
+
     for row_idx, ev in enumerate(parsed.events):
         acc = acc_by_key[ev.account_key]
         inst = parsed.instruments[ev.instrument_key]
@@ -367,26 +431,16 @@ def preview_import(
         inst_row = _find_existing_instrument(conn, inst)
 
         if acc_id is not None:
-            # 1. Exact dedup key match in active (non-reversed) events
-            existing_row = conn.execute(
-                """
-                SELECT le.id, le.trade_date, le.quantity, le.amount, le.price
-                FROM ledger_events le
-                WHERE le.source_kind = ? AND le.account_id = ?
-                  AND le.dedup_key = ? AND le.occurrence_index = ?
-                  AND le.event_type != 'REVERSAL'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM ledger_events rev
-                      WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-                  )
-                """,
-                (parsed.source_kind, acc_id, ev.dedup_key, ev.occurrence_index),
-            ).fetchone()
-            if existing_row is not None:
+            ckey = (parsed.source_kind, acc_id, ev.dedup_key)
+            if ckey not in dedup_cache:
+                dedup_cache[ckey] = _active_events_for_dedup(
+                    conn, parsed.source_kind, acc_id, ev.dedup_key
+                )
+            active_matches = dedup_cache[ckey]
+            if ev.occurrence_index < len(active_matches):
                 status = "duplicate"
-                reason = f"Matches existing ledger event #{existing_row['id']}"
+                reason = f"Matches existing ledger event #{active_matches[ev.occurrence_index]['id']}"
 
-        # 2. Opening-balance-only guard (Demat CAS, SOA-MF from Demat CAS, Summary CAS)
         is_opening_only = bool(
             ev.detail.get("opening_balance_only") or ev.detail.get("demat_opening_balance")
         )
@@ -407,41 +461,16 @@ def preview_import(
                         "(closing balance saved for Reconcile only)"
                     )
 
-        # 3. Same-account same-day conflict (ignoring distinct exchange trade_ids)
         if status == "new" and acc_id is not None and inst_row is not None:
-            incoming_trade_id = str(ev.detail.get("trade_id") or "").strip()
-            same_day_rows = conn.execute(
-                """
-                SELECT le.id, le.quantity, le.amount, le.detail FROM ledger_events le
-                WHERE le.account_id = ? AND le.instrument_id = ?
-                  AND le.trade_date = ? AND le.event_type = ?
-                  AND le.dedup_key != ?
-                  AND le.event_type != 'REVERSAL'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM ledger_events rev
-                      WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-                  )
-                ORDER BY le.id ASC
-                """,
-                (acc_id, int(inst_row["id"]), ev.trade_date.isoformat(), ev.event_type, ev.dedup_key),
-            ).fetchall()
-            for srow in same_day_rows:
-                try:
-                    sdetail = json.loads(srow["detail"] or "{}")
-                except json.JSONDecodeError:
-                    sdetail = {}
-                existing_trade_id = str(sdetail.get("trade_id") or "").strip()
-                if incoming_trade_id and existing_trade_id and incoming_trade_id != existing_trade_id:
-                    continue
+            srow = _find_same_day_conflict(conn, acc_id, int(inst_row["id"]), ev)
+            if srow is not None:
                 status = "conflict"
                 conflicting_id = int(srow["id"])
                 reason = (
                     f"Same-day {ev.event_type} exists (#{srow['id']}: "
                     f"{srow['quantity']} units, ₹{srow['amount']})"
                 )
-                break
 
-        # 4. Cross-source / T+2 settlement-window conflict check within same PAN
         if status == "new" and eff_pan and inst_row is not None and not is_opening_only:
             ev_is_acq = ev.event_type in ACQUISITION_TYPES
             ev_is_disp = ev.event_type in DISPOSAL_TYPES
@@ -539,6 +568,53 @@ def preview_import(
     )
 
 
+def preview_import_with_auto_unlock(
+    conn: sqlite3.Connection,
+    config: Config,
+    raw_bytes: bytes,
+    filename: str,
+    *,
+    password: str | None = None,
+    source_kind: str | None = None,
+    force_reparse: bool = False,
+) -> ImportPreview:
+    """Run preview_import, automatically trying saved cas_password* secrets on PasswordRequiredError."""
+    try:
+        return preview_import(
+            conn,
+            raw_bytes,
+            filename,
+            password=password,
+            source_kind=source_kind,
+            force_reparse=force_reparse,
+        )
+    except PasswordRequiredError as first_exc:
+        if password or not (filename.lower().endswith(".pdf") or raw_bytes.lstrip()[:5] == b"%PDF-"):
+            raise
+        secret_names = [n for n in list_secret_names(conn) if n.startswith("cas_password")]
+        for sname in secret_names:
+            try:
+                cand_pw = get_secret(conn, config, sname)
+            except Exception:
+                cand_pw = None
+            if not cand_pw:
+                continue
+            try:
+                prev_unlocked = preview_import(
+                    conn,
+                    raw_bytes,
+                    filename,
+                    password=cand_pw,
+                    source_kind=source_kind,
+                    force_reparse=force_reparse,
+                )
+                prev_unlocked.warnings.append(f"Unlocked using saved secret '{sname}'.")
+                return prev_unlocked
+            except PasswordRequiredError:
+                continue
+        raise first_exc
+
+
 def _upsert_pan(conn: sqlite3.Connection, pan: str, now: str) -> None:
     existing = conn.execute("SELECT pan FROM pans WHERE pan = ?", (pan,)).fetchone()
     if existing is None:
@@ -558,7 +634,6 @@ def _upsert_account(
 ) -> int:
     row = _find_existing_account(conn, acc)
     if row is not None:
-        # Multi-PAN disambiguation for generic ZERODHA-PRIMARY
         if (
             acc.external_id == "ZERODHA-PRIMARY"
             and confirmed_pan
@@ -688,6 +763,7 @@ def commit_import(
     include_conflicts: bool = False,
     conflict_resolutions: Mapping[int, str] | None = None,
     account_overrides: Mapping[str, int] | None = None,
+    force_reparse: bool = False,
 ) -> ImportResult:
     """Atomically commit a previewed import in one BEGIN IMMEDIATE transaction."""
     if preview.already_imported and preview.existing_import_id is not None:
@@ -723,35 +799,55 @@ def commit_import(
     confirmations = {k: v.strip().upper() for k, v in (pan_confirmations or {}).items() if v.strip()}
     for acc_k, pan_val in confirmations.items():
         if not PAN_FORMAT_RE.match(pan_val):
-            raise IngestionError(f"Invalid PAN format '{pan_val}' for {acc_k}. Expected e.g. ABCDE1234F.")
+            raise IngestionError(
+                f"Invalid PAN format '{pan_val}' for {acc_k}. Expected e.g. ABCDE1234F."
+            )
+
     for u in preview.unconfirmed_accounts:
-        if u.account_key in overrides:
+        if u.account_key in overrides or u.is_secondary_joint_copy:
             continue
-        if u.needs_confirmation and not confirmations.get(u.account_key) and not u.detected_pan and not u.existing_pan:
+        if not u.needs_confirmation:
+            continue
+        if confirmations.get(u.account_key):
+            continue
+        if u.external_id == "ZERODHA-PRIMARY" and u.detected_pan is None:
             raise IngestionError(
                 f"PAN confirmation required for {u.institution} · {u.external_id}."
             )
-
-    config.ensure_dirs()
-    raw_dest = config.imports_dir / preview.file_sha256
-    if not raw_dest.exists():
-        raw_dest.write_bytes(raw_bytes)
+        if not u.detected_pan and not u.existing_pan:
+            raise IngestionError(
+                f"PAN confirmation required for {u.institution} · {u.external_id}."
+            )
 
     now = datetime.now(UTC).isoformat()
     inserted_events = 0
     skipped_dups = preview.duplicate_count
     inserted_snaps = 0
+    secondary_joint_keys = {
+        u.account_key for u in preview.unconfirmed_accounts if u.is_secondary_joint_copy
+    }
 
     with write_tx(conn):
         existing_imp = conn.execute(
-            "SELECT id FROM import_files WHERE sha256 = ? AND parser_version = ?",
+            "SELECT id, status FROM import_files WHERE sha256 = ? AND parser_version = ?",
             (preview.file_sha256, preview.parser_version),
         ).fetchone()
+        if existing_imp is not None and existing_imp["status"] == "committed" and not force_reparse:
+            return ImportResult(
+                import_file_id=int(existing_imp["id"]),
+                file_sha256=preview.file_sha256,
+                already_imported=True,
+                inserted_events=0,
+                skipped_duplicates=preview.duplicate_count,
+                inserted_snapshots=0,
+                warnings=preview.warnings,
+            )
+
         if existing_imp is not None:
             import_file_id = int(existing_imp["id"])
             conn.execute(
-                "UPDATE import_files SET status = 'committed', imported_at = ? WHERE id = ?",
-                (now, import_file_id),
+                "UPDATE import_files SET filename = ?, status = 'committed', imported_at = ?, summary = ? WHERE id = ?",
+                (preview.filename, now, json.dumps({"warnings": preview.warnings}), import_file_id),
             )
             conn.execute(
                 "DELETE FROM statement_snapshots WHERE import_file_id = ?",
@@ -778,6 +874,8 @@ def commit_import(
         account_pans: dict[str, str | None] = {}
         for acc in preview.accounts:
             pan = confirmations.get(acc.account_key) or acc.detected_pan
+            if pan and not PAN_FORMAT_RE.match(pan):
+                raise IngestionError(f"Invalid detected PAN '{pan}' for {acc.external_id}.")
             if pan:
                 _upsert_pan(conn, pan, now)
             if acc.account_key in overrides:
@@ -817,6 +915,8 @@ def commit_import(
             instrument_ids[inst_key] = _upsert_instrument(conn, inst)
 
         reversed_demat_pairs: set[tuple[int, int]] = set()
+        active_count_cache: dict[tuple[str, int, str], int] = {}
+
         for diff in preview.diff_events:
             if diff.status == "duplicate":
                 continue
@@ -843,29 +943,15 @@ def commit_import(
                 ev.detail.get("opening_balance_only") or ev.detail.get("demat_opening_balance")
             )
 
-            # Prevent silent duplicate insertion when account was disambiguated or overridden at commit time
-            occ = ev.occurrence_index
-            if action != "keep_both":
-                active_dup = conn.execute(
-                    """
-                    SELECT 1 FROM ledger_events le
-                    WHERE le.source_kind = ? AND le.account_id = ?
-                      AND le.dedup_key = ? AND le.occurrence_index = ?
-                      AND le.event_type != 'REVERSAL'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM ledger_events rev
-                          WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
-                      )
-                    LIMIT 1
-                    """,
-                    (preview.source_kind, acc_id, ev.dedup_key, occ),
-                ).fetchone()
-                if active_dup is not None:
-                    skipped_dups += 1
-                    continue
+            ckey = (preview.source_kind, acc_id, ev.dedup_key)
+            if ckey not in active_count_cache:
+                active_count_cache[ckey] = len(
+                    _active_events_for_dedup(conn, preview.source_kind, acc_id, ev.dedup_key)
+                )
+            if action != "keep_both" and ev.occurrence_index < active_count_cache[ckey]:
+                skipped_dups += 1
+                continue
 
-            # If linking broker/trade history into an account that already holds demat opening-balance OPENING_LOTs,
-            # automatically reverse those superseded opening lots so shares are never double-counted.
             if not is_opening_only and (acc_id, inst_id) not in reversed_demat_pairs:
                 reversed_demat_pairs.add((acc_id, inst_id))
                 superseded_lots = conn.execute(
@@ -887,7 +973,7 @@ def commit_import(
                 for slot in superseded_lots:
                     _append_reversal_for_event(conn, int(slot["id"]), import_file_id, now)
 
-            # Handle re-import after reversal (or keep_both) safely by incrementing occurrence_index if needed
+            occ = ev.occurrence_index
             while (
                 conn.execute(
                     """
@@ -927,15 +1013,17 @@ def commit_import(
                     now,
                 ),
             )
+            active_count_cache[ckey] += 1
             inserted_events += 1
 
         for snap in preview.snapshots:
+            if snap.account_key in secondary_joint_keys:
+                continue
             acc_id = account_ids[snap.account_key]
             inst_id = instrument_ids[snap.instrument_key]
             inst_obj = preview.instruments[snap.instrument_key]
             eff_pan = account_pans.get(snap.account_key)
 
-            # Route snapshots to the primary account with ledger history when this account has none
             snap_acc_id = acc_id
             if eff_pan and not _has_active_history(conn, acc_id, inst_id):
                 allowed_kinds = (
@@ -990,6 +1078,11 @@ def commit_import(
                 ),
             )
             inserted_snaps += 1
+
+    config.ensure_dirs()
+    raw_dest = config.imports_dir / preview.file_sha256
+    if not raw_dest.exists():
+        raw_dest.write_bytes(raw_bytes)
 
     return ImportResult(
         import_file_id=import_file_id,

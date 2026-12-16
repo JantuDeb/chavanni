@@ -1,10 +1,21 @@
 import { KeyRound, ShieldCheck } from "lucide-react";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 export interface AuthScreenProps {
   hasPasskeys: boolean;
   rpId: string;
+  scope?: string | null;
   onAuthenticated: () => void;
+}
+
+async function readErrorDetail(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === "string" && body.detail) return body.detail;
+  } catch {
+    // Non-JSON response (e.g. proxy 502 HTML)
+  }
+  return `${fallback} (${res.status})`;
 }
 
 function bufferToBase64url(buf: ArrayBuffer): string {
@@ -30,11 +41,17 @@ function base64urlToBuffer(b64u: string): ArrayBuffer {
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   hasPasskeys,
   rpId,
+  scope,
   onAuthenticated,
 }) => {
   const [mode, setMode] = useState<"passkey" | "recovery" | "bootstrap">(
-    hasPasskeys ? "passkey" : "bootstrap"
+    scope === "passkey_recovery_only" || !hasPasskeys ? "bootstrap" : "passkey"
   );
+  useEffect(() => {
+    if (scope === "passkey_recovery_only") {
+      setMode("bootstrap");
+    }
+  }, [scope]);
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [recoveryKey, setRecoveryKey] = useState("");
   const [issuedRecoveryKey, setIssuedRecoveryKey] = useState<string | null>(null);
@@ -46,7 +63,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setError(null);
     try {
       const optRes = await fetch("/api/auth/login/options", { method: "POST" });
-      if (!optRes.ok) throw new Error((await optRes.json()).detail || "Failed to get passkey options");
+      if (!optRes.ok) throw new Error(await readErrorDetail(optRes, "Failed to get passkey options"));
       const { challenge_id, options } = await optRes.json();
 
       const publicKey: PublicKeyCredentialRequestOptions = {
@@ -79,7 +96,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           },
         }),
       });
-      if (!verRes.ok) throw new Error((await verRes.json()).detail || "Passkey verification failed");
+      if (!verRes.ok) throw new Error(await readErrorDetail(verRes, "Passkey verification failed"));
       onAuthenticated();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Authentication failed");
@@ -98,7 +115,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bootstrap_token: bootstrapToken || null, label: "Primary Passkey" }),
       });
-      if (!optRes.ok) throw new Error((await optRes.json()).detail || "Bootstrap token rejected");
+      if (!optRes.ok) throw new Error(await readErrorDetail(optRes, "Bootstrap token rejected"));
       const { challenge_id, options } = await optRes.json();
 
       const publicKey: PublicKeyCredentialCreationOptions = {
@@ -131,11 +148,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             response: {
               attestationObject: bufferToBase64url(resp.attestationObject),
               clientDataJSON: bufferToBase64url(resp.clientDataJSON),
+              transports: resp.getTransports ? resp.getTransports() : [],
             },
           },
         }),
       });
-      if (!verRes.ok) throw new Error((await verRes.json()).detail || "Registration verification failed");
+      if (!verRes.ok) throw new Error(await readErrorDetail(verRes, "Registration verification failed"));
       const data = await verRes.json();
       if (data.recovery_key) {
         setIssuedRecoveryKey(data.recovery_key);
@@ -159,7 +177,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ recovery_key: recoveryKey }),
       });
-      if (!res.ok) throw new Error((await res.json()).detail || "Invalid recovery key");
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Invalid recovery key"));
       setMode("bootstrap");
       setError(null);
     } catch (err) {
