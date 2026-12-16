@@ -19,12 +19,18 @@ type ImportFileDto = components["schemas"]["ImportFileDto"];
 type JobRunDto = components["schemas"]["JobRunDto"];
 type PanDto = components["schemas"]["PanDto"];
 type AccountDto = components["schemas"]["AccountDto"];
+type FreshnessChipDto = components["schemas"]["FreshnessChipDto"];
+
+export type InboxSubTab = "upload" | "history" | "jobs";
 
 export interface InboxPageProps {
   imports: ImportFileDto[];
   jobs: JobRunDto[];
   pans: PanDto[];
   accounts: AccountDto[];
+  staleChips?: FreshnessChipDto[];
+  activeSubTab?: InboxSubTab;
+  onChangeSubTab?: (tab: InboxSubTab) => void;
   privacy: boolean;
   onNavigateSettings?: () => void;
   onPreview: (formData: FormData) => Promise<ImportPreviewResponse>;
@@ -83,6 +89,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   jobs,
   pans,
   accounts,
+  staleChips = [],
+  activeSubTab,
+  onChangeSubTab,
   privacy,
   onNavigateSettings,
   onPreview,
@@ -91,7 +100,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onReverseImport,
   onRunJob,
 }) => {
-  const [subTab, setSubTab] = useState<"upload" | "history" | "jobs">("upload");
+  const [localSubTab, setLocalSubTab] = useState<InboxSubTab>("upload");
+  const subTab = activeSubTab ?? localSubTab;
+  const setSubTab = (next: InboxSubTab) => {
+    setLocalSubTab(next);
+    onChangeSubTab?.(next);
+  };
   const [files, setFiles] = useState<File[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -400,6 +414,72 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           ))}
         </div>
       </div>
+
+      {staleChips.length > 0 && (
+        <div
+          role="status"
+          className="p-3.5 rounded-[8px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-2"
+        >
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cv-warning)]">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {staleChips.length} source{staleChips.length === 1 ? "" : "s"} need attention
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-[12px]">
+            {staleChips.map((chip) => {
+              const isFeed = chip.source_kind.startsWith("sync-");
+              const ageLabel = chip.age_days !== null ? `${chip.age_days}d old` : "never synced";
+              return (
+                <li
+                  key={chip.source_kind}
+                  className="flex flex-wrap items-center justify-between gap-2 text-[var(--cv-ink)]"
+                >
+                  <span>
+                    <strong className="font-semibold">{chip.label}</strong> ({ageLabel}) —{" "}
+                    {isFeed
+                      ? "Run feed sync to fetch latest prices."
+                      : "Upload an updated statement below to refresh."}
+                  </span>
+                  {isFeed ? (
+                    <button
+                      type="button"
+                      disabled={runningJob !== null}
+                      onClick={async () => {
+                        setError(null);
+                        setRunningJob(chip.source_kind);
+                        try {
+                          await onRunJob(chip.source_kind);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : `Job ${chip.source_kind} failed`
+                          );
+                        } finally {
+                          setRunningJob(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)] disabled:opacity-50"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>{runningJob === chip.source_kind ? "Syncing…" : "Sync now"}</span>
+                    </button>
+                  ) : (
+                    subTab !== "upload" && (
+                      <button
+                        type="button"
+                        onClick={() => setSubTab("upload")}
+                        className="text-[11px] font-semibold text-[var(--cv-accent)] hover:underline"
+                      >
+                        Go to upload →
+                      </button>
+                    )
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {subTab === "upload" && (
         <div className="space-y-4">

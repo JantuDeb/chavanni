@@ -30,7 +30,10 @@ export interface OverviewPageProps {
   themeKey: string;
   selectedPeriod: string;
   onSelectPeriod: (period: string) => void;
-  onNavigate: (tab: NavTab, extra?: { pan?: string; instrumentId?: number }) => void;
+  onNavigate: (
+    tab: NavTab,
+    extra?: { pan?: string; instrumentId?: number; inboxTab?: "upload" | "history" | "jobs" }
+  ) => void;
   onOpenManual: () => void;
   onDismissNote: (noteKey: string, action: "dismiss" | "snooze") => void;
   onSyncAll: () => void;
@@ -629,7 +632,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <button
               key={chip.source_kind}
               type="button"
-              onClick={() => onNavigate("inbox")}
+              onClick={() =>
+                onNavigate("inbox", {
+                  inboxTab: chip.source_kind.startsWith("sync-") ? "jobs" : "upload",
+                })
+              }
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] font-semibold hover:border-[var(--cv-warning)]"
             >
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -647,7 +654,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <button
                 key={chip.source_kind}
                 type="button"
-                onClick={() => onNavigate("inbox")}
+                onClick={() =>
+                  onNavigate("inbox", {
+                    inboxTab: chip.source_kind.startsWith("sync-") ? "jobs" : "upload",
+                  })
+                }
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border text-[12px] ${
                   chip.stale
                     ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] font-semibold"

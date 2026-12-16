@@ -10,7 +10,7 @@ import {
 import { AppShell, type NavBadge, type NavTab, type ThemeMode } from "./components/shell/AppShell";
 import { AuthScreen } from "./pages/AuthScreen";
 import { HoldingsPage } from "./pages/HoldingsPage";
-import { InboxPage } from "./pages/InboxPage";
+import { InboxPage, type InboxSubTab } from "./pages/InboxPage";
 import { OverlapRiskPage } from "./pages/OverlapRiskPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ReconcilePage } from "./pages/ReconcilePage";
@@ -99,6 +99,7 @@ export const App: React.FC = () => {
     const m = window.location.hash.match(/instrument=(\d+)/);
     return m ? Number(m[1]) : null;
   });
+  const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>("upload");
   const [manualPanelOpen, setManualPanelOpen] = useState(false);
   const [manualPrefill, setManualPrefill] = useState<ManualPrefill | null>(null);
 
@@ -745,6 +746,7 @@ export const App: React.FC = () => {
               onNavigate={(nextTab, extra) => {
                 if (extra?.pan) setSelectedPan(extra.pan);
                 if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
+                if (extra?.inboxTab) setInboxSubTab(extra.inboxTab);
                 setTab(nextTab);
               }}
               onDismissNote={async (noteKey, action) => {
@@ -814,6 +816,9 @@ export const App: React.FC = () => {
               jobs={jobs}
               pans={pans}
               accounts={meta?.accounts || []}
+              staleChips={overview?.freshness_chips.filter((c) => c.stale) || []}
+              activeSubTab={inboxSubTab}
+              onChangeSubTab={setInboxSubTab}
               privacy={privacy}
               onNavigateSettings={() => setTab("settings")}
               onPreview={async (fd) =>
@@ -847,17 +852,23 @@ export const App: React.FC = () => {
                 });
                 if (!skipRefresh) {
                   await refreshData();
+                  void fetchForTab("overview", epochRef.current);
                 }
                 return res;
               }}
-              onBatchComplete={refreshData}
+              onBatchComplete={async () => {
+                await refreshData();
+                void fetchForTab("overview", epochRef.current);
+              }}
               onReverseImport={async (id) => {
                 await apiJson(`/api/imports/${id}/reverse`, { method: "POST" });
                 await refreshData();
+                void fetchForTab("overview", epochRef.current);
               }}
               onRunJob={async (jobName) => {
                 await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
                 await refreshData();
+                void fetchForTab("overview", epochRef.current);
               }}
             />
           )}

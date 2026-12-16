@@ -504,31 +504,33 @@ def create_app(config: Config | None = None) -> FastAPI:
             ),
             default=None,
         )
-        cas_age = (today - cas_last).days if cas_last else None
-        chips.append(
-            FreshnessChipDto(
-                source_kind="cas_cams",
-                label="CAMS/KFintech CAS",
-                last_date=cas_last.isoformat() if cas_last else None,
-                age_days=cas_age,
-                stale=(cas_age is None or cas_age > cas_thresh),
+        if cas_last is not None:
+            cas_age = (today - cas_last).days
+            chips.append(
+                FreshnessChipDto(
+                    source_kind="cas_cams",
+                    label="CAMS/KFintech CAS",
+                    last_date=cas_last.isoformat(),
+                    age_days=cas_age,
+                    stale=(cas_age > cas_thresh),
+                )
             )
-        )
         for sk, label, thresh in [
             ("zerodha_tradebook", "Zerodha", brk_thresh),
             ("cdsl_dpc9", "CDSL DPC9", brk_thresh),
         ]:
             last_d = ledger.import_latest_dates.get(sk)
-            age = (today - last_d).days if last_d else None
-            chips.append(
-                FreshnessChipDto(
-                    source_kind=sk,
-                    label=label,
-                    last_date=last_d.isoformat() if last_d else None,
-                    age_days=age,
-                    stale=(age is None or age > thresh),
+            if last_d is not None:
+                age = (today - last_d).days
+                chips.append(
+                    FreshnessChipDto(
+                        source_kind=sk,
+                        label=label,
+                        last_date=last_d.isoformat(),
+                        age_days=age,
+                        stale=(age > thresh),
+                    )
                 )
-            )
         # Feed freshness chips
         for jname, label, thresh in [
             ("sync-nav", "AMFI NAV", nav_thresh),
