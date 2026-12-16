@@ -193,7 +193,7 @@ def portfolio_cashflows(
         inst = ledger.instruments[ev.instrument_id]
         if instrument_id is not None and inst.id != instrument_id:
             continue
-        if bucket and bucket != "all" and inst.bucket != bucket:
+        if not inst.matches_bucket(bucket):
             continue
 
         # Dividend reinvestments and mergers are internal, not external cashflows
@@ -266,7 +266,7 @@ def _portfolio_values_on_dates(
         if acc is None or (pan and acc.owner_pan != pan):
             continue
         inst = ledger.instruments[inst_id]
-        if bucket and bucket != "all" and inst.bucket != bucket:
+        if not inst.matches_bucket(bucket):
             continue
         scoped.append((inst_id, series))
 
@@ -351,7 +351,7 @@ def twr_and_series(
         if pan and acc.owner_pan != pan:
             continue
         inst = ledger.instruments[ev.instrument_id]
-        if bucket and bucket != "all" and inst.bucket != bucket:
+        if not inst.matches_bucket(bucket):
             continue
         if first_event_date is None or ev.trade_date < first_event_date:
             first_event_date = ev.trade_date

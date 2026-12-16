@@ -19,6 +19,7 @@ export interface LedgerTableProps<T> {
   emptyMessage?: string;
   initialSorting?: SortingState;
   numericColumnIds?: string[];
+  renderToolbar?: (filteredRows: T[]) => React.ReactNode;
 }
 
 export function LedgerTable<T>({
@@ -30,6 +31,7 @@ export function LedgerTable<T>({
   emptyMessage = "No matching records.",
   initialSorting = [],
   numericColumnIds = [],
+  renderToolbar,
 }: LedgerTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [globalFilter, setGlobalFilter] = useState("");
@@ -66,7 +68,7 @@ export function LedgerTable<T>({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="relative w-full max-w-xs">
           <Search className="w-3.5 h-3.5 text-[var(--cv-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -78,9 +80,12 @@ export function LedgerTable<T>({
             className="w-full pl-8 pr-2.5 py-1 text-[13px] rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] placeholder:text-[var(--cv-ink-muted)]"
           />
         </div>
-        <span className="text-[12px] text-[var(--cv-ink-muted)]">
-          {table.getFilteredRowModel().rows.length} rows
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {renderToolbar && renderToolbar(table.getFilteredRowModel().rows.map((r) => r.original))}
+          <span className="text-[12px] text-[var(--cv-ink-muted)]">
+            {table.getFilteredRowModel().rows.length} rows
+          </span>
+        </div>
       </div>
 
       <div className="border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface-raised)] overflow-x-auto">

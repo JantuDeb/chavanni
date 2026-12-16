@@ -53,6 +53,13 @@ from chavanni.core.ledger.engine import (
     replay_lots,
 )
 from chavanni.core.ledger.models import HUNDRED, ZERO
+from chavanni.core.ledger.mutations import (
+    delete_events,
+    edit_event,
+    list_ignored_instruments,
+    remove_ignored_instrument,
+    remove_instrument_events,
+)
 from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import (
@@ -88,16 +95,20 @@ from chavanni.web.schemas import (
     AuthStatusResponse,
     BackupFileDto,
     BreakdownSliceDto,
+    BulkDeleteEventsRequest,
+    BulkDeleteEventsResponse,
     CommitImportRequest,
     CorporateActionDto,
     CorporateActionRequest,
     DiffEventDto,
+    EventUpdateRequest,
     FreshnessChipDto,
     GainsResponse,
     HarvestCandidateDto,
     HealthResponse,
     HoldingDetailResponse,
     HoldingDto,
+    IgnoredInstrumentDto,
     ImportCommitResponse,
     ImportFileDto,
     ImportPreviewResponse,
@@ -132,6 +143,8 @@ from chavanni.web.schemas import (
     RecoveryLoginRequest,
     RegisterOptionsRequest,
     RegisterVerifyRequest,
+    RemoveInstrumentRequest,
+    RemoveInstrumentResponse,
     RiskNoteDto,
     ScheduledJobDto,
     ScheduleUpdateRequest,
@@ -197,6 +210,16 @@ def _s(v: Decimal | None, places: int = 2) -> str | None:
     if places == 1:
         return f"{v:.1f}"
     return f"{v:.2f}"
+
+
+def _bucket_label(bucket: str) -> str:
+    return {
+        "mutual_funds": "Mutual Funds",
+        "stocks": "Stocks",
+        "etfs": "ETFs",
+        "equity": "Stocks & ETFs",
+        "fixed_gold": "Fixed & Gold",
+    }.get(bucket, bucket.replace("_", " ").title())
 
 
 def _period_start(period: str, today: date) -> date:
@@ -432,7 +455,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             f"PAN {ledger.pans[pan].label}" if pan and pan in ledger.pans else "Family"
         )
         if bucket != "all":
-            scope_label = f"{scope_label} · {bucket.replace('_', ' ').title()}"
+            scope_label = f"{scope_label} · {_bucket_label(bucket)}"
 
         if net_worth_opt is None:
             lead = f"{scope_label} has no priced holdings yet. Sync AMFI NAVs or NSE Bhavcopy to value positions."
@@ -560,7 +583,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             inst = ledger.instruments[ev.instrument_id]
             if pan and acc.owner_pan != pan:
                 continue
-            if bucket != "all" and inst.bucket != bucket:
+            if not inst.matches_bucket(bucket):
                 continue
             recent.append(
                 RecentEventDto(
@@ -871,7 +894,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         conn: DbDep,
         pan: str | None = Query(default=None),
         bucket: str = Query(default="all"),
-        limit: int = Query(default=200, ge=1, le=1000),
+        limit: int = Query(default=1000, ge=1, le=5000),
     ) -> list[RecentEventDto]:
         require_full_session(request, conn, cfg)
         ledger = ledger_cache.get()
@@ -881,7 +904,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             inst = ledger.instruments[ev.instrument_id]
             if pan and acc.owner_pan != pan:
                 continue
-            if bucket != "all" and inst.bucket != bucket:
+            if not inst.matches_bucket(bucket):
                 continue
             out.append(
                 RecentEventDto(
@@ -903,15 +926,83 @@ def create_app(config: Config | None = None) -> FastAPI:
                 break
         return out
 
+    @app.patch("/api/events/{event_id}", response_model=RecentEventDto, tags=["portfolio"])
+    def patch_event(
+        event_id: int,
+        body: EventUpdateRequest,
+        request: Request,
+        conn: DbDep,
+    ) -> RecentEventDto:
+        require_full_session(request, conn, cfg)
+        try:
+            updated = edit_event(
+                conn,
+                event_id,
+                event_type=body.event_type,
+                trade_date=body.trade_date,
+                quantity=body.quantity,
+                price=body.price,
+                amount=body.amount,
+                fees=body.fees,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return RecentEventDto(**updated)
+
+    @app.delete("/api/events/{event_id}", response_model=BulkDeleteEventsResponse, tags=["portfolio"])
+    def remove_single_event(event_id: int, request: Request, conn: DbDep) -> BulkDeleteEventsResponse:
+        require_full_session(request, conn, cfg)
+        cnt = delete_events(conn, [event_id])
+        if cnt == 0:
+            raise HTTPException(status_code=404, detail=f"Active event #{event_id} not found.")
+        return BulkDeleteEventsResponse(reversed_events=cnt)
+
+    @app.post("/api/events/bulk-delete", response_model=BulkDeleteEventsResponse, tags=["portfolio"])
+    def bulk_remove_events(
+        body: BulkDeleteEventsRequest,
+        request: Request,
+        conn: DbDep,
+    ) -> BulkDeleteEventsResponse:
+        require_full_session(request, conn, cfg)
+        cnt = delete_events(conn, body.event_ids, reason=body.reason)
+        return BulkDeleteEventsResponse(reversed_events=cnt)
+
+    @app.post(
+        "/api/instruments/{instrument_id}/remove",
+        response_model=RemoveInstrumentResponse,
+        tags=["portfolio"],
+    )
+    def remove_instrument(
+        instrument_id: int,
+        body: RemoveInstrumentRequest,
+        request: Request,
+        conn: DbDep,
+    ) -> RemoveInstrumentResponse:
+        require_full_session(request, conn, cfg)
+        try:
+            res = remove_instrument_events(
+                conn,
+                instrument_id,
+                pan=body.pan,
+                ignore_future_imports=body.ignore_future_imports,
+                clear_snapshots=body.clear_snapshots,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return RemoveInstrumentResponse(**res)
+
     @app.get("/api/reconcile", response_model=list[ReconcileRowDto], tags=["reconcile"])
     def get_reconcile(
         request: Request,
         conn: DbDep,
         pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
     ) -> list[ReconcileRowDto]:
         require_full_session(request, conn, cfg)
         ledger = ledger_cache.get()
-        rows = compute_reconcile(ledger, pan=pan or None)
+        rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
         return [
             ReconcileRowDto(
                 account_id=r.account_id,
@@ -937,11 +1028,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         conn: DbDep,
         fy: str = Query(default="2026-27"),
         pan: str = Query(...),
+        bucket: str = Query(default="all"),
     ) -> GainsResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
-        rep = realized_gains(ledger, clean_fy, pan)
+        rep = realized_gains(ledger, clean_fy, pan, bucket=bucket)
         return GainsResponse(
             fy=rep.fy,
             pan=rep.pan,
@@ -1016,11 +1108,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         conn: DbDep,
         fy: str = Query(default="2026-27"),
         pan: str = Query(...),
+        bucket: str = Query(default="all"),
     ) -> TaxHarvestResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
-        res = tax_harvesting(ledger, clean_fy, pan)
+        res = tax_harvesting(ledger, clean_fy, pan, bucket=bucket)
 
         def _map_cand(c) -> HarvestCandidateDto:
             return HarvestCandidateDto(
@@ -1512,11 +1605,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         conn: DbDep,
         fy: str = Query(default="2026-27"),
         pan: str | None = Query(default=None),
+        bucket: str = Query(default="all"),
     ) -> IncomeResponse:
         require_full_session(request, conn, cfg)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
-        rep = compute_income(ledger, clean_fy, pan=pan or None)
+        rep = compute_income(ledger, clean_fy, pan=pan or None, bucket=bucket)
         return IncomeResponse(
             fy=rep.fy,
             pan=rep.pan,
@@ -1670,7 +1764,16 @@ def create_app(config: Config | None = None) -> FastAPI:
             dismissed_notes_count=dismissed_cnt,
             backups=backups[:20],
             scheduled_jobs=[ScheduledJobDto(**j) for j in get_job_schedules(conn)],
+            ignored_instruments=[IgnoredInstrumentDto(**it) for it in list_ignored_instruments(conn)],
         )
+
+    @app.delete("/api/settings/ignored-instruments/{instrument_id}", tags=["settings"])
+    def restore_ignored_instrument(instrument_id: int, request: Request, conn: DbDep) -> dict:
+        require_full_session(request, conn, cfg)
+        removed = remove_ignored_instrument(conn, instrument_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="Ignored instrument not found.")
+        return {"restored": True, "instrument_id": instrument_id}
 
     @app.put("/api/settings/schedules/{job_name}", response_model=ScheduledJobDto, tags=["settings"])
     def put_job_schedule(

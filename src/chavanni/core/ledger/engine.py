@@ -768,7 +768,7 @@ def compute_holdings(
 
     for inst_id in inst_ids:
         inst = ledger.instruments[inst_id]
-        if bucket and bucket != "all" and inst.bucket != bucket:
+        if not inst.matches_bucket(bucket):
             continue
 
         if inst_id in cash_by_inst:
@@ -883,7 +883,12 @@ def compute_holdings(
     return results
 
 
-def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[ReconcileRow]:
+def compute_reconcile(
+    ledger: Ledger,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> list[ReconcileRow]:
     """Compare latest statement closing snapshots against computed FIFO ledger balances."""
     latest_by_key: dict[tuple[int, int], StatementSnapshot] = {}
     for snap in ledger.snapshots:
@@ -903,6 +908,8 @@ def compute_reconcile(ledger: Ledger, *, pan: str | None = None) -> list[Reconci
         if acc is None or inst is None or acc.status == "superseded" or acc.superseded_by is not None:
             continue
         if pan and acc.owner_pan != pan:
+            continue
+        if not inst.matches_bucket(bucket):
             continue
 
         key_cps = cps.get((acc_id, inst_id))

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import sqlite3
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.mutations import IGNORED_INSTRUMENTS_KEY
 from chavanni.core.scheduler import SCHEDULED_JOBS, scheduler_setting_keys, validate_cron
 
 DEFAULT_SETTINGS: dict[str, str] = {
@@ -17,6 +19,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "staleness_broker_days": "35",
     "staleness_nav_days": "3",
     "staleness_bhavcopy_days": "4",
+    IGNORED_INSTRUMENTS_KEY: "[]",
 }
 for _spec in SCHEDULED_JOBS:
     _en_k, _cron_k = scheduler_setting_keys(_spec)
@@ -59,6 +62,14 @@ def set_app_settings(conn: sqlite3.Connection, updates: Mapping[str, str]) -> di
                     )
             elif k.endswith("_cron"):
                 clean = validate_cron(clean)
+            elif k == IGNORED_INSTRUMENTS_KEY:
+                try:
+                    parsed_ign = json.loads(clean or "[]")
+                except json.JSONDecodeError as exc:
+                    raise ValueError("Setting 'ignored_instruments' must be a JSON array.") from exc
+                if not isinstance(parsed_ign, list):
+                    raise ValueError("Setting 'ignored_instruments' must be a JSON array.")
+                clean = json.dumps(parsed_ign)
             else:
                 days = int(clean)
                 if days < 1 or days > 3650:

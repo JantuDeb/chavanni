@@ -41,6 +41,7 @@ export interface SettingsPageProps {
   onDeleteSecret: (name: string) => Promise<void>;
   onUpdateSchedule: (jobName: string, enabled: boolean, cron: string) => Promise<void>;
   onRunJob: (jobName: string) => Promise<void>;
+  onRestoreIgnoredInstrument: (instrumentId: number) => Promise<void>;
   onRunBackup: () => Promise<void>;
   onResetNotes: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -93,6 +94,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onDeleteSecret,
   onUpdateSchedule,
   onRunJob,
+  onRestoreIgnoredInstrument,
   onRunBackup,
   onResetNotes,
   onRefresh,
@@ -1145,6 +1147,80 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+
+          <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-4 space-y-3">
+            <div>
+              <h2 className="text-[15px] font-semibold">
+                Ignored Instruments (Skipped on Future Imports)
+              </h2>
+              <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
+                Holdings removed with &ldquo;Ignore in future CAS / broker imports&rdquo; are
+                automatically skipped when uploading new statements. Restore one here to import it
+                again.
+              </p>
+            </div>
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+              <table className="cv-ledger-table">
+                <thead>
+                  <tr>
+                    <th>Instrument</th>
+                    <th>ISIN / Ticker</th>
+                    <th>Kind</th>
+                    <th>Ignored at</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!summary?.ignored_instruments?.length ? (
+                    <tr>
+                      <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                        No ignored instruments. Removing a holding from Holdings lets you ignore it
+                        on future imports.
+                      </td>
+                    </tr>
+                  ) : (
+                    summary.ignored_instruments.map((inst) => (
+                      <tr key={inst.instrument_id}>
+                        <td className="font-semibold">{inst.name}</td>
+                        <td className="font-mono-code text-[12px]">
+                          {inst.isin || inst.ticker || inst.amfi_code || "—"}
+                        </td>
+                        <td>{inst.kind}</td>
+                        <td className="font-mono-code text-[12px]">
+                          {inst.ignored_at ? inst.ignored_at.slice(0, 10) : "—"}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                await onRestoreIgnoredInstrument(inst.instrument_id);
+                                setStatusMsg(
+                                  `Restored '${inst.name}' — future statements will import it again.`
+                                );
+                              } catch (err) {
+                                setErrMsg(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Failed to restore instrument"
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Restore</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

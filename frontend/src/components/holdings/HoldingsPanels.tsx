@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { AlertTriangle, Pencil, Search, Trash2 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
@@ -9,20 +9,55 @@ type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 type PanDto = components["schemas"]["PanDto"];
 type InstrumentSearchDto = components["schemas"]["InstrumentSearchDto"];
 
+export interface EventEditPayload {
+  event_type: string;
+  trade_date: string;
+  quantity: string;
+  price: string;
+  amount: string;
+  fees: string;
+}
+
+const EDIT_EVENT_TYPES = [
+  "OPENING_LOT",
+  "BUY",
+  "SELL",
+  "SWITCH_IN",
+  "SWITCH_OUT",
+  "REDEMPTION",
+  "DIVIDEND",
+  "DIVIDEND_REINVEST",
+  "INTEREST",
+  "CONTRIBUTION",
+  "WITHDRAWAL",
+  "TRANSFER_IN",
+  "TRANSFER_OUT",
+  "SGB_ISSUE",
+  "RSU_VEST",
+];
+
 export interface HoldingDetailPanelProps {
   detail: HoldingDetailResponse | null;
+  selectedPan?: string;
   privacy: boolean;
   themeKey: string;
   onClose: () => void;
   onAddCorporateAction: (payload: Record<string, unknown>) => Promise<void>;
+  onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
+  onDeleteEvent: (eventId: number) => Promise<void>;
+  onRemoveInstrument: (instrumentId: number, ignoreFutureImports: boolean) => Promise<void>;
 }
 
 export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   detail,
+  selectedPan,
   privacy,
   themeKey,
   onClose,
   onAddCorporateAction,
+  onEditEvent,
+  onDeleteEvent,
+  onRemoveInstrument,
 }) => {
   const [caFormOpen, setCaFormOpen] = useState(false);
   const [caError, setCaError] = useState<string | null>(null);
@@ -32,6 +67,29 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     ratio_num: "2",
     ratio_den: "1",
   });
+
+  const [editingEvId, setEditingEvId] = useState<number | null>(null);
+  const [evDraft, setEvDraft] = useState<EventEditPayload>({
+    event_type: "BUY",
+    trade_date: "",
+    quantity: "",
+    price: "",
+    amount: "",
+    fees: "0",
+  });
+  const [confirmDeleteEvId, setConfirmDeleteEvId] = useState<number | null>(null);
+  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  const [ignoreOnImport, setIgnoreOnImport] = useState(true);
+  const [mutBusy, setMutBusy] = useState(false);
+  const [mutErr, setMutErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingEvId(null);
+    setConfirmDeleteEvId(null);
+    setRemoveConfirmOpen(false);
+    setIgnoreOnImport(true);
+    setMutErr(null);
+  }, [detail?.holding.instrument_id]);
 
   const detailPriceOption = useMemo(() => {
     const hist = detail?.price_history || [];
@@ -247,8 +305,109 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <h4 className="font-semibold">Recent events ({detail.events.length})</h4>
-            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-x-auto">
+            <h4 className="font-semibold">Transactions ({detail.events.length})</h4>
+            {mutErr && (
+              <div className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+                {mutErr}
+              </div>
+            )}
+
+            {editingEvId !== null && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setMutBusy(true);
+                  setMutErr(null);
+                  try {
+                    await onEditEvent(editingEvId, evDraft);
+                    setEditingEvId(null);
+                  } catch (err) {
+                    setMutErr(err instanceof Error ? err.message : "Failed to update transaction");
+                  } finally {
+                    setMutBusy(false);
+                  }
+                }}
+                className="p-2.5 rounded-[4px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] space-y-2 text-[12px]"
+              >
+                <div className="font-semibold">Edit transaction #{editingEvId}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="Edit event type"
+                    value={evDraft.event_type}
+                    onChange={(e) => setEvDraft({ ...evDraft, event_type: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  >
+                    {EDIT_EVENT_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Edit trade date"
+                    type="date"
+                    required
+                    value={evDraft.trade_date}
+                    onChange={(e) => setEvDraft({ ...evDraft, trade_date: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  />
+                  <input
+                    aria-label="Edit quantity"
+                    type="text"
+                    required
+                    placeholder="Units"
+                    value={evDraft.quantity}
+                    onChange={(e) => setEvDraft({ ...evDraft, quantity: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  />
+                  <input
+                    aria-label="Edit price"
+                    type="text"
+                    required
+                    placeholder="Price"
+                    value={evDraft.price}
+                    onChange={(e) => setEvDraft({ ...evDraft, price: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  />
+                  <input
+                    aria-label="Edit amount"
+                    type="text"
+                    required
+                    placeholder="Amount"
+                    value={evDraft.amount}
+                    onChange={(e) => setEvDraft({ ...evDraft, amount: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  />
+                  <input
+                    aria-label="Edit fees"
+                    type="text"
+                    required
+                    placeholder="Fees"
+                    value={evDraft.fees}
+                    onChange={(e) => setEvDraft({ ...evDraft, fees: e.target.value })}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={mutBusy}
+                    className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+                  >
+                    {mutBusy ? "Saving…" : "Save changes"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingEvId(null)}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="border border-[var(--cv-rule)] rounded-[4px] overflow-auto max-h-[300px]">
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -256,13 +415,14 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                     <th>Type</th>
                     <th className="num">Qty</th>
                     <th className="num">Amount</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.events.slice(0, 15).map((ev) => (
+                  {detail.events.map((ev) => (
                     <tr key={ev.id}>
                       <td className="font-mono-code text-[11px]">{ev.trade_date}</td>
-                      <td>{ev.event_type}</td>
+                      <td className="text-[11px]">{ev.event_type}</td>
                       <td className="num">
                         {Number.isFinite(Number(ev.quantity))
                           ? Number(ev.quantity).toFixed(3)
@@ -271,11 +431,146 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                       <td className="num">
                         <Money value={ev.amount} privacy={privacy} decimals={2} />
                       </td>
+                      <td>
+                        {confirmDeleteEvId === ev.id ? (
+                          <span className="inline-flex items-center gap-1 text-[11px]">
+                            <button
+                              type="button"
+                              disabled={mutBusy}
+                              onClick={async () => {
+                                setMutBusy(true);
+                                setMutErr(null);
+                                try {
+                                  await onDeleteEvent(ev.id);
+                                  setConfirmDeleteEvId(null);
+                                } catch (err) {
+                                  setMutErr(
+                                    err instanceof Error ? err.message : "Failed to delete event"
+                                  );
+                                } finally {
+                                  setMutBusy(false);
+                                }
+                              }}
+                              className="px-1.5 py-0.5 rounded-[3px] bg-[var(--cv-error)] text-white font-semibold"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEvId(null)}
+                              className="text-[var(--cv-ink-muted)] hover:underline"
+                            >
+                              No
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Edit transaction ${ev.id}`}
+                              title="Edit transaction"
+                              onClick={() => {
+                                setConfirmDeleteEvId(null);
+                                setEditingEvId(ev.id);
+                                setEvDraft({
+                                  event_type: ev.event_type,
+                                  trade_date: ev.trade_date,
+                                  quantity: ev.quantity,
+                                  price: ev.price,
+                                  amount: ev.amount,
+                                  fees: ev.fees,
+                                });
+                              }}
+                              className="text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete transaction ${ev.id}`}
+                              title="Delete transaction"
+                              onClick={() => {
+                                setEditingEvId(null);
+                                setConfirmDeleteEvId(ev.id);
+                              }}
+                              className="text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* Remove entire instrument */}
+          <div className="pt-2 border-t border-[var(--cv-rule)] space-y-2">
+            {!removeConfirmOpen ? (
+              <button
+                type="button"
+                onClick={() => setRemoveConfirmOpen(true)}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[var(--cv-loss)] text-[var(--cv-loss)] text-[12px] font-semibold hover:bg-[var(--cv-loss-soft)]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove holding &amp; all transactions</span>
+              </button>
+            ) : (
+              <div className="p-2.5 rounded-[4px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[12px]">
+                <div className="font-semibold flex items-center gap-1.5 text-[var(--cv-loss)]">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Remove all {detail.events.length} transaction
+                    {detail.events.length === 1 ? "" : "s"} for {detail.holding.name}?
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--cv-ink-muted)]">
+                  Clears this holding{selectedPan ? ` (PAN ${selectedPan})` : ""} from calculations
+                  and reconciliation snapshots using append-only REVERSAL records.
+                </p>
+                <label className="flex items-center gap-1.5 text-[11px]">
+                  <input
+                    type="checkbox"
+                    checked={ignoreOnImport}
+                    onChange={(e) => setIgnoreOnImport(e.target.checked)}
+                  />
+                  <span>Ignore in future CAS / broker imports</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={mutBusy}
+                    onClick={async () => {
+                      setMutBusy(true);
+                      setMutErr(null);
+                      try {
+                        await onRemoveInstrument(detail.holding.instrument_id, ignoreOnImport);
+                        setRemoveConfirmOpen(false);
+                      } catch (err) {
+                        setMutErr(
+                          err instanceof Error ? err.message : "Failed to remove holding"
+                        );
+                      } finally {
+                        setMutBusy(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
+                  >
+                    {mutBusy ? "Removing…" : `Remove all ${detail.events.length}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveConfirmOpen(false)}
+                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,7 +1,11 @@
 import { RefreshCw } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "./api/schema";
-import { HoldingDetailPanel, ManualEventPanel } from "./components/holdings/HoldingsPanels";
+import {
+  HoldingDetailPanel,
+  ManualEventPanel,
+  type EventEditPayload,
+} from "./components/holdings/HoldingsPanels";
 import { AppShell, type NavTab, type ThemeMode } from "./components/shell/AppShell";
 import { AuthScreen } from "./pages/AuthScreen";
 import { HoldingsPage } from "./pages/HoldingsPage";
@@ -202,12 +206,10 @@ export const App: React.FC = () => {
         tabKeyRef.current[targetTab] ===
           (targetTab === "overview"
             ? `${epoch}|${qs}|${selectedPeriod}`
-            : targetTab === "holdings" || targetTab === "overlap"
+            : targetTab === "holdings" || targetTab === "overlap" || targetTab === "reconcile"
             ? `${epoch}|${qs}`
             : targetTab === "tax"
-            ? `${epoch}|${selectedPan}|${provisionalFy}`
-            : targetTab === "reconcile"
-            ? `${epoch}|${selectedPan}`
+            ? `${epoch}|${qs}|${provisionalFy}`
             : `${epoch}`)
       ) {
         return;
@@ -240,12 +242,10 @@ export const App: React.FC = () => {
           const tabSig =
             targetTab === "overview"
               ? `${epoch}|${qs}|${selectedPeriod}`
-              : targetTab === "holdings" || targetTab === "overlap"
+              : targetTab === "holdings" || targetTab === "overlap" || targetTab === "reconcile"
               ? `${epoch}|${qs}`
               : targetTab === "tax"
-              ? `${epoch}|${selectedPan}|${fyToUse}`
-              : targetTab === "reconcile"
-              ? `${epoch}|${selectedPan}`
+              ? `${epoch}|${qs}|${fyToUse}`
               : `${epoch}`;
 
           if (tabKeyRef.current[targetTab] !== tabSig) {
@@ -269,10 +269,14 @@ export const App: React.FC = () => {
               setLots(ltList);
               setEvents(evList);
             } else if (targetTab === "tax") {
+              const bucketQs =
+                selectedBucket && selectedBucket !== "all"
+                  ? `&bucket=${encodeURIComponent(selectedBucket)}`
+                  : "";
               const incPromise = apiJson<IncomeResponse>(
                 `/api/income?fy=${encodeURIComponent(fyToUse)}${
                   selectedPan ? `&pan=${encodeURIComponent(selectedPan)}` : ""
-                }`,
+                }${bucketQs}`,
                 reqInit
               );
               if (selectedPan && fyToUse) {
@@ -281,13 +285,13 @@ export const App: React.FC = () => {
                   apiJson<GainsResponse>(
                     `/api/gains?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(
                       selectedPan
-                    )}`,
+                    )}${bucketQs}`,
                     reqInit
                   ),
                   apiJson<TaxHarvestResponse>(
                     `/api/gains/harvest?fy=${encodeURIComponent(fyToUse)}&pan=${encodeURIComponent(
                       selectedPan
-                    )}`,
+                    )}${bucketQs}`,
                     reqInit
                   ),
                 ]);
@@ -312,7 +316,7 @@ export const App: React.FC = () => {
               setJobs(jobList);
             } else if (targetTab === "reconcile") {
               const rec = await apiJson<ReconcileRowDto[]>(
-                `/api/reconcile${selectedPan ? `?pan=${encodeURIComponent(selectedPan)}` : ""}`,
+                `/api/reconcile${qs ? `?${qs}` : ""}`,
                 reqInit
               );
               if (signal?.aborted) return;
@@ -391,6 +395,57 @@ export const App: React.FC = () => {
     return () => ac.abort();
   }, [auth, selectedInstrumentId, selectedPan, dataEpoch]);
 
+  const handleEditEvent = useCallback(
+    async (eventId: number, payload: EventEditPayload) => {
+      await apiJson(`/api/events/${eventId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      await refreshData();
+    },
+    [refreshData]
+  );
+
+  const handleDeleteEvent = useCallback(
+    async (eventId: number) => {
+      await apiJson(`/api/events/${eventId}`, { method: "DELETE" });
+      await refreshData();
+    },
+    [refreshData]
+  );
+
+  const handleBulkDeleteEvents = useCallback(
+    async (eventIds: number[]) => {
+      await apiJson("/api/events/bulk-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_ids: eventIds }),
+      });
+      await refreshData();
+    },
+    [refreshData]
+  );
+
+  const handleRemoveInstrument = useCallback(
+    async (instrumentId: number, ignoreFutureImports: boolean) => {
+      await apiJson(`/api/instruments/${instrumentId}/remove`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pan: selectedPan || null,
+          ignore_future_imports: ignoreFutureImports,
+          clear_snapshots: true,
+        }),
+      });
+      if (selectedInstrumentId === instrumentId) {
+        setSelectedInstrumentId(null);
+      }
+      await refreshData();
+    },
+    [refreshData, selectedInstrumentId, selectedPan]
+  );
+
   if (auth === null) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[14px]">
@@ -430,6 +485,7 @@ export const App: React.FC = () => {
     ) : tab === "holdings" && holdingDetail !== null ? (
       <HoldingDetailPanel
         detail={holdingDetail}
+        selectedPan={selectedPan}
         privacy={privacy}
         themeKey={resolvedTheme}
         onClose={() => setSelectedInstrumentId(null)}
@@ -441,6 +497,9 @@ export const App: React.FC = () => {
           });
           await refreshData();
         }}
+        onEditEvent={handleEditEvent}
+        onDeleteEvent={handleDeleteEvent}
+        onRemoveInstrument={handleRemoveInstrument}
       />
     ) : undefined;
 
@@ -574,6 +633,10 @@ export const App: React.FC = () => {
                 setManualPanelOpen(false);
                 setTab("inbox");
               }}
+              onEditEvent={handleEditEvent}
+              onDeleteEvent={handleDeleteEvent}
+              onBulkDeleteEvents={handleBulkDeleteEvents}
+              onRemoveInstrument={handleRemoveInstrument}
             />
           )}
 
@@ -734,6 +797,12 @@ export const App: React.FC = () => {
           }}
           onRunJob={async (jobName) => {
             await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
+            await refreshData();
+          }}
+          onRestoreIgnoredInstrument={async (instrumentId) => {
+            await apiJson(`/api/settings/ignored-instruments/${instrumentId}`, {
+              method: "DELETE",
+            });
             await refreshData();
           }}
           onRunBackup={async () => {

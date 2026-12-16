@@ -242,6 +242,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Single Event */
+        delete: operations["remove_single_event_api_events__event_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Event */
+        patch: operations["patch_event_api_events__event_id__patch"];
+        trace?: never;
+    };
+    "/api/events/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk Remove Events */
+        post: operations["bulk_remove_events_api_events_bulk_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Instrument */
+        post: operations["remove_instrument_api_instruments__instrument_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reconcile": {
         parameters: {
             query?: never;
@@ -543,6 +595,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ignored-instruments/{instrument_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Restore Ignored Instrument */
+        delete: operations["restore_ignored_instrument_api_settings_ignored_instruments__instrument_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -860,6 +929,21 @@ export interface components {
             /** Pct */
             pct: string;
         };
+        /** BulkDeleteEventsRequest */
+        BulkDeleteEventsRequest: {
+            /** Event Ids */
+            event_ids: number[];
+            /**
+             * Reason
+             * @default Deleted by user
+             */
+            reason: string;
+        };
+        /** BulkDeleteEventsResponse */
+        BulkDeleteEventsResponse: {
+            /** Reversed Events */
+            reversed_events: number;
+        };
         /** CommitImportRequest */
         CommitImportRequest: {
             /** Preview Token */
@@ -955,6 +1039,24 @@ export interface components {
             /** Amount */
             amount: string;
             /** Fees */
+            fees: string;
+        };
+        /** EventUpdateRequest */
+        EventUpdateRequest: {
+            /** Event Type */
+            event_type: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Fees
+             * @default 0
+             */
             fees: string;
         };
         /** FreshnessChipDto */
@@ -1118,6 +1220,23 @@ export interface components {
             owner_pans: string[];
             /** Scheme Basis */
             scheme_basis: string;
+        };
+        /** IgnoredInstrumentDto */
+        IgnoredInstrumentDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Isin */
+            isin?: string | null;
+            /** Amfi Code */
+            amfi_code?: string | null;
+            /** Ticker */
+            ticker?: string | null;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Ignored At */
+            ignored_at: string;
         };
         /** ImportCommitResponse */
         ImportCommitResponse: {
@@ -1758,6 +1877,34 @@ export interface components {
              */
             label: string;
         };
+        /** RemoveInstrumentRequest */
+        RemoveInstrumentRequest: {
+            /** Pan */
+            pan?: string | null;
+            /**
+             * Ignore Future Imports
+             * @default true
+             */
+            ignore_future_imports: boolean;
+            /**
+             * Clear Snapshots
+             * @default true
+             */
+            clear_snapshots: boolean;
+        };
+        /** RemoveInstrumentResponse */
+        RemoveInstrumentResponse: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Reversed Events */
+            reversed_events: number;
+            /** Cleared Snapshots */
+            cleared_snapshots: number;
+            /** Ignored */
+            ignored: boolean;
+        };
         /** RiskNoteDto */
         RiskNoteDto: {
             /** Note Key */
@@ -1838,6 +1985,8 @@ export interface components {
             backups: components["schemas"]["BackupFileDto"][];
             /** Scheduled Jobs */
             scheduled_jobs?: components["schemas"]["ScheduledJobDto"][];
+            /** Ignored Instruments */
+            ignored_instruments?: components["schemas"]["IgnoredInstrumentDto"][];
         };
         /** TaxHarvestResponse */
         TaxHarvestResponse: {
@@ -2346,10 +2495,145 @@ export interface operations {
             };
         };
     };
+    remove_single_event_api_events__event_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_event_api_events__event_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentEventDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_remove_events_api_events_bulk_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDeleteEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_instrument_api_instruments__instrument_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveInstrumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveInstrumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_reconcile_api_reconcile_get: {
         parameters: {
             query?: {
                 pan?: string | null;
+                bucket?: string;
             };
             header?: never;
             path?: never;
@@ -2382,6 +2666,7 @@ export interface operations {
             query: {
                 fy?: string;
                 pan: string;
+                bucket?: string;
             };
             header?: never;
             path?: never;
@@ -2446,6 +2731,7 @@ export interface operations {
             query: {
                 fy?: string;
                 pan: string;
+                bucket?: string;
             };
             header?: never;
             path?: never;
@@ -2789,6 +3075,7 @@ export interface operations {
             query?: {
                 fy?: string;
                 pan?: string | null;
+                bucket?: string;
             };
             header?: never;
             path?: never;
@@ -2895,6 +3182,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSummaryResponse"];
+                };
+            };
+        };
+    };
+    restore_ignored_instrument_api_settings_ignored_instruments__instrument_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

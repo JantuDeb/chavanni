@@ -64,10 +64,11 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
 ];
 
 const BUCKETS = [
-  { id: "all", label: "All buckets" },
-  { id: "mutual_funds", label: "Mutual Funds" },
-  { id: "equity", label: "Indian Stocks & ETFs" },
-  { id: "fixed_gold", label: "SGB, EPF & PPF" },
+  { id: "all", label: "All" },
+  { id: "mutual_funds", label: "MFs" },
+  { id: "stocks", label: "Stocks" },
+  { id: "etfs", label: "ETFs" },
+  { id: "fixed_gold", label: "Fixed/Gold" },
 ];
 
 const PERIODS = ["1M", "6M", "1Y", "FY", "CY", "ALL"];
@@ -162,18 +163,27 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             <span className="text-[var(--cv-ink-muted)] hidden sm:inline">▸</span>
 
-            <select
-              aria-label="Asset bucket"
-              value={selectedBucket}
-              onChange={(e) => onSelectBucket(e.target.value)}
-              className="text-[13px] px-2 py-1 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink)] hidden sm:block"
+            <div
+              className="inline-flex items-center border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface)] p-0.5 shrink-0"
+              role="group"
+              aria-label="Asset type"
             >
               {BUCKETS.map((b) => (
-                <option key={b.id} value={b.id}>
+                <button
+                  key={b.id}
+                  type="button"
+                  aria-pressed={selectedBucket === b.id}
+                  onClick={() => onSelectBucket(b.id)}
+                  className={`px-2 py-0.5 text-[12px] rounded-[3px] whitespace-nowrap ${
+                    selectedBucket === b.id
+                      ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                      : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                  }`}
+                >
                   {b.label}
-                </option>
+                </button>
               ))}
-            </select>
+            </div>
 
             <div
               className="hidden lg:inline-flex items-center border border-[var(--cv-rule)] rounded-[4px] bg-[var(--cv-surface)] p-0.5 ml-1"

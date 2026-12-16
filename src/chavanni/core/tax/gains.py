@@ -150,6 +150,8 @@ def realized_gains(
     fy: str,
     pan: str,
     replay: ReplayResult | None = None,
+    *,
+    bucket: str | None = None,
 ) -> GainsReport:
     """Compute per-PAN realized FIFO capital gains for an Indian financial year."""
     fy_start, fy_end = fy_bounds(fy)
@@ -166,6 +168,8 @@ def realized_gains(
             continue
 
         inst = ledger.instruments[m.instrument_id]
+        if not inst.matches_bucket(bucket):
+            continue
         acc = ledger.accounts[m.account_id]
         basis = scheme_basis_on(ledger, m.instrument_id, m.sell_date)
 
@@ -360,12 +364,14 @@ def tax_harvesting(
     fy: str,
     pan: str,
     replay: ReplayResult | None = None,
+    *,
+    bucket: str | None = None,
 ) -> TaxHarvestReport:
     """Identify LTCG exemption harvest candidates and tax-loss harvesting lots."""
     _, fy_end = fy_bounds(fy)
     eval_date = min(ledger.as_of, fy_end)
     rep = replay if (replay is not None and eval_date == ledger.as_of) else replay_lots(ledger, as_of=eval_date)
-    gains = realized_gains(ledger, fy, pan, replay=rep)
+    gains = realized_gains(ledger, fy, pan, replay=rep, bucket=bucket)
 
     gain_candidates: list[HarvestCandidate] = []
     loss_candidates: list[HarvestCandidate] = []
@@ -374,6 +380,8 @@ def tax_harvesting(
         if lot.owner_pan != pan or lot.remaining_units <= ZERO:
             continue
         inst = ledger.instruments[lot.instrument_id]
+        if not inst.matches_bucket(bucket):
+            continue
         basis = scheme_basis_on(ledger, lot.instrument_id, eval_date)
         if basis != "equity_oriented":
             continue

@@ -60,6 +60,22 @@ class Instrument:
             return "equity"
         return "fixed_gold"
 
+    def matches_bucket(self, bucket: str | None) -> bool:
+        """Match either fine-grained asset filters (stocks/etfs/mutual_funds) or broad buckets."""
+        if not bucket or bucket == "all":
+            return True
+        if bucket == "mutual_funds":
+            return self.kind == "mutual_fund"
+        if bucket == "stocks":
+            return self.kind == "equity"
+        if bucket == "etfs":
+            return self.kind == "etf"
+        if bucket == "equity":
+            return self.kind in ("equity", "etf")
+        if bucket == "fixed_gold":
+            return self.kind not in ("mutual_fund", "equity", "etf")
+        return self.bucket == bucket
+
 
 @dataclass(frozen=True, slots=True)
 class LedgerEvent:

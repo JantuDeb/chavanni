@@ -88,7 +88,13 @@ def _q2(v: Decimal) -> Decimal:
     return v.quantize(Decimal("0.01"))
 
 
-def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> IncomeReport:
+def compute_income(
+    ledger: Ledger,
+    fy: str,
+    *,
+    pan: str | None = None,
+    bucket: str | None = None,
+) -> IncomeReport:
     """Aggregate dividends, SGB coupons, and EPF/PPF interest for an Indian FY."""
     fy_start, fy_end = fy_bounds(fy)
     rep = replay_lots(ledger)
@@ -123,6 +129,8 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
         if pan and acc.owner_pan != pan:
             continue
         inst = ledger.instruments[ev.instrument_id]
+        if not inst.matches_bucket(bucket):
+            continue
         if ev.amount <= ZERO:
             continue
         amt = _q2(ev.amount)
@@ -130,13 +138,13 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
         if ev.event_type in ("DIVIDEND", "DIVIDEND_REINVEST"):
             tax_amt = amt
             ex_amt = ZERO
-            bucket = "taxable_ifos"
+            tax_bucket = "taxable_ifos"
             tot_div += tax_amt
             month_buckets[(ev.trade_date.year, ev.trade_date.month)]["div"] += tax_amt
         elif inst.kind == "ppf":
             tax_amt = ZERO
             ex_amt = amt
-            bucket = "exempt"
+            tax_bucket = "exempt"
             tot_ex_int += ex_amt
             month_buckets[(ev.trade_date.year, ev.trade_date.month)]["ex_int"] += ex_amt
         elif inst.kind == "epf":
@@ -149,7 +157,7 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
                 ratio = epf_taxable_ratio.get((ev.account_id, ev.instrument_id), ZERO)
             tax_amt = _q2(amt * ratio)
             ex_amt = amt - tax_amt
-            bucket = "epf_split" if tax_amt > ZERO else "exempt"
+            tax_bucket = "epf_split" if tax_amt > ZERO else "exempt"
             tot_tax_int += tax_amt
             tot_ex_int += ex_amt
             month_buckets[(ev.trade_date.year, ev.trade_date.month)]["tax_int"] += tax_amt
@@ -158,7 +166,7 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
             # SGB 2.5% coupon and other taxable interest
             tax_amt = amt
             ex_amt = ZERO
-            bucket = "taxable_ifos"
+            tax_bucket = "taxable_ifos"
             tot_tax_int += tax_amt
             month_buckets[(ev.trade_date.year, ev.trade_date.month)]["tax_int"] += tax_amt
 
@@ -176,7 +184,7 @@ def compute_income(ledger: Ledger, fy: str, *, pan: str | None = None) -> Income
                 amount=amt,
                 taxable_amount=tax_amt,
                 exempt_amount=ex_amt,
-                tax_bucket=bucket,
+                tax_bucket=tax_bucket,
             )
         )
 

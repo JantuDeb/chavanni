@@ -27,6 +27,7 @@ from chavanni.core.ingest.parsers.cas_pdf import normalize_folio, parse_cas_pdf
 from chavanni.core.ingest.parsers.cdsl_dpc9 import parse_cdsl_csv, parse_cdsl_dpc9
 from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
+from chavanni.core.ledger.mutations import list_ignored_instruments, match_ignored_instrument
 from chavanni.core.secrets import get_secret, list_secret_names
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
@@ -286,6 +287,33 @@ def _active_events_for_dedup(
     ).fetchall()
 
 
+def _user_suppressed_count_for_dedup(
+    conn: sqlite3.Connection,
+    source_kind: str,
+    account_id: int,
+    dedup_key: str,
+) -> int:
+    """Count imported events reversed explicitly by user edit/deletion (not batch import reversal)."""
+    row = conn.execute(
+        """
+        SELECT count(*) FROM ledger_events le
+        WHERE le.source_kind = ? AND le.account_id = ? AND le.dedup_key = ?
+          AND le.event_type != 'REVERSAL'
+          AND EXISTS (
+              SELECT 1 FROM ledger_events rev
+              WHERE rev.event_type = 'REVERSAL'
+                AND rev.related_event_id = le.id
+                AND (
+                    json_extract(rev.detail, '$.user_deleted') = 1
+                    OR json_extract(rev.detail, '$.user_edited') = 1
+                )
+          )
+        """,
+        (source_kind, account_id, dedup_key),
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
 def _find_same_day_conflict(
     conn: sqlite3.Connection,
     account_id: int,
@@ -413,6 +441,10 @@ def preview_import(
 
     diff_events: list[DiffEvent] = []
     dedup_cache: dict[tuple[str, int, str], list[sqlite3.Row]] = {}
+    suppressed_cache: dict[tuple[str, int, str], int] = {}
+    ignored_list = list_ignored_instruments(conn)
+    ignored_ev_counts: dict[str, int] = {}
+    ignored_inst_keys: set[str] = set()
 
     for row_idx, ev in enumerate(parsed.events):
         acc = acc_by_key[ev.account_key]
@@ -451,6 +483,41 @@ def preview_import(
         conflicting_id: int | None = None
         inst_row = _find_existing_instrument(conn, inst)
 
+        ignored_hit = match_ignored_instrument(
+            ignored_list,
+            existing_instrument_id=int(inst_row["id"]) if inst_row is not None else None,
+            isin=inst.isin,
+            amfi_code=inst.amfi_code,
+            ticker=inst.ticker,
+            kind=inst.kind,
+        )
+        if ignored_hit is not None:
+            ignored_inst_keys.add(ev.instrument_key)
+            ignored_ev_counts[inst.name] = ignored_ev_counts.get(inst.name, 0) + 1
+            diff_events.append(
+                DiffEvent(
+                    status="duplicate",
+                    reason="Ignored instrument (manage in Settings → System & Backups)",
+                    account_key=ev.account_key,
+                    account_label=acc_label,
+                    instrument_key=ev.instrument_key,
+                    instrument_name=inst.name,
+                    isin=inst.isin,
+                    event_type=ev.event_type,
+                    trade_date=ev.trade_date,
+                    quantity=ev.quantity,
+                    price=ev.price,
+                    amount=ev.amount,
+                    fees=ev.fees,
+                    dedup_key=ev.dedup_key,
+                    occurrence_index=ev.occurrence_index,
+                    event=ev,
+                    row_index=row_idx,
+                    conflicting_event_id=None,
+                )
+            )
+            continue
+
         if acc_id is not None:
             ckey = (parsed.source_kind, acc_id, ev.dedup_key)
             if ckey not in dedup_cache:
@@ -461,6 +528,14 @@ def preview_import(
             if ev.occurrence_index < len(active_matches):
                 status = "duplicate"
                 reason = f"Matches existing ledger event #{active_matches[ev.occurrence_index]['id']}"
+            else:
+                if ckey not in suppressed_cache:
+                    suppressed_cache[ckey] = _user_suppressed_count_for_dedup(
+                        conn, parsed.source_kind, acc_id, ev.dedup_key
+                    )
+                if ev.occurrence_index < len(active_matches) + suppressed_cache[ckey]:
+                    status = "duplicate"
+                    reason = "Previously deleted or edited by user"
 
         is_opening_only = bool(
             ev.detail.get("opening_balance_only") or ev.detail.get("demat_opening_balance")
@@ -573,6 +648,42 @@ def preview_import(
             )
         )
 
+    filtered_snapshots = []
+    ignored_snap_count = 0
+    ignored_snap_names: set[str] = set()
+    for snap in parsed.snapshots:
+        snap_inst = parsed.instruments.get(snap.instrument_key)
+        if snap.instrument_key in ignored_inst_keys:
+            ignored_snap_count += 1
+            if snap_inst:
+                ignored_snap_names.add(snap_inst.name)
+            continue
+        if ignored_list and snap_inst is not None:
+            snap_inst_row = _find_existing_instrument(conn, snap_inst)
+            if (
+                match_ignored_instrument(
+                    ignored_list,
+                    existing_instrument_id=int(snap_inst_row["id"]) if snap_inst_row is not None else None,
+                    isin=snap_inst.isin,
+                    amfi_code=snap_inst.amfi_code,
+                    ticker=snap_inst.ticker,
+                    kind=snap_inst.kind,
+                )
+                is not None
+            ):
+                ignored_snap_count += 1
+                ignored_snap_names.add(snap_inst.name)
+                continue
+        filtered_snapshots.append(snap)
+
+    if ignored_ev_counts or ignored_snap_count:
+        tot_ev = sum(ignored_ev_counts.values())
+        names = sorted(set(ignored_ev_counts.keys()) | ignored_snap_names)
+        warnings.append(
+            f"Skipped {tot_ev} event(s) and {ignored_snap_count} snapshot(s) for ignored instrument(s): "
+            f"{', '.join(names)} (manage in Settings → System & Backups)."
+        )
+
     return ImportPreview(
         file_sha256=file_sha,
         filename=filename,
@@ -584,7 +695,7 @@ def preview_import(
         instruments=parsed.instruments,
         unconfirmed_accounts=unconfirmed,
         diff_events=diff_events,
-        snapshots=parsed.snapshots,
+        snapshots=filtered_snapshots,
         warnings=warnings,
     )
 
@@ -968,6 +1079,8 @@ def commit_import(
             if ckey not in active_count_cache:
                 active_count_cache[ckey] = len(
                     _active_events_for_dedup(conn, preview.source_kind, acc_id, ev.dedup_key)
+                ) + _user_suppressed_count_for_dedup(
+                    conn, preview.source_kind, acc_id, ev.dedup_key
                 )
             if action != "keep_both" and ev.occurrence_index < active_count_cache[ckey]:
                 skipped_dups += 1

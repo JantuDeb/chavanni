@@ -606,6 +606,48 @@ class ScheduleUpdateRequest(BaseModel):
     cron: str
 
 
+class EventUpdateRequest(BaseModel):
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str = "0"
+
+
+class BulkDeleteEventsRequest(BaseModel):
+    event_ids: list[int]
+    reason: str = "Deleted by user"
+
+
+class BulkDeleteEventsResponse(BaseModel):
+    reversed_events: int
+
+
+class RemoveInstrumentRequest(BaseModel):
+    pan: str | None = None
+    ignore_future_imports: bool = True
+    clear_snapshots: bool = True
+
+
+class RemoveInstrumentResponse(BaseModel):
+    instrument_id: int
+    instrument_name: str
+    reversed_events: int
+    cleared_snapshots: int
+    ignored: bool
+
+
+class IgnoredInstrumentDto(BaseModel):
+    instrument_id: int
+    isin: str | None = None
+    amfi_code: str | None = None
+    ticker: str | None = None
+    kind: str
+    name: str
+    ignored_at: str
+
+
 class SettingsSummaryResponse(BaseModel):
     db_path: str
     schema_version: int
@@ -618,6 +660,7 @@ class SettingsSummaryResponse(BaseModel):
     dismissed_notes_count: int
     backups: list[BackupFileDto]
     scheduled_jobs: list[ScheduledJobDto] = Field(default_factory=list)
+    ignored_instruments: list[IgnoredInstrumentDto] = Field(default_factory=list)
 
 
 class PreferencesUpdateRequest(BaseModel):
