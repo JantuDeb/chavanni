@@ -4,6 +4,18 @@
 
 > **Scope:** Chavanni is an end-of-day tracking and tax-worksheet workbench. It intentionally does not fetch emails, connect broker OAuth, execute trades, stream intraday ticks, or file tax returns.
 
+## Showcase
+
+![Chavanni demo walkthrough](docs/assets/demo.gif)
+
+| Overview | Holdings & Lot Detail |
+| --- | --- |
+| ![Overview](docs/assets/overview.png) | ![Holdings](docs/assets/holdings.png) |
+
+| Overlap & Look-Through | Tax & Schedule 112A (Dark Theme) |
+| --- | --- |
+| ![Overlap and Risk](docs/assets/overlap.png) | ![Tax and Schedule 112A](docs/assets/tax-dark.png) |
+
 ## Features
 
 - **Multi-PAN Family Ledger (Append-Only SQLite WAL):** Tracks holdings across family PANs (`Family` or per-PAN scope) using `Decimal` arithmetic, immutable `ledger_events` (triggers block `UPDATE`/`DELETE`; edits and deletions append `REVERSAL` rows), and dated reference tables.
@@ -21,7 +33,9 @@
 
 ## Quickstart
 
-### Local Development
+You can run Chavanni either **directly** on Linux (`uv` + `pnpm`) or with **Docker Compose** (two containers: `web` + `scheduler`).
+
+### Option 1: Direct (`uv` + `pnpm`)
 
 ```bash
 uv sync --python 3.12
@@ -31,7 +45,7 @@ pnpm --dir frontend build
 uv run chavanni migrate
 ```
 
-Try immediately with realistic 2-PAN demo data:
+Try immediately with the multi-crore 2-PAN family demo portfolio:
 
 ```bash
 uv run chavanni seed-demo
@@ -41,7 +55,7 @@ CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
 
 Open `http://127.0.0.1:8765` (`CHAVANNI_COOKIE_SECURE=0` is for local plain HTTP only; keep the default `Secure` `__Host-` cookie behind HTTPS).
 
-### Docker Compose (Web + Scheduler)
+### Option 2: Docker Compose (Web + Scheduler)
 
 Run the workbench (`web`) and DB-backed IST cron scheduler (`scheduler`, configurable in Settings) sharing one image and bind mounts (`~/.local/share/chavanni` and `~/.config/chavanni`):
 
@@ -50,6 +64,8 @@ mkdir -p ~/.local/share/chavanni ~/.config/chavanni
 cp .env.example .env
 # Edit .env with your hostname (for rootless Docker/Podman bind mounts, set CHAVANNI_UID=0 and CHAVANNI_GID=0)
 docker compose up -d --build
+# Optional: seed realistic 2-PAN demo data before registering a passkey
+# docker compose exec web chavanni seed-demo
 docker compose exec web chavanni auth bootstrap
 ```
 
