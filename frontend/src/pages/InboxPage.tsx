@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   Play,
   RotateCcw,
   Upload,
@@ -14,6 +16,7 @@ import React, { useRef, useState } from "react";
 import type { components } from "../api/schema";
 import { Money } from "../components/money/Money";
 import { formatIst, lastCheckedLabel, pricesAsOfLabel } from "../lib/istDate";
+import { maskPan, panOptionLabel } from "../lib/pan";
 
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
 type ImportFileDto = components["schemas"]["ImportFileDto"];
@@ -128,6 +131,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [diffFilter, setDiffFilter] = useState<Record<string, DiffFilter>>({});
   const [panMap, setPanMap] = useState<Record<string, string>>({});
   const [customPanAccounts, setCustomPanAccounts] = useState<Record<string, boolean>>({});
+  // A PAN found in a statement (or typed) stays masked until revealed; privacy mode always masks.
+  const [revealedPanInputs, setRevealedPanInputs] = useState<Record<string, boolean>>({});
   const [accountOverrides, setAccountOverrides] = useState<Record<string, number>>({});
   const [commitResult, setCommitResult] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -864,8 +869,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                               >
                                 <option value="">Select PAN…</option>
                                 {pans.map((p) => (
-                                  <option key={p.pan} value={p.pan}>
-                                    {p.label} ({p.pan})
+                                  <option key={p.pan_id} value={p.pan}>
+                                    {panOptionLabel(p)}
                                   </option>
                                 ))}
                                 <option value="__custom__">Other PAN…</option>
@@ -873,7 +878,13 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             ) : (
                               <div className="flex items-center gap-1">
                                 <input
-                                  type="text"
+                                  type={
+                                    !privacy && revealedPanInputs[acc.account_key]
+                                      ? "text"
+                                      : "password"
+                                  }
+                                  aria-label={`PAN for ${acc.institution} ${acc.external_id}`}
+                                  autoComplete="off"
                                   value={panMap[acc.account_key] || ""}
                                   onChange={(e) =>
                                     setPanMap({
@@ -884,6 +895,38 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                   placeholder="ABCDE1234F"
                                   className="w-28 px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
                                 />
+                                {(privacy || !revealedPanInputs[acc.account_key]) &&
+                                  (panMap[acc.account_key] || "").length >= 4 && (
+                                    <span
+                                      className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]"
+                                      aria-label="PAN hidden"
+                                    >
+                                      {maskPan(panMap[acc.account_key])}
+                                    </span>
+                                  )}
+                                {!privacy && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedPanInputs((r) => ({
+                                        ...r,
+                                        [acc.account_key]: !r[acc.account_key],
+                                      }))
+                                    }
+                                    className="inline-flex items-center justify-center w-5 h-5 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)]"
+                                    aria-label={
+                                      revealedPanInputs[acc.account_key] ? "Hide PAN" : "Reveal PAN"
+                                    }
+                                    aria-pressed={!!revealedPanInputs[acc.account_key]}
+                                    title={revealedPanInputs[acc.account_key] ? "Hide PAN" : "Reveal PAN"}
+                                  >
+                                    {revealedPanInputs[acc.account_key] ? (
+                                      <EyeOff size={12} aria-hidden />
+                                    ) : (
+                                      <Eye size={12} aria-hidden />
+                                    )}
+                                  </button>
+                                )}
                                 {pans.length > 0 && (
                                   <button
                                     type="button"
@@ -933,7 +976,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                 <option value="">Auto (create or match)</option>
                                 {accounts.map((a) => (
                                   <option key={a.id} value={a.id}>
-                                    {a.institution} · {a.external_id} ({a.owner_pan || "No PAN"})
+                                    {a.institution} · {a.external_id} (
+                                    {a.owner_pan ? maskPan(a.owner_pan) : "No PAN"})
                                   </option>
                                 ))}
                               </select>

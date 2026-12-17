@@ -15,6 +15,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from threading import Lock
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import (
     Depends,
@@ -73,6 +74,8 @@ from chavanni.core.ledger.mutations import (
     remove_ignored_instrument,
     remove_instrument_events,
 )
+from chavanni.core.log_redaction import redact_pans
+from chavanni.core.pans import find_pan, pan_for_id, pan_ids
 from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import (
@@ -179,6 +182,7 @@ _PREVIEW_LOCK = Lock()
 _MAX_PREVIEW_CACHE = 128
 _MAX_IMPORT_BYTES = 50 * 1024 * 1024
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+PAN_SHAPED_RE = re.compile(r"[A-Za-z]{5}[0-9]{4}[A-Za-z]")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _ALLOWED_MANUAL_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom"})
 _ALLOWED_MANUAL_EVENTS = frozenset(
@@ -216,6 +220,90 @@ def _validate_fy_param(fy: str) -> str:
 def _safe_filename_part(val: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9_-]", "", val)
     return clean or "export"
+
+
+def _scope_pan(
+    request: Request,
+    conn: sqlite3.Connection,
+    pan_id: str | None,
+    legacy_pan: str | None,
+    *,
+    required: bool = False,
+) -> str | None:
+    """Resolve the PAN a request is scoped to, without the PAN ever having to be in the URL.
+
+    Call after the session check, so an unauthenticated caller cannot learn which PANs exist.
+    `pan_id` is the opaque id from `/api/meta`. The old `pan=<PAN>` parameter still works: a GET
+    is redirected (307) to the same URL with `pan_id` instead, so browser history, download links
+    and later log lines only see the opaque id; other methods are answered directly.
+    """
+    has_id = pan_id is not None and bool(pan_id.strip())
+    has_legacy = legacy_pan is not None and bool(legacy_pan.strip())
+    if has_id:
+        assert pan_id is not None
+        pan = pan_for_id(conn, pan_id)
+        if pan is None:
+            raise HTTPException(status_code=404, detail="Unknown PAN id.")
+        pid = pan_id.strip()
+    elif has_legacy:
+        assert legacy_pan is not None
+        found = find_pan(conn, legacy_pan)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Unknown PAN.")
+        pan, pid = found
+    else:
+        pan = None
+    if has_legacy and request.method in ("GET", "HEAD"):
+        # Also when `pan_id` is given: the PAN must not stay in the address bar or history.
+        params = [
+            (k, v) for k, v in request.query_params.multi_items() if k not in ("pan", "pan_id")
+        ]
+        params.insert(0, ("pan_id", pid))
+        raise HTTPException(
+            status_code=307,
+            detail="Use pan_id instead of pan.",
+            headers={"Location": f"{request.url.path}?{urlencode(params)}"},
+        )
+    if pan is not None:
+        return pan
+    if required:
+        raise HTTPException(status_code=422, detail="pan_id is required.")
+    return None
+
+
+_OLD_HEADROOM_KEY = re.compile(r"^tax:headroom:([A-Za-z]{5}[0-9]{4}[A-Za-z]):(.+)$")
+
+
+def _opaque_note_key(conn: sqlite3.Connection, note_key: str) -> str:
+    """Never store a note key that contains one of the household's PANs.
+
+    Tabs opened before schema v3 still hold `tax:headroom:<PAN>:<FY>`; translate those to the
+    opaque `tax:headroom:<pan_id>:<FY>`. Any other key containing a known PAN (any case) is
+    refused. Other PAN-shaped text, such as an instrument code in an "approaching LTCG" key, is
+    not a PAN and is accepted.
+    """
+    m = _OLD_HEADROOM_KEY.match(note_key)
+    if m:
+        found = find_pan(conn, m.group(1))
+        if found is not None:
+            return f"tax:headroom:{found[1]}:{m.group(2)}"
+    upper = note_key.upper()
+    if any(pan in upper for pan in pan_ids(conn)):
+        raise HTTPException(status_code=400, detail="Note keys must not contain a PAN.")
+    return note_key
+
+
+def _pan_file_part(conn: sqlite3.Connection, pan: str | None) -> str:
+    """A download file-name part for a PAN scope: its label, never the PAN itself."""
+    if pan is None:
+        return "family"
+    row = conn.execute("SELECT label, pan_id FROM pans WHERE pan = ?", (pan,)).fetchone()
+    if row is None:
+        return "pan"
+    label = _safe_filename_part(str(row["label"]).replace(" ", "_"))
+    if label == "export" or PAN_SHAPED_RE.search(label):
+        return _safe_filename_part(str(row["pan_id"]))
+    return label
 
 
 def _s(v: Decimal | None, places: int = 2) -> str | None:
@@ -393,7 +481,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_meta(request: Request, conn: DbDep) -> MetaResponse:
         require_full_session(request, conn, cfg)
         pans = [
-            PanDto(pan=r["pan"], label=r["label"], is_primary=bool(r["is_primary"]))
+            PanDto(
+                pan=r["pan"],
+                pan_id=r["pan_id"],
+                label=redact_pans(str(r["label"])),
+                is_primary=bool(r["is_primary"]),
+            )
             for r in conn.execute("SELECT * FROM pans ORDER BY is_primary DESC, label ASC")
         ]
         accounts = [
@@ -423,11 +516,13 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_overview(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
         period: str = Query(default="ALL"),
     ) -> OverviewResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         today = today_ist()
         ledger = ledger_cache.get(today)
         rep = replay_lots(ledger)
@@ -468,7 +563,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         xirr_res = xirr(cfs)
 
         scope_label = (
-            f"PAN {ledger.pans[pan].label}" if pan and pan in ledger.pans else "Family"
+            f"PAN {redact_pans(ledger.pans[pan].label)}" if pan and pan in ledger.pans else "Family"
         )
         if bucket != "all":
             scope_label = f"{scope_label} · {_bucket_label(bucket)}"
@@ -643,6 +738,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             ledger,
             cfg,
             dismissed=dismissed,
+            pan_ids=pan_ids(conn),
             pan=pan or None,
             holdings_list=holdings_list,
             lookthrough=lt,
@@ -799,10 +895,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_holdings(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> list[HoldingDto]:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         rows = compute_holdings(ledger, pan=pan or None, bucket=bucket)
         return [
@@ -845,9 +943,11 @@ def create_app(config: Config | None = None) -> FastAPI:
         instrument_id: int,
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
     ) -> HoldingDetailResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         if instrument_id not in ledger.instruments:
             raise HTTPException(status_code=404, detail="Instrument not found.")
@@ -981,10 +1081,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_lots(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> list[LotDto]:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         rep = replay_lots(ledger)
         holdings_map = {h.instrument_id: h for h in compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)}
@@ -1037,11 +1139,13 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_events(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
         limit: int = Query(default=1000, ge=1, le=5000),
     ) -> list[RecentEventDto]:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         out: list[RecentEventDto] = []
         for ev in reversed(ledger.events):
@@ -1142,10 +1246,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_reconcile(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> list[ReconcileRowDto]:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
         return [
@@ -1172,10 +1278,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         request: Request,
         conn: DbDep,
         fy: str = Query(default_factory=current_fy_label),
-        pan: str = Query(...),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> GainsResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan, required=True)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
         rep = realized_gains(ledger, clean_fy, pan, bucket=bucket)
@@ -1231,14 +1339,16 @@ def create_app(config: Config | None = None) -> FastAPI:
         request: Request,
         conn: DbDep,
         fy: str = Query(default_factory=current_fy_label),
-        pan: str = Query(...),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan, required=True)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
         rep = realized_gains(ledger, clean_fy, pan)
         csv_text = export_schedule_112a_csv(rep)
-        safe_pan = _safe_filename_part(pan)
+        safe_pan = _pan_file_part(conn, pan)
         safe_fy = _safe_filename_part(clean_fy)
         return PlainTextResponse(
             content=csv_text,
@@ -1253,10 +1363,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         request: Request,
         conn: DbDep,
         fy: str = Query(default_factory=current_fy_label),
-        pan: str = Query(...),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> TaxHarvestResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan, required=True)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
         res = tax_harvesting(ledger, clean_fy, pan, bucket=bucket)
@@ -1295,10 +1407,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     def get_look_through(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> LookThroughResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         lt = compute_look_through(ledger, pan=pan or None, bucket=bucket)
         return LookThroughResponse(
@@ -1726,6 +1840,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.post("/api/notes/{note_key:path}/dismiss", tags=["portfolio"])
     def dismiss_note(note_key: str, body: NoteActionRequest, request: Request, conn: DbDep) -> dict:
         require_full_session(request, conn, cfg)
+        note_key = _opaque_note_key(conn, note_key)
         if body.action not in ("dismiss", "snooze"):
             raise HTTPException(status_code=400, detail="action must be 'dismiss' or 'snooze'.")
         if body.action == "snooze" and (body.snooze_days < 1 or body.snooze_days > 3650):
@@ -1755,10 +1870,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         request: Request,
         conn: DbDep,
         fy: str = Query(default_factory=current_fy_label),
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
         bucket: str = Query(default="all"),
     ) -> IncomeResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
         rep = compute_income(ledger, clean_fy, pan=pan or None, bucket=bucket)
@@ -1818,13 +1935,15 @@ def create_app(config: Config | None = None) -> FastAPI:
         request: Request,
         conn: DbDep,
         fy: str = Query(default_factory=current_fy_label),
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         clean_fy = _validate_fy_param(fy)
         ledger = ledger_cache.get()
         rep = compute_income(ledger, clean_fy, pan=pan or None)
-        safe_pan = _safe_filename_part(pan or "family")
+        safe_pan = _pan_file_part(conn, pan or None)
         safe_fy = _safe_filename_part(clean_fy)
         return PlainTextResponse(
             content=export_income_csv(rep),
@@ -1970,6 +2089,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         if not _PAN_RE.match(pan):
             raise HTTPException(status_code=400, detail="PAN must match format ABCDE1234F.")
         now = datetime.now(UTC).isoformat()
+        # A blank label must not fall back to the PAN: labels are shown unmasked in pickers.
+        label = body.label.strip() or f"Member {pan[-4:]}"
         with write_tx(conn):
             if body.is_primary:
                 conn.execute("UPDATE pans SET is_primary = 0")
@@ -1981,28 +2102,34 @@ def create_app(config: Config | None = None) -> FastAPI:
                     label = excluded.label,
                     is_primary = excluded.is_primary
                 """,
-                (pan, body.label.strip() or pan, 1 if body.is_primary else 0, now),
+                (pan, label, 1 if body.is_primary else 0, now),
             )
-        return PanDto(pan=pan, label=body.label.strip() or pan, is_primary=body.is_primary)
+            row = conn.execute("SELECT pan_id FROM pans WHERE pan = ?", (pan,)).fetchone()
+        return PanDto(
+            pan=pan, pan_id=row["pan_id"], label=redact_pans(label), is_primary=body.is_primary
+        )
 
-    @app.patch("/api/settings/pans/{pan}", response_model=PanDto, tags=["settings"])
+    @app.patch("/api/settings/pans/{pan_ref}", response_model=PanDto, tags=["settings"])
     def rename_pan(
-        pan: str, body: PanRenameRequest, request: Request, conn: DbDep
+        pan_ref: str, body: PanRenameRequest, request: Request, conn: DbDep
     ) -> PanDto:
+        """Rename a PAN. `pan_ref` is its opaque `pan_id`; the PAN itself is accepted for old clients."""
         require_full_session(request, conn, cfg)
-        clean_pan = pan.strip().upper()
-        row = conn.execute("SELECT * FROM pans WHERE pan = ?", (clean_pan,)).fetchone()
-        if row is None:
+        found = find_pan(conn, pan_ref)
+        if found is None:
             raise HTTPException(status_code=404, detail="PAN not found.")
+        clean_pan, pid = found
+        row = conn.execute("SELECT * FROM pans WHERE pan = ?", (clean_pan,)).fetchone()
         is_prim = bool(body.is_primary) if body.is_primary is not None else bool(row["is_primary"])
+        label = body.label.strip() or f"Member {clean_pan[-4:]}"
         with write_tx(conn):
             if body.is_primary:
                 conn.execute("UPDATE pans SET is_primary = 0")
             conn.execute(
                 "UPDATE pans SET label = ?, is_primary = ? WHERE pan = ?",
-                (body.label.strip() or clean_pan, 1 if is_prim else 0, clean_pan),
+                (label, 1 if is_prim else 0, clean_pan),
             )
-        return PanDto(pan=clean_pan, label=body.label.strip() or clean_pan, is_primary=is_prim)
+        return PanDto(pan=clean_pan, pan_id=pid, label=redact_pans(label), is_primary=is_prim)
 
     @app.post("/api/settings/accounts/{account_id}/reassign-pan", tags=["settings"])
     def reassign_account_pan(
@@ -2130,9 +2257,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     def export_ledger_csv(
         request: Request,
         conn: DbDep,
-        pan: str | None = Query(default=None),
+        pan_id: str | None = Query(default=None),
+        pan: str | None = Query(default=None, include_in_schema=False),
     ) -> PlainTextResponse:
         require_full_session(request, conn, cfg)
+        pan = _scope_pan(request, conn, pan_id, pan)
         ledger = ledger_cache.get()
         buf = io.StringIO()
         writer = csv.writer(buf)
