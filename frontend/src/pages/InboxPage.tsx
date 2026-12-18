@@ -43,9 +43,16 @@ export interface InboxPageProps {
     panConfirmations: Record<string, string>,
     includeConflicts: boolean,
     conflictResolutions: Record<number, string>,
+    depositoryAnswers: Record<string, string>,
     accountOverrides: Record<string, number>,
     skipRefresh?: boolean
-  ) => Promise<{ inserted_events: number; skipped_duplicates: number; inserted_snapshots: number }>;
+  ) => Promise<{
+    inserted_events: number;
+    skipped_duplicates: number;
+    inserted_snapshots: number;
+    settled_events?: number;
+    settled_stored_rows?: number;
+  }>;
   onBatchComplete?: () => Promise<void>;
   onReverseImport: (importId: number) => Promise<void>;
   onRunJob: (jobName: string) => Promise<void>;
@@ -57,10 +64,13 @@ interface BatchItem {
   preview: ImportPreviewResponse | null;
   error: string | null;
   conflictResolutions: Record<number, string>;
+  depositoryAnswers: Record<string, string>;
   commitResult: {
     inserted_events: number;
     skipped_duplicates: number;
     inserted_snapshots: number;
+    settled_events?: number;
+    settled_stored_rows?: number;
   } | null;
   commitError: string | null;
 }
@@ -96,7 +106,7 @@ const JOB_LIST = [
   { name: "backup", label: "SQLite WAL Backup & Integrity Check", schedule: "Daily 03:30 IST" },
 ];
 
-type DiffFilter = "all" | "new" | "conflict" | "duplicate";
+type DiffFilter = "all" | "new" | "settles" | "question" | "conflict" | "duplicate";
 
 export const InboxPage: React.FC<InboxPageProps> = ({
   imports,
@@ -141,6 +151,85 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const [runningJob, setRunningJob] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [confirmReverseId, setConfirmReverseId] = useState<number | null>(null);
+  const previewSeqRef = useRef(0);
+
+  const repreviewWithPanMap = async (nextPanMap: Record<string, string>) => {
+    const targets = batchItems.filter(
+      (item) => item.preview && !item.preview.already_imported && !item.commitResult
+    );
+    if (targets.length === 0) return;
+    const seq = ++previewSeqRef.current;
+    setPreviewing(true);
+    try {
+      const patched: Record<string, ImportPreviewResponse> = {};
+      for (const item of targets) {
+        const current = item.preview;
+        if (!current) continue;
+        const confs: Record<string, string> = {};
+        for (const acc of current.unconfirmed_accounts) {
+          const val = (nextPanMap[acc.account_key] || "").trim().toUpperCase();
+          if (val) confs[acc.account_key] = val;
+        }
+        const fd = new FormData();
+        fd.append("file", item.file);
+        if (password) fd.append("password", password);
+        if (sourceKind) fd.append("source_kind", sourceKind);
+        if (Object.keys(confs).length > 0) {
+          fd.append("pan_confirmations", JSON.stringify(confs));
+        }
+        try {
+          patched[item.id] = await onPreview(fd);
+        } catch (err) {
+          setBatchItems((cur) =>
+            cur.map((it) =>
+              it.id === item.id
+                ? {
+                    ...it,
+                    error: err instanceof Error ? err.message : "Failed to parse file",
+                  }
+                : it
+            )
+          );
+        }
+      }
+      if (seq !== previewSeqRef.current) return;
+      setBatchItems((cur) =>
+        cur.map((it) => {
+          const res = patched[it.id];
+          if (!res) return it;
+          const nextResolutions: Record<number, string> = {};
+          for (const d of res.diff_events) {
+            const rowIdx = d.row_index ?? 0;
+            const old = it.conflictResolutions[rowIdx];
+            if (d.status === "conflict") {
+              nextResolutions[rowIdx] =
+                old && ["skip", "keep_both", "replace_existing"].includes(old)
+                  ? old
+                  : "skip";
+            }
+          }
+          const nextDepositoryAnswers: Record<string, string> = {};
+          for (const g of res.depository_groups ?? []) {
+            const old = it.depositoryAnswers[g.group_key];
+            if (g.needs_answer && (old === "add" || old === "skip")) {
+              nextDepositoryAnswers[g.group_key] = old;
+            }
+          }
+          return {
+            ...it,
+            preview: res,
+            error: null,
+            commitError: null,
+            conflictResolutions: nextResolutions,
+            depositoryAnswers: nextDepositoryAnswers,
+          };
+        })
+      );
+      setStepText(null);
+    } finally {
+      if (seq === previewSeqRef.current) setPreviewing(false);
+    }
+  };
 
   const addFiles = (incoming: FileList | File[]) => {
     const arr = Array.from(incoming);
@@ -239,10 +328,16 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             preview: res,
             error: null,
             conflictResolutions: initConflicts,
+            depositoryAnswers: {},
             commitResult: null,
             commitError: null,
           });
-          if (files.length === 1 || res.conflict_count > 0 || res.warnings.length > 0) {
+          if (
+            files.length === 1 ||
+            res.conflict_count > 0 ||
+            res.question_count > 0 ||
+            res.warnings.length > 0
+          ) {
             nextExpanded[id] = true;
           }
         } catch (err) {
@@ -252,6 +347,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             preview: null,
             error: err instanceof Error ? err.message : "Failed to parse file",
             conflictResolutions: {},
+            depositoryAnswers: {},
             commitResult: null,
             commitError: null,
           });
@@ -286,6 +382,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
     let totalInserted = 0;
     let totalSkipped = 0;
     let totalSnapshots = 0;
+    let totalSettled = 0;
     let committedFiles = 0;
     let failedCommits = 0;
     const updated = [...batchItems];
@@ -307,6 +404,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
             panMap,
             false,
             item.conflictResolutions,
+            item.depositoryAnswers,
             accountOverrides,
             true
           );
@@ -314,6 +412,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           totalInserted += res.inserted_events;
           totalSkipped += res.skipped_duplicates;
           totalSnapshots += res.inserted_snapshots;
+          totalSettled += (res.settled_events ?? 0) + (res.settled_stored_rows ?? 0);
           committedFiles += 1;
         } catch (err) {
           failedCommits += 1;
@@ -333,6 +432,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         setCommitResult(
           `Committed ${committedFiles} file${committedFiles === 1 ? "" : "s"}: ` +
             `${totalInserted} transaction${totalInserted === 1 ? "" : "s"} inserted, ` +
+            `${totalSettled} depository row${totalSettled === 1 ? "" : "s"} settled broker trades, ` +
             `${totalSkipped} duplicates skipped, ${totalSnapshots} snapshots saved.`
         );
       }
@@ -389,7 +489,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   const totalNew = batchItems.reduce((s, it) => s + (it.preview?.new_count || 0), 0);
   const totalDups = batchItems.reduce((s, it) => s + (it.preview?.duplicate_count || 0), 0);
   const totalConflicts = batchItems.reduce((s, it) => s + (it.preview?.conflict_count || 0), 0);
+  const totalSettles = batchItems.reduce((s, it) => s + (it.preview?.settles_count || 0), 0);
+  const totalQuestions = batchItems.reduce((s, it) => s + (it.preview?.question_count || 0), 0);
   const totalSnaps = batchItems.reduce((s, it) => s + (it.preview?.snapshot_count || 0), 0);
+  // Each depository question group needs one add/skip answer before its file can be committed.
+  const unansweredFor = (item: BatchItem): number =>
+    item.preview
+      ? (item.preview.depository_groups ?? []).filter(
+          (g) => g.needs_answer && !item.depositoryAnswers[g.group_key]
+        ).length
+      : 0;
+  const unansweredTotal = committableItems.reduce((n, it) => n + unansweredFor(it), 0);
   const failedPreviewCount = batchItems.filter((it) => it.error !== null).length;
   const totalCommitCount = committableItems.reduce((sum, item) => {
     if (!item.preview) return sum;
@@ -398,7 +508,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({
         d.status === "conflict" &&
         (item.conflictResolutions[d.row_index ?? 0] || "skip") !== "skip"
     ).length;
-    return sum + item.preview.new_count + conflictCount;
+    const addedQuestions = (item.preview.depository_groups ?? [])
+      .filter((g) => g.needs_answer && item.depositoryAnswers[g.group_key] === "add")
+      .reduce((n, g) => n + g.row_indices.length, 0);
+    return sum + item.preview.new_count + conflictCount + addedQuestions;
   }, 0);
 
   const currentStep = commitResult ? 3 : batchItems.length > 0 ? 2 : 1;
@@ -549,6 +662,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
               Drop one or multiple statements (e.g. yearly Zerodha Console CSV/XLSX exports,
               CAMS/KFintech CAS PDFs, CDSL Easi DPC9/CSV, or Chavanni CSV). Preview computes{" "}
               <span className="font-semibold text-[var(--cv-gain)]">+ New</span>,{" "}
+              <span className="font-semibold text-[var(--cv-accent)]">≈ Settles broker trades</span>,{" "}
+              <span className="font-semibold text-[var(--cv-warning)]">? Needs answer</span>,{" "}
               <span className="font-semibold">= Duplicate</span>, and{" "}
               <span className="font-semibold text-[var(--cv-warning)]">! Conflict</span> before
               writing anything to your ledger.
@@ -758,7 +873,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   <p className="text-[var(--cv-ink-muted)] leading-relaxed">
                     Drop your monthly NSDL/CDSL consolidated demat CAS PDF or CDSL Easi{" "}
                     <span className="font-mono-code">DPC9</span> / Transaction-cum-Holding CSV to
-                    record closing balances for statement reconciliation.
+                    record closing balances for statement reconciliation. Credits and debits that
+                    match your broker&apos;s trades settle them instead of adding units; anything
+                    else is asked about before commit.
                   </p>
                 </div>
                 <div className="p-3 rounded-[6px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
@@ -797,6 +914,22 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                   </h2>
                   <p className="text-[12px] text-[var(--cv-ink-muted)]">
                     <span className="text-[var(--cv-gain)] font-semibold">+{totalNew} new</span>,{" "}
+                    {totalSettles > 0 && (
+                      <>
+                        <span className="text-[var(--cv-accent)] font-semibold">
+                          ≈ {totalSettles} settle broker trades
+                        </span>
+                        ,{" "}
+                      </>
+                    )}
+                    {totalQuestions > 0 && (
+                      <>
+                        <span className="text-[var(--cv-warning)] font-semibold">
+                          ? {totalQuestions} need an answer
+                        </span>
+                        ,{" "}
+                      </>
+                    )}
                     <span>= {totalDups} duplicate</span>,{" "}
                     <span className={totalConflicts > 0 ? "text-[var(--cv-warning)] font-semibold" : ""}>
                       ! {totalConflicts} conflict
@@ -809,7 +942,9 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    disabled={committableItems.length === 0 || committing || previewing}
+                    disabled={
+                      committableItems.length === 0 || committing || previewing || unansweredTotal > 0
+                    }
                     onClick={handleCommit}
                     className="px-4 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50 transition-colors"
                   >
@@ -817,6 +952,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                       ? batchItems.some((it) => it.preview?.already_imported)
                         ? "Already imported (idempotent)"
                         : "Nothing to commit"
+                      : unansweredTotal > 0
+                      ? `Answer ${unansweredTotal} question${unansweredTotal === 1 ? "" : "s"} first`
                       : committing
                       ? "Committing…"
                       : committableItems.length > 1
@@ -860,9 +997,16 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                       ...p,
                                       [acc.account_key]: true,
                                     }));
-                                    setPanMap({ ...panMap, [acc.account_key]: "" });
+                                    const nextMap = { ...panMap, [acc.account_key]: "" };
+                                    setPanMap(nextMap);
+                                    void repreviewWithPanMap(nextMap);
                                   } else {
-                                    setPanMap({ ...panMap, [acc.account_key]: e.target.value });
+                                    const nextMap = {
+                                      ...panMap,
+                                      [acc.account_key]: e.target.value,
+                                    };
+                                    setPanMap(nextMap);
+                                    void repreviewWithPanMap(nextMap);
                                   }
                                 }}
                                 className="max-w-[165px] px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
@@ -892,6 +1036,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                       [acc.account_key]: e.target.value.toUpperCase(),
                                     })
                                   }
+                                  onBlur={() => void repreviewWithPanMap(panMap)}
                                   placeholder="ABCDE1234F"
                                   className="w-28 px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
                                 />
@@ -965,10 +1110,12 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                   });
                                   const matched = accounts.find((a) => a.id === id);
                                   if (matched?.owner_pan) {
-                                    setPanMap({
+                                    const nextMap = {
                                       ...panMap,
                                       [acc.account_key]: matched.owner_pan,
-                                    });
+                                    };
+                                    setPanMap(nextMap);
+                                    void repreviewWithPanMap(nextMap);
                                   }
                                 }}
                                 className="max-w-[210px] px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
@@ -1023,8 +1170,10 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                           </span>
                           {prev && (
                             <span className="text-[11px] text-[var(--cv-ink-muted)]">
-                              {prev.source_kind} · +{prev.new_count} new, = {prev.duplicate_count}{" "}
-                              dup, ! {prev.conflict_count} conflict
+                              {prev.source_kind} · +{prev.new_count} new
+                              {prev.settles_count > 0 ? `, ≈ ${prev.settles_count} settle trades` : ""}
+                              {prev.question_count > 0 ? `, ? ${prev.question_count} to answer` : ""}, ={" "}
+                              {prev.duplicate_count} dup, ! {prev.conflict_count} conflict
                             </span>
                           )}
                         </div>
@@ -1043,6 +1192,11 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
                               <CheckCircle2 className="w-3 h-3" />
                               Committed +{item.commitResult.inserted_events}
+                              {(item.commitResult.settled_events ?? 0) +
+                                (item.commitResult.settled_stored_rows ?? 0) >
+                              0
+                                ? ` · settled ${(item.commitResult.settled_events ?? 0) + (item.commitResult.settled_stored_rows ?? 0)}`
+                                : ""}
                             </span>
                           )}
                           {prev?.already_imported && (
@@ -1083,11 +1237,17 @@ export const InboxPage: React.FC<InboxPageProps> = ({
 
                           {prev && (
                             <div className="space-y-2">
-                              <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                              <div className="flex max-w-full flex-wrap items-center gap-0.5 border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                                 {(
                                   [
                                     ["all", `All (${prev.diff_events.length})`],
                                     ["new", `+ New (${prev.new_count})`],
+                                    ...(prev.settles_count > 0
+                                      ? ([["settles", `≈ Settles (${prev.settles_count})`]] as const)
+                                      : []),
+                                    ...(prev.question_count > 0
+                                      ? ([["question", `? Questions (${prev.question_count})`]] as const)
+                                      : []),
                                     ["conflict", `! Conflicts (${prev.conflict_count})`],
                                     ["duplicate", `= Duplicates (${prev.duplicate_count})`],
                                   ] as const
@@ -1098,7 +1258,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                     onClick={() =>
                                       setDiffFilter((p) => ({ ...p, [item.id]: fid }))
                                     }
-                                    className={`px-2 py-0.5 rounded-[4px] ${
+                                    className={`whitespace-nowrap px-2 py-0.5 rounded-[4px] ${
                                       activeDiffFilter === fid
                                         ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                                         : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -1108,6 +1268,105 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                   </button>
                                 ))}
                               </div>
+
+                              {(prev.depository_groups ?? []).map((g) => (
+                                <div
+                                  key={g.group_key}
+                                  className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                      <span className="font-semibold">{g.instrument_name}</span>
+                                      {g.pan && (
+                                        <span className="ml-1.5 font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                                          {maskPan(g.pan)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                                      Add: {Number(g.add_units) > 0 ? "+" : ""}
+                                      {g.add_units} units · Skip: {Number(g.skip_units) > 0 ? "+" : ""}
+                                      {g.skip_units} units
+                                    </div>
+                                  </div>
+                                  {g.needs_answer ? (
+                                    <>
+                                      <div className="text-[var(--cv-warning)]">{g.reason}</div>
+                                      <select
+                                        aria-label={`Depository answer for ${g.instrument_name} ${g.pan ? maskPan(g.pan) : ""}`}
+                                        value={item.depositoryAnswers[g.group_key] || ""}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setBatchItems((cur) =>
+                                            cur.map((it) =>
+                                              it.id === item.id
+                                                ? {
+                                                    ...it,
+                                                    depositoryAnswers: {
+                                                      ...it.depositoryAnswers,
+                                                      [g.group_key]: val,
+                                                    },
+                                                  }
+                                                : it
+                                            )
+                                          );
+                                        }}
+                                        className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
+                                      >
+                                        <option value="">Choose…</option>
+                                        <option value="add">
+                                          {g.question_kind === "bonus"
+                                            ? "Add as bonus (cost ₹0)"
+                                            : g.question_kind === "credit"
+                                            ? "Add as transfer in (cost unknown)"
+                                            : g.question_kind === "market_sale"
+                                            ? "Add as a sale (price unknown)"
+                                            : "Add as transfer out"}
+                                        </option>
+                                        <option value="skip">
+                                          {g.question_kind === "credit" || g.question_kind === "bonus"
+                                            ? "Skip (already counted)"
+                                            : "Skip (leave the units)"}
+                                        </option>
+                                      </select>
+                                    </>
+                                  ) : (
+                                    <div className="text-[var(--cv-ink-muted)]">
+                                      {g.has_broker_trades
+                                        ? "No question: these rows settle broker trades."
+                                        : "No question: no broker trades exist for this holding, so these rows are recorded as new."}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+
+                              {(prev.settled_depository ?? []).length > 0 && (
+                                <div className="p-2.5 rounded-[6px] border border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[12px] space-y-1">
+                                  <div className="font-semibold text-[var(--cv-accent)]">
+                                    Settles {(prev.settled_depository ?? []).length} depository row
+                                    {(prev.settled_depository ?? []).length === 1 ? "" : "s"} already in your
+                                    ledger
+                                  </div>
+                                  <p className="text-[var(--cv-ink-muted)]">
+                                    These trades are the shares your depository statement credited or
+                                    debited. The units stay counted once, with the cost and date from
+                                    these trades. Undoing this import brings the depository rows back.
+                                  </p>
+                                  <ul className="space-y-0.5">
+                                    {(prev.settled_depository ?? []).map((r) => (
+                                      <li key={r.event_id}>
+                                        <span className="font-mono-code">#{r.event_id}</span>{" "}
+                                        {r.event_type === "TRANSFER_IN" ? "credit" : "debit"} of{" "}
+                                        {Number(r.quantity).toFixed(4)} on {r.trade_date} ·{" "}
+                                        {r.account_label}
+                                        {Number(r.remainder) > 0
+                                          ? ` · ${Number(r.remainder).toFixed(4)} units stay unsettled`
+                                          : ""}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
 
                               <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto max-h-[340px]">
                                 <table className="cv-ledger-table">
@@ -1133,13 +1392,19 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                               className={`px-1.5 py-0.5 text-[11px] rounded-[4px] border font-semibold whitespace-nowrap ${
                                                 d.status === "new"
                                                   ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
-                                                  : d.status === "conflict"
+                                                  : d.status === "settles"
+                                                  ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)]"
+                                                  : d.status === "conflict" || d.status === "question"
                                                   ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
                                                   : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
                                               }`}
                                             >
                                               {d.status === "new"
                                                 ? "+ New"
+                                                : d.status === "settles"
+                                                ? "≈ Settles trades"
+                                                : d.status === "question"
+                                                ? "? Needs answer"
                                                 : d.status === "conflict"
                                                 ? "! Conflict"
                                                 : "= Duplicate"}
@@ -1191,6 +1456,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                                                   )}
                                               </select>
                                             )}
+
                                           </td>
                                         </tr>
                                       );

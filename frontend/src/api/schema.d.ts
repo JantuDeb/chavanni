@@ -311,6 +311,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reconcile/possible-double-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Possible Double Counts
+         * @description Shares counted twice: broker trades plus a depository row that the trades already explain.
+         *
+         *     Report only; nothing is changed.
+         */
+        get: operations["get_possible_double_counts_api_reconcile_possible_double_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gains": {
         parameters: {
             query?: never;
@@ -1019,6 +1041,8 @@ export interface components {
              * @default false
              */
             force_reparse: boolean;
+            /** Pan Confirmations */
+            pan_confirmations?: string | null;
         };
         /** BreakdownSliceDto */
         BreakdownSliceDto: {
@@ -1059,6 +1083,13 @@ export interface components {
             include_conflicts: boolean;
             /** Conflict Resolutions */
             conflict_resolutions?: {
+                [key: string]: string;
+            };
+            /**
+             * Depository Answers
+             * @description One 'add' or 'skip' per question group_key (depository_groups[].group_key).
+             */
+            depository_answers?: {
                 [key: string]: string;
             };
             /** Account Overrides */
@@ -1105,6 +1136,55 @@ export interface components {
              */
             retained_cost_pct: string;
         };
+        /**
+         * DepositoryGroupDto
+         * @description One (PAN, instrument) group of incoming depository rows and both preview answers.
+         */
+        DepositoryGroupDto: {
+            /** Group Key */
+            group_key: string;
+            /** Pan */
+            pan?: string | null;
+            /** Instrument Key */
+            instrument_key: string;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin: string | null;
+            /** Row Indices */
+            row_indices: number[];
+            /**
+             * Add Units
+             * @description Holdings units change if all incoming rows are added.
+             */
+            add_units: string;
+            /**
+             * Skip Units
+             * @description Holdings units change if only settled rows are kept.
+             */
+            skip_units: string;
+            /**
+             * Question Kind
+             * @description credit | bonus | debit | market_sale when this group needs an add/skip answer.
+             */
+            question_kind?: string | null;
+            /**
+             * Needs Answer
+             * @default false
+             */
+            needs_answer: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Has Broker Trades
+             * @description Whether stored or incoming broker trades exist for this (PAN, instrument) group.
+             * @default false
+             */
+            has_broker_trades: boolean;
+        };
         /** DiffEventDto */
         DiffEventDto: {
             /**
@@ -1140,6 +1220,22 @@ export interface components {
             amount: string;
             /** Fees */
             fees: string;
+            /**
+             * Settled Quantity
+             * @description Units of a depository row that existing broker trades settle (they add no units).
+             * @default 0.0000
+             */
+            settled_quantity: string;
+            /**
+             * Question Kind
+             * @description For a row in a question group: credit | bonus | debit | market_sale. Answer the group in depository_answers with 'add' or 'skip'.
+             */
+            question_kind?: string | null;
+            /**
+             * Group Key
+             * @description The (PAN, instrument) depository group this row belongs to, if any.
+             */
+            group_key?: string | null;
         };
         /**
          * EventUpdateRequest
@@ -1422,7 +1518,7 @@ export interface components {
             cost_unknown_units: string;
             /**
              * Quality Reasons
-             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost) and/or `purchase_date_unknown` (no purchase date). Codes follow the planned data-quality model (#17).
+             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost), `purchase_date_unknown` (no purchase date) and/or `sale_price_unknown` (a depository market sale lists no price). Codes follow the planned data-quality model (#17).
              */
             quality_reasons?: string[];
             /** Quality Note */
@@ -1459,6 +1555,16 @@ export interface components {
             skipped_duplicates: number;
             /** Inserted Snapshots */
             inserted_snapshots: number;
+            /**
+             * Settled Events
+             * @default 0
+             */
+            settled_events: number;
+            /**
+             * Settled Stored Rows
+             * @default 0
+             */
+            settled_stored_rows: number;
             /** Warnings */
             warnings: string[];
         };
@@ -1501,12 +1607,34 @@ export interface components {
             duplicate_count: number;
             /** Conflict Count */
             conflict_count: number;
+            /**
+             * Settles Count
+             * @description Depository rows that existing broker trades settle: no units are added.
+             * @default 0
+             */
+            settles_count: number;
+            /**
+             * Question Count
+             * @description Depository groups no broker trade explains; each needs one add or skip answer.
+             * @default 0
+             */
+            question_count: number;
             /** Snapshot Count */
             snapshot_count: number;
             /** Unconfirmed Accounts */
             unconfirmed_accounts: components["schemas"]["UnconfirmedAccountDto"][];
             /** Diff Events */
             diff_events: components["schemas"]["DiffEventDto"][];
+            /**
+             * Depository Groups
+             * @description Per (PAN, instrument) holdings change for the add and skip answers.
+             */
+            depository_groups?: components["schemas"]["DepositoryGroupDto"][];
+            /**
+             * Settled Depository
+             * @description Stored depository rows that this file's broker trades settle when it is committed.
+             */
+            settled_depository?: components["schemas"]["SettledDepositoryRowDto"][];
             /** Warnings */
             warnings: string[];
         };
@@ -1596,8 +1724,11 @@ export interface components {
             units: string;
             /** Actual Cost */
             actual_cost: string | null;
-            /** Sale Consideration */
-            sale_consideration: string;
+            /**
+             * Sale Consideration
+             * @description None when a depository statement shows a market sale but no price.
+             */
+            sale_consideration: string | null;
             /** Transfer Expenses */
             transfer_expenses: string;
             /** Stt */
@@ -1608,12 +1739,12 @@ export interface components {
             section: string | null;
             /**
              * Status
-             * @description needs_cost | needs_purchase_date | needs_cost_and_purchase_date
+             * @description needs_sale_price | needs_cost | needs_purchase_date | needs_cost_and_purchase_date
              */
             status: string;
             /**
              * Quality Reasons
-             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost) and/or `purchase_date_unknown` (no purchase date). Codes follow the planned data-quality model (#17).
+             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost), `purchase_date_unknown` (no purchase date) and/or `sale_price_unknown` (a depository market sale lists no price). Codes follow the planned data-quality model (#17).
              */
             quality_reasons?: string[];
             /** Quality Note */
@@ -1792,7 +1923,7 @@ export interface components {
             acquired_known: boolean;
             /**
              * Quality Reasons
-             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost) and/or `purchase_date_unknown` (no purchase date). Codes follow the planned data-quality model (#17).
+             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost), `purchase_date_unknown` (no purchase date) and/or `sale_price_unknown` (a depository market sale lists no price). Codes follow the planned data-quality model (#17).
              */
             quality_reasons?: string[];
             /** Quality Note */
@@ -2129,6 +2260,33 @@ export interface components {
             /** Estimated Annual Drag */
             estimated_annual_drag: string | null;
         };
+        /**
+         * PossibleDoubleCountDto
+         * @description Broker trades and depository rows for the same shares, both counted (issue #14). Report only.
+         */
+        PossibleDoubleCountDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin: string | null;
+            /** Units */
+            units: string;
+            /** Depository Event Ids */
+            depository_event_ids: number[];
+            /**
+             * Depository Import Ids
+             * @description Import batches of the depository rows. Undo the batch, then import the file again: it will settle the broker trades instead of adding units.
+             */
+            depository_import_ids: number[];
+            /** Broker Event Ids */
+            broker_event_ids: number[];
+            /** Depository Accounts */
+            depository_accounts: string[];
+            /** Broker Accounts */
+            broker_accounts: string[];
+        };
         /** PreferencesUpdateRequest */
         PreferencesUpdateRequest: {
             /** Preferences */
@@ -2244,11 +2402,23 @@ export interface components {
             acquired_on?: string | null;
             /**
              * Quality Reasons
-             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost) and/or `purchase_date_unknown` (no purchase date). Codes follow the planned data-quality model (#17).
+             * @description Why a figure is missing: `cost_unknown` (the statement gave no cost), `purchase_date_unknown` (no purchase date) and/or `sale_price_unknown` (a depository market sale lists no price). Codes follow the planned data-quality model (#17).
              */
             quality_reasons?: string[];
             /** Quality Note */
             quality_note?: string | null;
+        };
+        /** ReconcileAccountPartDto */
+        ReconcileAccountPartDto: {
+            /** Account Label */
+            account_label: string;
+            /** Computed Units */
+            computed_units: string;
+            /**
+             * Reported Units
+             * @description None when this account has no statement of its own.
+             */
+            reported_units: string | null;
         };
         /** ReconcileRowDto */
         ReconcileRowDto: {
@@ -2278,6 +2448,14 @@ export interface components {
             reported_value: string | null;
             /** Status */
             status: string;
+            /**
+             * Scope
+             * @description 'pan': the statement balances of all of a PAN's demat accounts are compared with all units the ledger holds in them; 'account': one folio on its own.
+             * @default account
+             */
+            scope: string;
+            /** Breakdown */
+            breakdown?: components["schemas"]["ReconcileAccountPartDto"][];
         };
         /** RecoveryKeyCreatedResponse */
         RecoveryKeyCreatedResponse: {
@@ -2455,6 +2633,28 @@ export interface components {
             scheduled_jobs?: components["schemas"]["ScheduledJobDto"][];
             /** Ignored Instruments */
             ignored_instruments?: components["schemas"]["IgnoredInstrumentDto"][];
+        };
+        /**
+         * SettledDepositoryRowDto
+         * @description A depository row already stored that the file being imported settles.
+         */
+        SettledDepositoryRowDto: {
+            /** Event Id */
+            event_id: number;
+            /** Account Label */
+            account_label: string;
+            /** Event Type */
+            event_type: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Quantity */
+            quantity: string;
+            /** Settled Quantity */
+            settled_quantity: string;
+            /** Remainder */
+            remainder: string;
+            /** Reason */
+            reason: string;
         };
         /** SignOutOthersResponse */
         SignOutOthersResponse: {
@@ -3141,6 +3341,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReconcileRowDto"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_possible_double_counts_api_reconcile_possible_double_counts_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PossibleDoubleCountDto"][];
                 };
             };
             /** @description Validation Error */

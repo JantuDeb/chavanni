@@ -8,9 +8,16 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from chavanni.core.log_redaction import redact_pans
+
 
 class IngestionError(ValueError):
     """Raised on unsupported format, bad password, or invalid import state."""
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(
+            *(redact_pans(arg) if isinstance(arg, str) else arg for arg in args)
+        )
 
 
 class PasswordRequiredError(IngestionError):
@@ -132,7 +139,7 @@ class UnconfirmedAccount:
 
 @dataclass(frozen=True, slots=True)
 class DiffEvent:
-    status: str  # new | duplicate | conflict
+    status: str  # new | duplicate | conflict | settles | question
     reason: str
     account_key: str
     account_label: str
@@ -150,6 +157,65 @@ class DiffEvent:
     event: ParsedEvent
     row_index: int = 0
     conflicting_event_id: int | None = None
+    # Depository rows (issue #14): how many units broker trades already settle, and for a
+    # `question` row what the user is asked (credit | bonus | debit | market_sale).
+    settled_quantity: Decimal = Decimal("0")
+    question_kind: str | None = None
+    group_key: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GroupSnapshot:
+    """Per (PAN, instrument) state at the fixed preview/commit date (issue #14).
+
+    Canonical tuples hold economic facts only (no ledger ids or import-order positions), so a
+    rolled-back preview commit and the real commit compare equal without relying on row ids.
+    """
+
+    units: Decimal = Decimal("0")
+    open_lots: tuple[tuple[object, ...], ...] = ()
+    realized_rows: tuple[tuple[object, ...], ...] = ()
+    incomplete_rows: tuple[tuple[object, ...], ...] = ()
+    depository_rows: tuple[tuple[object, ...], ...] = ()
+    unmatched_disposals: tuple[tuple[object, ...], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DepositoryGroupPreview:
+    """One (PAN, instrument) depository group's two preview answers (issue #14)."""
+
+    group_key: str
+    pan: str | None
+    instrument_key: str
+    instrument_name: str
+    isin: str | None
+    row_indices: tuple[int, ...]
+    add_units: Decimal
+    skip_units: Decimal
+    skip_row_indices: tuple[int, ...] = ()
+    question_kind: str | None = None
+    reason: str = ""
+    has_broker_trades: bool = False
+    add_snapshot: GroupSnapshot | None = None
+    skip_snapshot: GroupSnapshot | None = None
+
+    @property
+    def needs_answer(self) -> bool:
+        return self.question_kind is not None
+
+
+@dataclass(frozen=True, slots=True)
+class SettledDepositoryRow:
+    """A depository row already stored in the ledger that the file being imported settles."""
+
+    event_id: int
+    account_label: str
+    event_type: str
+    trade_date: date
+    quantity: Decimal
+    settled_quantity: Decimal
+    remainder: Decimal
+    reason: str
 
 
 @dataclass(slots=True)
@@ -166,6 +232,8 @@ class ImportPreview:
     diff_events: list[DiffEvent]
     snapshots: list[ParsedSnapshot]
     warnings: list[str]
+    settled_depository: list[SettledDepositoryRow] = field(default_factory=list)
+    depository_groups: list[DepositoryGroupPreview] = field(default_factory=list)
 
     @property
     def new_count(self) -> int:
@@ -179,6 +247,16 @@ class ImportPreview:
     def conflict_count(self) -> int:
         return sum(1 for d in self.diff_events if d.status == "conflict")
 
+    @property
+    def settles_count(self) -> int:
+        return sum(1 for d in self.diff_events if d.status == "settles")
+
+    @property
+    def question_count(self) -> int:
+        if self.depository_groups:
+            return sum(1 for g in self.depository_groups if g.needs_answer)
+        return sum(1 for d in self.diff_events if d.status == "question")
+
 
 @dataclass(frozen=True, slots=True)
 class ImportResult:
@@ -189,6 +267,10 @@ class ImportResult:
     skipped_duplicates: int
     inserted_snapshots: int
     warnings: list[str]
+    # Depository rows this import settled instead of adding units (issue #14): rows of this file
+    # kept as settled, and stored rows of earlier files that this file's trades settled.
+    settled_events: int = 0
+    settled_stored_rows: int = 0
 
 
 @dataclass(frozen=True, slots=True)

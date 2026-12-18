@@ -25,6 +25,8 @@ from decimal import Decimal
 
 COST_UNKNOWN = "cost_unknown"
 PURCHASE_DATE_UNKNOWN = "purchase_date_unknown"
+# A depository debit that says it was a market sale but gives no price (issue #14).
+SALE_PRICE_UNKNOWN = "sale_price_unknown"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -38,6 +40,8 @@ TRANSFER_NOTE = "Units transferred in: the statement does not say what they cost
 USER_NOTE = "Cost or purchase date entered by you."
 
 _BONUS_RE = re.compile(r"\bbonus\b", re.IGNORECASE)
+# `-`, `_` and whitespace are equal separators in statement narrations (issue #14).
+_NARRATION_SEPARATOR_RE = re.compile(r"[\s_-]+")
 _OPENING_MARKERS = ("demat_opening_balance", "opening_balance_only", "summary_cas")
 
 
@@ -73,7 +77,8 @@ def is_opening_balance(detail: Mapping[str, object]) -> bool:
 def is_bonus_credit(detail: Mapping[str, object]) -> bool:
     """A depository credit whose narration says it is a bonus issue (cost is nil by law)."""
     text = f"{detail.get('description') or ''} {detail.get('narration') or ''}"
-    return bool(_BONUS_RE.search(text))
+    normalized = _NARRATION_SEPARATOR_RE.sub(" ", text)
+    return bool(_BONUS_RE.search(normalized))
 
 
 def _explicit(detail: Mapping[str, object], key: str) -> bool | None:

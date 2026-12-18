@@ -126,6 +126,15 @@ def main(argv: list[str] | None = None) -> None:
     p_imp.add_argument("--password", default=None)
     p_imp.add_argument("--pan", default=None, help="PAN confirmation for unconfirmed accounts")
     p_imp.add_argument("--include-conflicts", action="store_true")
+    p_imp.add_argument(
+        "--unmatched-depository",
+        choices=("add", "skip"),
+        help=(
+            "What to do with every (PAN, instrument) group of CDSL rows that no broker trade "
+            "explains (off-market transfers, IPO allotments, bonus, sales). Applies to every "
+            "group in the file. There is no default: the import is refused until you choose."
+        ),
+    )
     p_imp.add_argument("--force-reparse", action="store_true")
     p_imp.add_argument("--commit", action="store_true")
 
@@ -566,13 +575,48 @@ def _run_command(args: argparse.Namespace, cfg: Config) -> None:
                 source_kind=args.source,
                 force_reparse=args.force_reparse,
             )
+            if args.pan and prev.unconfirmed_accounts:
+                prev = preview_import_with_auto_unlock(
+                    conn,
+                    cfg,
+                    raw,
+                    args.file.name,
+                    password=args.password,
+                    source_kind=args.source,
+                    force_reparse=args.force_reparse,
+                    pan_confirmations={u.account_key: args.pan for u in prev.unconfirmed_accounts},
+                )
             print(
                 f"Preview {prev.source_kind} ({prev.parser_version}): +{prev.new_count} new, "
-                f"={prev.duplicate_count} duplicate, !{prev.conflict_count} conflict"
+                f"={prev.duplicate_count} duplicate, !{prev.conflict_count} conflict, "
+                f"~{prev.settles_count} settle broker trades, ?{prev.question_count} unmatched"
                 + (" [already imported]" if prev.already_imported else "")
             )
+            for g in prev.depository_groups:
+                group_label = (
+                    f"{g.instrument_name} ({mask_pan(g.pan)})" if g.pan else g.instrument_name
+                )
+                if g.needs_answer:
+                    print(
+                        redact_pans(
+                            f"  question {group_label}: {g.reason} "
+                            f"(add {g.add_units:+f}, skip {g.skip_units:+f})"
+                        )
+                    )
+                else:
+                    print(
+                        redact_pans(
+                            f"  group {group_label}: "
+                            f"(add {g.add_units:+f}, skip {g.skip_units:+f})"
+                        )
+                    )
+            for d in prev.diff_events:
+                if d.status in ("settles", "question"):
+                    print(redact_pans(f"  {d.status} row {d.row_index}: {d.reason}"))
+            for st in prev.settled_depository:
+                print(redact_pans(f"  settles stored #{st.event_id}: {st.reason}"))
             for w in prev.warnings:
-                print(f"  warning: {w}")
+                print(redact_pans(f"  warning: {w}"))
             if args.commit:
                 confs = (
                     {u.account_key: args.pan for u in prev.unconfirmed_accounts if args.pan}
@@ -586,6 +630,15 @@ def _run_command(args: argparse.Namespace, cfg: Config) -> None:
                     raw,
                     pan_confirmations=confs,
                     include_conflicts=args.include_conflicts,
+                    depository_answers=(
+                        {
+                            g.group_key: args.unmatched_depository
+                            for g in prev.depository_groups
+                            if g.needs_answer
+                        }
+                        if args.unmatched_depository
+                        else None
+                    ),
                     force_reparse=args.force_reparse,
                 )
                 harden_permissions(cfg.imports_dir)

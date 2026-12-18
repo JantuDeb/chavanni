@@ -89,6 +89,9 @@ def restrict_ledger(ledger: Ledger, allowed_pans: set[str]) -> Ledger:
         pans={p: info for p, info in ledger.pans.items() if p in allowed_pans},
         accounts=accounts,
         events=[e for e in ledger.events if e.account_id in accounts],
+        settlement_remainders={
+            eid: e for eid, e in ledger.settlement_remainders.items() if e.account_id in accounts
+        },
         snapshots=[sn for sn in ledger.snapshots if sn.account_id in accounts],
         memo={_RESTRICTED_KEY: True},
     )
@@ -180,13 +183,14 @@ def _resolve_pan_in(ledger: Ledger, pan: str | None) -> str | None:
 
 
 _HEADROOM_UNKNOWN_NOTE = (
-    "ltcg_112a_headroom is null: some sales need a cost or purchase date (excluded_sales_count), and "
-    "each may hold a gain or a loss, so the Section 112A room left is unknown until they are entered."
+    "ltcg_112a_headroom is null: some sales need a cost, purchase date or sale price "
+    "(excluded_sales_count), and each may hold a gain or a loss, so the Section 112A room left is "
+    "unknown until they are entered."
 )
 
 
 def _headroom(value: Decimal, complete: bool) -> str | None:
-    """The 112A room left as text, or None while sales with an unknown cost or date are left out (#13)."""
+    """The 112A room left as text, or None while sales with an unknown cost, date or price are left out (#13)."""
     return f"{value:.2f}" if complete else None
 
 
@@ -263,7 +267,7 @@ def _format_incomplete_row(r: IncompleteGainRow, masked_pan: str) -> dict[str, A
         "sell_date": r.sell_date.isoformat(),
         "units": f"{r.units:.4f}",
         "cost_of_acquisition": f"{r.actual_cost:.2f}" if r.actual_cost is not None else None,
-        "sale_consideration": f"{r.sale_consideration:.2f}",
+        "sale_consideration": f"{r.sale_consideration:.2f}" if r.sale_consideration is not None else None,
         "gain": None,
         "term": r.term,
         "section": r.section,
@@ -616,6 +620,15 @@ def create_mcp_server(config: Config | None = None) -> MCPServer:
                 "computed_units": f"{r.computed_units:.4f}",
                 "diff_units": f"{r.diff_units:.4f}",
                 "status": r.status,
+                "scope": r.scope,
+                "breakdown": [
+                    {
+                        "account_label": pt.account_label,
+                        "computed_units": f"{pt.computed_units:.4f}",
+                        "reported_units": f"{pt.reported_units:.4f}" if pt.reported_units is not None else None,
+                    }
+                    for pt in r.breakdown
+                ],
             }
             for r in compute_reconcile(ledger, pan=eff_pan, bucket=bucket)
         ]
