@@ -125,7 +125,7 @@ from chavanni.core.tax.gains import (
     realized_gains,
     tax_harvesting,
 )
-from chavanni.core.tax.rules import open_lot_term
+from chavanni.core.tax.rules import fy_tax_labels, open_lot_term
 from chavanni.mcp.server import create_http_mcp_asgi, create_mcp_server
 from chavanni.web.auth import (
     begin_authentication,
@@ -174,6 +174,7 @@ from chavanni.web.schemas import (
     ImportPreviewResponse,
     IncomeEventDto,
     IncomeResponse,
+    IncomeRuleNoteDto,
     IncompleteGainRowDto,
     InstrumentIncomeDto,
     InstrumentSearchDto,
@@ -223,6 +224,7 @@ from chavanni.web.schemas import (
     SignOutOthersResponse,
     SpeculativeGainRowDto,
     TaxHarvestResponse,
+    TaxLabelsResponse,
     TwrPointDto,
     UnconfirmedAccountDto,
     UnderlyingStockDto,
@@ -849,7 +851,22 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
         today = today_ist()
         cur_fy = indian_fy(today)
         cur_yr = int(cur_fy.split("-")[0])
-        fys = [f"{y}-{(y + 1) % 100:02d}" for y in range(cur_yr, cur_yr - 5, -1)]
+        # Every year back to the first recorded transaction, and at least the last five.
+        first = conn.execute(
+            """
+            SELECT MIN(le.trade_date) AS d FROM ledger_events le
+            JOIN accounts a ON a.id = le.account_id
+            WHERE le.event_type != 'REVERSAL' AND a.status != 'superseded'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ledger_events rev
+                  WHERE rev.event_type = 'REVERSAL' AND rev.related_event_id = le.id
+              )
+            """
+        ).fetchone()["d"]
+        first_yr = cur_yr - 4
+        if first:
+            first_yr = min(first_yr, int(indian_fy(date.fromisoformat(first)).split("-")[0]))
+        fys = [f"{y}-{(y + 1) % 100:02d}" for y in range(cur_yr, first_yr - 1, -1)]
         return MetaResponse(
             pans=pans,
             accounts=accounts,
@@ -1637,6 +1654,34 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
             if not pan or f.pan == pan
         ]
 
+    @app.get("/api/tax-labels", response_model=TaxLabelsResponse, tags=["tax"])
+    def get_tax_labels(
+        request: Request,
+        conn: DbDep,
+        fy: str = Query(default_factory=current_fy_label),
+    ) -> TaxLabelsResponse:
+        require_full_session(request, conn, cfg)
+        clean_fy = _validate_fy_param(fy)
+        labels = fy_tax_labels(clean_fy)
+        return TaxLabelsResponse(
+            fy=labels.fy,
+            rule_version=labels.rule_version,
+            status=labels.status,
+            rule_ref=labels.rule_ref,
+            stcg_111a_label=labels.stcg_111a_label,
+            stcg_111a_rate_label=labels.stcg_111a_rate_label,
+            stcg_111a_note=labels.stcg_111a_note,
+            ltcg_112a_label=labels.ltcg_112a_label,
+            ltcg_112a_rate_label=labels.ltcg_112a_rate_label,
+            ltcg_112a_exemption_label=labels.ltcg_112a_exemption_label,
+            ltcg_112a_note=labels.ltcg_112a_note,
+            ltcg_112_label=labels.ltcg_112_label,
+            ltcg_112_rate_label=labels.ltcg_112_rate_label,
+            ltcg_112_note=labels.ltcg_112_note,
+            debt_50aa_label=labels.debt_50aa_label,
+            debt_50aa_note=labels.debt_50aa_note,
+        )
+
     @app.get("/api/gains", response_model=GainsResponse, tags=["tax"])
     def get_gains(
         request: Request,
@@ -2392,13 +2437,21 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
             pan=rep.pan,
             total_income=_s(rep.total_income) or "0.00",
             taxable_dividend=_s(rep.taxable_dividend) or "0.00",
+            exempt_dividend=_s(rep.exempt_dividend) or "0.00",
             taxable_interest=_s(rep.taxable_interest) or "0.00",
             exempt_interest=_s(rep.exempt_interest) or "0.00",
+            not_verified=rep.not_verified,
+            dividend_115bbda_taxable=_s(rep.dividend_115bbda_taxable) or "0.00",
+            rule_notes=[
+                IncomeRuleNoteDto(section=n.section, status=n.status, note=n.note)
+                for n in rep.rule_notes
+            ],
             monthly_series=[
                 MonthlyIncomePointDto(
                     month_key=m.month_key,
                     label=m.label,
                     taxable_dividend=_s(m.taxable_dividend) or "0.00",
+                    exempt_dividend=_s(m.exempt_dividend) or "0.00",
                     taxable_interest=_s(m.taxable_interest) or "0.00",
                     exempt_interest=_s(m.exempt_interest) or "0.00",
                     total=_s(m.total) or "0.00",
@@ -2433,6 +2486,8 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
                     taxable_amount=_s(e.taxable_amount) or "0.00",
                     exempt_amount=_s(e.exempt_amount) or "0.00",
                     tax_bucket=e.tax_bucket,
+                    rule_section=e.rule_section,
+                    rule_status=e.rule_status,
                 )
                 for e in rep.events
             ],
