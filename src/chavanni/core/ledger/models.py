@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, NamedTuple
 
-from chavanni.core.ledger.quality import COST_UNKNOWN, PURCHASE_DATE_UNKNOWN
+from chavanni.core.ledger.quality import COST_UNKNOWN, PURCHASE_DATE_UNKNOWN, UNMATCHED_DISPOSAL
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -446,13 +446,50 @@ class Ledger:
     settlement_remainders: dict[int, LedgerEvent] = field(default_factory=dict)
 
 
+class UnmatchedDisposal(NamedTuple):
+    """A disposal quantity that no earlier acquisition covered (issue #15).
+
+    Positional order keeps `account_id, instrument_id, date, units` first for callers that
+    snapshot or inspect them; `event_id`, `event_type`, `taxable` and `sale_price_known`
+    identify the sale and whether it belongs in the tax year.
+    """
+
+    account_id: int
+    instrument_id: int
+    date: date
+    units: Decimal
+    event_id: int
+    event_type: str
+    taxable: bool
+    sale_price_known: bool
+
+
+@dataclass(frozen=True, slots=True)
+class UnmatchedSale:
+    """A user-facing unmatched disposal/sale in the ledger scope (issue #15)."""
+
+    event_id: int
+    instrument_id: int
+    instrument_name: str
+    instrument_isin: str | None
+    instrument_kind: str
+    instrument_bucket: str
+    account_id: int
+    account_label: str
+    sell_date: date
+    units: Decimal
+    event_type: str
+    cause: str
+    still_held: bool
+
+
 @dataclass(slots=True)
 class ReplayResult:
     open_lots: list[OpenLot]
     closed_matches: list[ClosedLotMatch]
     cash_balances: dict[tuple[int, int], CashBalanceState]
     units_by_acc_inst: dict[tuple[int, int], Decimal]
-    unmatched_disposals: list[tuple[int, int, date, Decimal]] = field(default_factory=list)
+    unmatched_disposals: list[UnmatchedDisposal] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -492,6 +529,7 @@ class HoldingSummary:
     acquired_known: bool = True
     cost_unknown_units: Decimal = ZERO
     quality_note: str | None = None
+    unmatched_sales: tuple[UnmatchedSale, ...] = ()
 
     @property
     def quality_reasons(self) -> tuple[str, ...]:
@@ -500,6 +538,8 @@ class HoldingSummary:
             out.append(COST_UNKNOWN)
         if not self.acquired_known:
             out.append(PURCHASE_DATE_UNKNOWN)
+        if self.unmatched_sales:
+            out.append(UNMATCHED_DISPOSAL)
         return tuple(out)
 
 

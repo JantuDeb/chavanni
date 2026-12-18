@@ -1,6 +1,6 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { ChevronRight, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { InfoTip } from "../components/common/InfoTip";
 import { LedgerTable } from "../components/common/LedgerTable";
@@ -14,16 +14,20 @@ import {
   type EventFormValues,
 } from "../lib/eventEdit";
 import { Money, ReturnBadge } from "../components/money/Money";
+import { ShortfallNotice } from "../components/common/ShortfallNotice";
+import { ApiError, type Shortfall } from "../lib/api";
 import { eventTypePillClass } from "./OverviewPage";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
 type LotDto = components["schemas"]["LotDto"];
 type RecentEventDto = components["schemas"]["RecentEventDto"];
+type UnmatchedSaleDto = components["schemas"]["UnmatchedSaleDto"];
 
 export interface HoldingsPageProps {
   holdings: HoldingDto[];
   lots: LotDto[];
   events: RecentEventDto[];
+  unmatchedSales: UnmatchedSaleDto[];
   selectedPan?: string;
   selectedInstrumentId?: number | null;
   privacy: boolean;
@@ -78,6 +82,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   holdings,
   lots,
   events,
+  unmatchedSales,
   selectedPan,
   selectedInstrumentId = null,
   privacy,
@@ -106,6 +111,17 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   const [actionBusy, setActionBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [editShortfall, setEditShortfall] = useState<{
+    shortfalls: Shortfall[];
+    message: string;
+    eventId: number;
+  } | null>(null);
+
+  // Any change to the edit form while a shortfall notice is open clears the notice, so
+  // confirming always sends the values currently in the form.
+  useEffect(() => {
+    setEditShortfall(null);
+  }, [editDraft]);
 
   const totalValue = useMemo(
     () => holdings.reduce((s, h) => s + (h.market_value !== null ? Number(h.market_value) : 0), 0),
@@ -116,6 +132,10 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   const totalCost = costTotals.cost;
   const totalGain = costTotals.gain;
   const totalGainPct = costTotals.gainPct;
+  const soldOutSales = useMemo(
+    () => unmatchedSales.filter((s) => !s.still_held),
+    [unmatchedSales]
+  );
 
   const hasRegularPlans = useMemo(
     () => holdings.some((h) => h.plan_type === "regular"),
@@ -153,6 +173,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         header: "Holding",
         cell: ({ row }) => {
           const h = row.original;
+          const unmatchedSales = h.unmatched_sales ?? [];
           return (
             <div className="min-w-[165px]">
               <div className="font-semibold text-[var(--cv-ink)] flex items-center gap-1.5">
@@ -160,6 +181,20 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 {h.plan_type === "regular" && (
                   <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0">
                     Regular
+                  </span>
+                )}
+                {unmatchedSales.length > 0 && (
+                  <span
+                    title={unmatchedSales
+                      .map(
+                        (s) =>
+                          `${s.units} units sold on ${s.sell_date} (${s.account_label}) — ${s.cause}`
+                      )
+                      .join("\n")}
+                    className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0"
+                  >
+                    {unmatchedSales.length} unmatched sale
+                    {unmatchedSales.length === 1 ? "" : "s"}
                   </span>
                 )}
               </div>
@@ -527,6 +562,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   setConfirmDeleteEvId(null);
                   setActionErr(null);
                   setActionMsg(null);
+                  setEditShortfall(null);
                   setEditingEv(ev);
                   setEditDraft(eventFormValues(ev));
                 }}
@@ -755,6 +791,64 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
         />
       )}
 
+      {subTab === "positions" && soldOutSales.length > 0 && (
+        <div className="cv-card p-3.5 space-y-2">
+          <div>
+            <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">
+              Sales with no matching purchase
+            </h3>
+            <p className="text-[11.5px] text-[var(--cv-ink-muted)] leading-snug">
+              Sold-out instruments whose sale units have no earlier purchase on record. They are
+              left out of positions, totals and allocation until the earlier purchase is added.
+            </p>
+          </div>
+          <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto">
+            <table className="cv-ledger-table cv-ledger-table-compact">
+              <thead>
+                <tr>
+                  <th>Sold-out instrument</th>
+                  <th>Date</th>
+                  <th className="num">Units</th>
+                  <th>Account</th>
+                  <th>Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                {soldOutSales.map((sale) => (
+                  <tr
+                    key={`${sale.event_id}-${sale.instrument_id}`}
+                    className="cursor-pointer"
+                    onClick={() => onSelectInstrument(sale.instrument_id)}
+                  >
+                    <td>
+                      <div className="font-semibold">{sale.instrument_name}</div>
+                      <div className="text-[10.5px] text-[var(--cv-ink-muted)] font-mono-code">
+                        {sale.isin || sale.kind?.toUpperCase() || ""}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="font-mono-code text-[11.5px] whitespace-nowrap">
+                        {sale.sell_date}
+                      </div>
+                      <div className="text-[10px] text-[var(--cv-ink-muted)]">
+                        {sale.event_type}
+                      </div>
+                    </td>
+                    <td className="num">
+                      {Number(sale.units).toLocaleString("en-IN", {
+                        maximumFractionDigits: 4,
+                      })}
+                    </td>
+                    <td className="text-[11.5px]">{sale.account_label}</td>
+                    <td className="text-[11px] text-[var(--cv-ink-muted)]">{sale.cause}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {subTab === "lots" && (
         <LedgerTable
           data={lots}
@@ -775,9 +869,10 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 e.preventDefault();
                 setActionBusy(true);
                 setActionErr(null);
+                setEditShortfall(null);
+                const original = eventFormValues(editingEv);
+                const payload = changedEventFields(original, editDraft);
                 try {
-                  const original = eventFormValues(editingEv);
-                  const payload = changedEventFields(original, editDraft);
                   await onEditEvent(editingEv.id, payload);
                   setActionMsg(
                     eventEditSavedMessage(
@@ -789,9 +884,17 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   );
                   setEditingEv(null);
                 } catch (err) {
-                  setActionErr(
-                    err instanceof Error ? err.message : "Failed to update transaction"
-                  );
+                  if (err instanceof ApiError && err.status === 409 && err.shortfalls.length > 0) {
+                    setEditShortfall({
+                      shortfalls: err.shortfalls,
+                      message: err.message,
+                      eventId: editingEv.id,
+                    });
+                  } else {
+                    setActionErr(
+                      err instanceof Error ? err.message : "Failed to update transaction"
+                    );
+                  }
                 } finally {
                   setActionBusy(false);
                 }
@@ -882,6 +985,43 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   {editHint}
                 </p>
               )}
+              {editShortfall && editShortfall.eventId === editingEv.id && (
+                <ShortfallNotice
+                  shortfalls={editShortfall.shortfalls}
+                  message={editShortfall.message}
+                  busy={actionBusy}
+                  confirmLabel="Record anyway"
+                  onConfirm={async () => {
+                    setActionBusy(true);
+                    setActionErr(null);
+                    try {
+                      const original = eventFormValues(editingEv);
+                      const payload = {
+                        ...changedEventFields(original, editDraft),
+                        confirm_shortfall: true,
+                      };
+                      await onEditEvent(editShortfall.eventId, payload);
+                      setActionMsg(
+                        eventEditSavedMessage(
+                          original,
+                          editDraft,
+                          editShortfall.eventId,
+                          editingEv.instrument_name
+                        )
+                      );
+                      setEditShortfall(null);
+                      setEditingEv(null);
+                    } catch (err) {
+                      setActionErr(
+                        err instanceof Error ? err.message : "Failed to update transaction"
+                      );
+                    } finally {
+                      setActionBusy(false);
+                    }
+                  }}
+                  onCancel={() => setEditShortfall(null)}
+                />
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
@@ -895,6 +1035,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                   onClick={() => {
                     setEditingEv(null);
                     setActionErr(null);
+                    setEditShortfall(null);
                   }}
                   className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule)] text-[12px]"
                 >

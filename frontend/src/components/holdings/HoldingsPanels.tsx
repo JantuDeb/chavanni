@@ -8,7 +8,9 @@ import { InfoTip } from "../common/InfoTip";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money, ReturnBadge } from "../money/Money";
 import { RightPanel } from "../shell/RightPanel";
+import { ApiError, type Shortfall } from "../../lib/api";
 import { todayIst } from "../../lib/istDate";
+import { ShortfallNotice } from "../common/ShortfallNotice";
 import {
   changedEventFields,
   derivedPriceHint,
@@ -225,6 +227,11 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   const [ignoreOnImport, setIgnoreOnImport] = useState(true);
   const [mutBusy, setMutBusy] = useState(false);
   const [mutErr, setMutErr] = useState<string | null>(null);
+  const [editShortfall, setEditShortfall] = useState<{
+    shortfalls: Shortfall[];
+    message: string;
+    eventId: number;
+  } | null>(null);
 
   useEffect(() => {
     setEditingEvId(null);
@@ -234,7 +241,24 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
     setRemoveConfirmOpen(false);
     setIgnoreOnImport(true);
     setMutErr(null);
+    setEditShortfall(null);
   }, [detail?.holding.instrument_id]);
+
+  // Any change to the edit form while a shortfall notice is open clears the notice, so
+  // confirming can never submit an older payload.
+  useEffect(() => {
+    setEditShortfall(null);
+  }, [evDraft]);
+
+  const unmatchedSales = detail?.holding.unmatched_sales ?? [];
+  const isSoldOut = detail !== null && Number(detail.holding.units) === 0 && unmatchedSales.length > 0;
+  // A blank cost or P&L here comes from an unknown lot cost, not from an unmatched sale (which is
+  // shown in its own section), so label it by the cost reasons only.
+  const hasUnmatched = !!detail?.holding.quality_reasons?.includes("unmatched_disposal");
+  const costCellQuality = {
+    reasons: detail?.holding.quality_reasons?.filter((r) => r !== "unmatched_disposal"),
+    note: hasUnmatched ? null : detail?.holding.quality_note,
+  };
 
   const detailPriceOption = useMemo(() => {
     const hist = detail?.price_history || [];
@@ -297,7 +321,13 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                 Market value
               </div>
               <div className="text-[16px] font-semibold">
-                <Money value={detail.holding.market_value} privacy={privacy} decimals={2} />
+                {isSoldOut ? (
+                  <span className="text-[var(--cv-ink-muted)]" title="No units held">
+                    —
+                  </span>
+                ) : (
+                  <Money value={detail.holding.market_value} privacy={privacy} decimals={2} />
+                )}
               </div>
             </div>
             <div className="space-y-0.5">
@@ -305,8 +335,12 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                 Unrealized P&amp;L
               </div>
               <div className="text-[14px] font-semibold">
-                {detail.holding.unrealized_gain === null && !detail.holding.cost_known ? (
-                  <QualityBadge reasons={detail.holding.quality_reasons} note={detail.holding.quality_note} align="right" />
+                {isSoldOut ? (
+                  <span className="text-[var(--cv-ink-muted)]" title="No units held">
+                    —
+                  </span>
+                ) : detail.holding.unrealized_gain === null && detail.holding.cost_basis === null ? (
+                  <QualityBadge {...costCellQuality} align="right" />
                 ) : (
                   <Money
                     value={detail.holding.unrealized_gain}
@@ -324,8 +358,12 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                 Cost basis
               </div>
               <div className="text-[13px] font-medium">
-                {detail.holding.cost_basis === null ? (
-                  <QualityBadge reasons={detail.holding.quality_reasons} note={detail.holding.quality_note} align="left" />
+                {isSoldOut ? (
+                  <span className="text-[var(--cv-ink-muted)]" title="No units held">
+                    —
+                  </span>
+                ) : detail.holding.cost_basis === null ? (
+                  <QualityBadge {...costCellQuality} align="left" />
                 ) : (
                   <Money value={detail.holding.cost_basis} privacy={privacy} decimals={2} />
                 )}
@@ -346,7 +384,9 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             </div>
           </div>
 
-          {(detail.holding.quality_reasons?.length ?? 0) > 0 && (
+          {(detail.holding.quality_reasons ?? []).some(
+            (r) => r === "cost_unknown" || r === "purchase_date_unknown"
+          ) && (
             <div
               role="note"
               className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
@@ -362,6 +402,35 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                   ? "Term, XIRR and tax wait for the date."
                   : "Gain, XIRR and tax stay empty until you enter what you paid."}{" "}
                 Use “Enter cost &amp; date” on a lot below.
+              </p>
+            </div>
+          )}
+
+          {unmatchedSales.length > 0 && (
+            <div
+              role="note"
+              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
+            >
+              <div className="font-semibold text-[var(--cv-warning)]">
+                Sales with no matching purchase ({unmatchedSales.length})
+              </div>
+              <ul className="space-y-1">
+                {unmatchedSales.map((sale) => (
+                  <li key={sale.event_id}>
+                    <span className="font-mono-code">{sale.sell_date}</span> ·{" "}
+                    {Number(sale.units).toLocaleString("en-IN", {
+                      maximumFractionDigits: 4,
+                    })}{" "}
+                    units ({sale.event_type}) · {sale.account_label}
+                    <span className="block text-[11.5px] text-[var(--cv-ink-muted)]">
+                      {sale.cause}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11.5px] text-[var(--cv-ink-muted)] leading-snug">
+                These units are left out of gain totals. Import the earlier statement or add the
+                purchase in the transactions list below.
               </p>
             </div>
           )}
@@ -600,16 +669,25 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                       e.preventDefault();
                       setMutBusy(true);
                       setMutErr(null);
+                      setEditShortfall(null);
+                      const payload = original
+                        ? changedEventFields(eventFormValues(original), evDraft)
+                        : evDraft;
                       try {
-                        const payload = original
-                          ? changedEventFields(eventFormValues(original), evDraft)
-                          : evDraft;
                         await onEditEvent(editingEvId, payload);
                         setEditingEvId(null);
                       } catch (err) {
-                        setMutErr(
-                          err instanceof Error ? err.message : "Failed to update transaction"
-                        );
+                        if (err instanceof ApiError && err.status === 409 && err.shortfalls.length > 0) {
+                          setEditShortfall({
+                            shortfalls: err.shortfalls,
+                            message: err.message,
+                            eventId: editingEvId,
+                          });
+                        } else {
+                          setMutErr(
+                            err instanceof Error ? err.message : "Failed to update transaction"
+                          );
+                        }
                       } finally {
                         setMutBusy(false);
                       }
@@ -696,6 +774,36 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                         {hint}
                       </p>
                     )}
+                    {editShortfall && editShortfall.eventId === editingEvId && (
+                      <ShortfallNotice
+                        shortfalls={editShortfall.shortfalls}
+                        message={editShortfall.message}
+                        busy={mutBusy}
+                        confirmLabel="Record anyway"
+                        onConfirm={async () => {
+                          setMutBusy(true);
+                          setMutErr(null);
+                          try {
+                            const payload: EventEditPayload = original
+                              ? {
+                                  ...changedEventFields(eventFormValues(original), evDraft),
+                                  confirm_shortfall: true,
+                                }
+                              : { ...evDraft, confirm_shortfall: true };
+                            await onEditEvent(editShortfall.eventId, payload);
+                            setEditShortfall(null);
+                            setEditingEvId(null);
+                          } catch (err) {
+                            setMutErr(
+                              err instanceof Error ? err.message : "Failed to update transaction"
+                            );
+                          } finally {
+                            setMutBusy(false);
+                          }
+                        }}
+                        onCancel={() => setEditShortfall(null)}
+                      />
+                    )}
                     <div className="flex items-center gap-2">
                       <button
                         type="submit"
@@ -708,6 +816,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                         type="button"
                         onClick={() => {
                           setMutErr(null);
+                          setEditShortfall(null);
                           setEditingEvId(null);
                         }}
                         className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
@@ -806,6 +915,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
                               title="Edit transaction"
                               onClick={() => {
                                 setMutErr(null);
+                                setEditShortfall(null);
                                 setConfirmDeleteEvId(null);
                                 setCostEntryEvId(null);
                                 setEditingEvId(ev.id);
@@ -927,7 +1037,7 @@ export interface ManualEventPanelProps {
   pans: PanDto[];
   prefill?: ManualPrefill | null;
   onClose: () => void;
-  onAddManualEvent: (payload: Record<string, string>) => Promise<void>;
+  onAddManualEvent: (payload: Record<string, string | boolean>) => Promise<void>;
 }
 
 export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
@@ -939,6 +1049,10 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
+  const [manualShortfall, setManualShortfall] = useState<{
+    shortfalls: Shortfall[];
+    message: string;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<InstrumentSearchDto[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -969,6 +1083,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
   useEffect(() => {
     if (open) {
       setFormErr(null);
+      setManualShortfall(null);
       setSearchResults([]);
       setCustomPanMode(pans.length === 0);
       if (prefill) {
@@ -989,6 +1104,12 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       setTimeout(() => searchInputRef.current?.focus(), 50);
     }
   }, [open, prefill, pans.length]);
+
+  // Editing any form field while a shortfall notice is open clears the notice, so confirming
+  // always sends the values currently in the form.
+  useEffect(() => {
+    setManualShortfall(null);
+  }, [mForm]);
 
   useEffect(() => {
     if (!open) return;
@@ -1021,17 +1142,21 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
     return null;
   }, [mForm.quantity, mForm.price]);
 
-  const submitManual = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const buildManualPayload = () => {
+    const q = Number(mForm.quantity || "1");
+    const p = Number(mForm.price || "0");
+    const amt =
+      mForm.amount ||
+      (Number.isFinite(q) && Number.isFinite(p) ? (q * p).toFixed(2) : "0.00");
+    return { ...mForm, amount: amt };
+  };
+
+  const sendManual = async (payload: Record<string, string | boolean>) => {
     setBusy(true);
     setFormErr(null);
     try {
-      const q = Number(mForm.quantity || "1");
-      const p = Number(mForm.price || "0");
-      const amt =
-        mForm.amount ||
-        (Number.isFinite(q) && Number.isFinite(p) ? (q * p).toFixed(2) : "0.00");
-      await onAddManualEvent({ ...mForm, amount: amt });
+      await onAddManualEvent(payload);
+      setManualShortfall(null);
       setMForm((prev) => ({
         ...prev,
         name: "",
@@ -1042,10 +1167,23 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       }));
       onClose();
     } catch (err) {
-      setFormErr(err instanceof Error ? err.message : "Failed to save event");
+      if (err instanceof ApiError && err.status === 409 && err.shortfalls.length > 0) {
+        setManualShortfall({
+          shortfalls: err.shortfalls,
+          message: err.message,
+        });
+      } else {
+        setFormErr(err instanceof Error ? err.message : "Failed to save event");
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const submitManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setManualShortfall(null);
+    await sendManual(buildManualPayload());
   };
 
   return (
@@ -1067,7 +1205,10 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
               type="search"
               value={searchQuery}
               onFocus={() => searchResults.length > 0 && setDropdownOpen(true)}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setManualShortfall(null);
+              }}
               placeholder="Type stock, MF, ISIN, or ticker…"
               className="w-full pl-8 pr-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
             />
@@ -1306,6 +1447,19 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
               ₹{computedAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </div>
+        )}
+
+        {manualShortfall && (
+          <ShortfallNotice
+            shortfalls={manualShortfall.shortfalls}
+            message={manualShortfall.message}
+            busy={busy}
+            confirmLabel="Record anyway"
+            onConfirm={() =>
+              sendManual({ ...buildManualPayload(), confirm_shortfall: true })
+            }
+            onCancel={() => setManualShortfall(null)}
+          />
         )}
 
         {formErr && (
