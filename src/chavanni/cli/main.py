@@ -756,7 +756,7 @@ def _run_command(
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        app = create_app(cfg)
+        app = create_app(cfg, startup_sync=True)
         url = _browser_url(args.host, args.port)
         print(f"Chavanni web: open {url} in your browser", flush=True)
         if not url.startswith("http://localhost:"):

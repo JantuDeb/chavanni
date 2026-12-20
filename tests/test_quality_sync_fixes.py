@@ -1,0 +1,188 @@
+"""Quality-item sync fixes: MF sync decision, job deep links and startup catch-up."""
+
+from __future__ import annotations
+
+import threading
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from chavanni.core.config import Config
+from chavanni.core.data_mode import write_active_mode
+from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.db.migrate import migrate
+from chavanni.core.feeds.mf_portfolios import mf_portfolios_need_sync
+from chavanni.core.jobs import run_job
+from chavanni.core.scheduler import SCHEDULED_JOBS, start_startup_sync, update_job_schedule
+from chavanni.web.app import create_app
+
+
+def _cfg(tmp_path: Path) -> Config:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    return cfg
+
+
+def _held_fund(cfg: Config, isin: str = "INF000A99001") -> int:
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-20T00:00:00+00:00"
+    with write_tx(conn):
+        if conn.execute("SELECT 1 FROM pans WHERE pan = 'ABCDE1234F'").fetchone() is None:
+            conn.execute(
+                "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Me', 1, ?)",
+                (now,),
+            )
+        acc = conn.execute(
+            "INSERT INTO accounts (kind, institution, external_id, owner_pan, status, created_at) "
+            "VALUES ('mf_folio', 'AMC', ?, 'ABCDE1234F', 'active', ?)",
+            (f"F-{isin[-4:]}", now),
+        ).lastrowid
+        inst = conn.execute(
+            "INSERT INTO instruments (kind, isin, name, category, sub_category) "
+            "VALUES ('mutual_fund', ?, 'Sample Equity Fund', 'Equity Scheme', 'Flexi Cap Fund')",
+            (isin,),
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, "
+            "price, amount, fees, currency, source_kind, dedup_key, occurrence_index, detail, created_at) "
+            "VALUES ('BUY', ?, ?, '2026-01-10', '10', '100', '1000', '0', 'INR', 'manual', ?, 0, '{}', ?)",
+            (acc, inst, f"k-{isin}", now),
+        )
+    conn.close()
+    return int(inst)
+
+
+def _disclosure(cfg: Config, inst_id: int, month: str) -> None:
+    conn = connect_rw(cfg.db_path)
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, "
+            "weight, asset_type, is_hedged, source) "
+            "VALUES (?, ?, 'INE009A01021', 'Infosys Ltd', '100', 'Equity', 0, 'test')",
+            (inst_id, month),
+        )
+    conn.close()
+
+
+def test_mf_sync_needed_until_every_held_fund_has_a_fresh_disclosure(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    inst = _held_fund(cfg)
+    today = date(2026, 12, 21)
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert mf_portfolios_need_sync(conn, today=today, max_age_days=40) is True
+    finally:
+        conn.close()
+    _disclosure(cfg, inst, "2026-12")
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert mf_portfolios_need_sync(conn, today=today, max_age_days=40) is False
+    finally:
+        conn.close()
+    # A second held fund without rows needs the sync again.
+    second = _held_fund(cfg, "INF000A99002")
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert mf_portfolios_need_sync(conn, today=today, max_age_days=40) is True
+    finally:
+        conn.close()
+    _disclosure(cfg, second, "2026-10")
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert mf_portfolios_need_sync(conn, today=today, max_age_days=40) is True
+    finally:
+        conn.close()
+    _disclosure(cfg, second, "2026-12")
+    conn = connect_rw(cfg.db_path)
+    try:
+        assert mf_portfolios_need_sync(conn, today=today, max_age_days=40) is False
+    finally:
+        conn.close()
+
+
+def test_sync_all_runs_mf_holdings_when_a_held_fund_is_missing_disclosure(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _held_fund(cfg)
+    with (
+        patch("chavanni.core.jobs.today_ist", return_value=date(2026, 12, 21)),
+        patch("chavanni.core.jobs.sync_amfi_nav", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nse_bhavcopy", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nifty_benchmark", return_value={"data_date": "2026-12-21"}),
+        patch("chavanni.core.jobs.sync_mf_portfolios", return_value={"matched_schemes": 1}) as mf,
+    ):
+        res = run_job(cfg, "sync-all")
+    assert res.status == "ok"
+    assert mf.called
+    assert res.summary["sync_mf_portfolios"] == {"matched_schemes": 1}
+
+
+def test_sync_all_skips_mf_holdings_when_every_held_fund_is_fresh(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    inst = _held_fund(cfg)
+    _disclosure(cfg, inst, "2026-12")
+    with (
+        patch("chavanni.core.jobs.today_ist", return_value=date(2026, 12, 21)),
+        patch("chavanni.core.jobs.sync_amfi_nav", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nse_bhavcopy", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nifty_benchmark", return_value={"data_date": "2026-12-21"}),
+        patch("chavanni.core.jobs.sync_mf_portfolios", return_value={"matched_schemes": 1}) as mf,
+    ):
+        res = run_job(cfg, "sync-all")
+    assert res.status == "ok"
+    assert not mf.called
+    assert "sync_mf_portfolios" not in res.summary
+
+
+def test_startup_sync_runs_due_enabled_jobs_once_and_respects_sample(
+    tmp_path: Path,
+) -> None:
+    cfg = _cfg(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    update_job_schedule(conn, "backup", enabled=False, cron="30 3 * * *")
+    conn.close()
+    calls: list[str] = []
+
+    def runner(_cfg: Config, job_name: str) -> object:
+        calls.append(job_name)
+        return type("R", (), {"status": "ok"})()
+
+    started = start_startup_sync(
+        cfg, runner=runner, spawn=lambda _name, fn: fn()
+    )
+    expected = sorted(spec.job_name for spec in SCHEDULED_JOBS if spec.job_name != "backup")
+    assert sorted(started) == expected
+    assert sorted(calls) == expected
+
+    # Sample mode never starts background syncs.
+    sample_cfg = _cfg(tmp_path / "sample")
+    write_active_mode(sample_cfg, "sample")
+    sample_calls: list[str] = []
+    assert (
+        start_startup_sync(
+            sample_cfg,
+            runner=lambda _cfg, job: sample_calls.append(job) or {"status": "ok"},
+            spawn=lambda _name, fn: fn(),
+        )
+        == []
+    )
+    assert sample_calls == []
+
+
+def test_web_app_starts_background_catch_up_only_when_enabled(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from chavanni.core import scheduler as scheduler_mod
+
+    cfg = _cfg(tmp_path)
+    called = threading.Event()
+    monkeypatch.setattr(
+        scheduler_mod,
+        "start_startup_sync",
+        lambda _cfg: called.set() or [],
+    )
+    app = create_app(cfg, startup_sync=True)
+    with TestClient(app):
+        assert called.wait(2)

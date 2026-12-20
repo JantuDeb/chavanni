@@ -231,8 +231,9 @@ def _link(
     pan_id: str | None = None,
     instrument_id: int | None = None,
     tab: str | None = None,
+    job: str | None = None,
 ) -> str | None:
-    """Attach the current person filter and an exact instrument/tab to a plain screen path."""
+    """Attach the current person filter and an exact instrument/tab/job to a plain screen path."""
     if not path:
         return None
     parts = urlsplit(path)
@@ -245,6 +246,8 @@ def _link(
         tab = "upload"
     if tab:
         params.setdefault("tab", tab)
+    if job:
+        params.setdefault("job", job)
     query = urlencode(sorted(params.items()))
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
@@ -494,7 +497,7 @@ def _feed_facts(
                         "error and run it again."
                     ),
                     detail=run_error,
-                    link_path=_link("/inbox", pan_id=pan_id, tab="jobs"),
+                    link_path=_link("/inbox", pan_id=pan_id, tab="jobs", job=job_name),
                     link_label="Open sync jobs",
                 )
             )
@@ -518,7 +521,7 @@ def _feed_facts(
                         "sync in Inbox & Sync so prices and returns use current data."
                     ),
                     detail=detail,
-                    link_path=_link("/inbox", pan_id=pan_id, tab="jobs"),
+                    link_path=_link("/inbox", pan_id=pan_id, tab="jobs", job=job_name),
                     link_label="Run sync job",
                 )
             )

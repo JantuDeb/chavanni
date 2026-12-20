@@ -124,7 +124,12 @@ def _json_safe_error_value(value: object, *, depth: int = 0) -> object:
     return redact_text(str(value))
 
 
-def create_app(config: Config | None = None, *, tighten_permissions: bool = True) -> FastAPI:
+def create_app(
+    config: Config | None = None,
+    *,
+    tighten_permissions: bool = True,
+    startup_sync: bool = False,
+) -> FastAPI:
     """Build the web app.
 
     Unless `tighten_permissions` is False (used to export the OpenAPI schema, which must not touch
@@ -155,6 +160,20 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         with _single_web_process_lock(cfg):
+            if startup_sync:
+                import threading
+
+                from chavanni.core.scheduler import start_startup_sync
+
+                def _startup_sync() -> None:
+                    try:
+                        start_startup_sync(cfg)
+                    except Exception as exc:  # background catch-up must not crash the app
+                        log.warning("Startup sync failed: %s", exc)
+
+                threading.Thread(
+                    target=_startup_sync, name="startup-sync", daemon=True
+                ).start()
             async with mcp_server.session_manager.run():
                 yield
             data_mode.close()

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import calendar
 import re
 import sqlite3
 import tempfile
 from collections import Counter, defaultdict
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import BinaryIO
@@ -349,15 +351,9 @@ def _is_lookthrough_fund(row: sqlite3.Row) -> bool:
     return False
 
 
-def sync_mf_portfolios(
-    conn: sqlite3.Connection,
-    http: httpx.Client | None = None,
-    *,
-    local_zst_path: Path | None = None,
-    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
-) -> dict[str, int]:
-    """Import latest-month underlying stock holdings for held MFs from portfolio.db.zst."""
-    held_rows = conn.execute(
+def held_lookthrough_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Held mutual funds and equity ETFs whose monthly disclosures can be opened."""
+    rows = conn.execute(
         """
         SELECT DISTINCT i.id, i.isin, i.amfi_code, i.name, i.amc, i.kind,
                i.ticker, i.category, i.sub_category
@@ -366,7 +362,49 @@ def sync_mf_portfolios(
         WHERE i.kind IN ('mutual_fund', 'etf', 'equity')
         """
     ).fetchall()
-    held = [r for r in held_rows if _is_lookthrough_fund(r)]
+    return [r for r in rows if _is_lookthrough_fund(r)]
+
+
+def mf_portfolios_need_sync(
+    conn: sqlite3.Connection, *, today: date, max_age_days: int
+) -> bool:
+    """Whether any held fund/ETF lacks a disclosure newer than the staleness limit."""
+    held_ids = sorted({int(r["id"]) for r in held_lookthrough_rows(conn)})
+    if not held_ids:
+        return False
+    placeholders = ",".join("?" for _ in held_ids)
+    current_month = today.strftime("%Y-%m")
+    best_month: dict[int, str] = {}
+    for r in conn.execute(
+        f"SELECT scheme_id, month FROM mf_portfolio_holdings WHERE scheme_id IN ({placeholders})",
+        tuple(held_ids),
+    ):
+        scheme_id = int(r["scheme_id"])
+        month = _normalize_month(r["month"])
+        if not month or month > current_month:
+            continue
+        if month > best_month.get(scheme_id, ""):
+            best_month[scheme_id] = month
+    for scheme_id in held_ids:
+        month = best_month.get(scheme_id)
+        if month is None:
+            return True
+        year, month_num = (int(part) for part in month.split("-"))
+        month_end = date(year, month_num, calendar.monthrange(year, month_num)[1])
+        if (today - month_end).days > max_age_days:
+            return True
+    return False
+
+
+def sync_mf_portfolios(
+    conn: sqlite3.Connection,
+    http: httpx.Client | None = None,
+    *,
+    local_zst_path: Path | None = None,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
+) -> dict[str, int]:
+    """Import latest-month underlying stock holdings for held MFs from portfolio.db.zst."""
+    held = held_lookthrough_rows(conn)
     if not held:
         return {"held_schemes": 0, "matched_schemes": 0, "holdings_upserted": 0, "equity_sectors_backfilled": 0}
 

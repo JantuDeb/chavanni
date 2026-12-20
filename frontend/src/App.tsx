@@ -197,6 +197,7 @@ export const App: React.FC = () => {
     };
   });
   const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>("upload");
+  const [inboxJob, setInboxJob] = useState<string | null>(null);
   const [settingsSubTabRequest, setSettingsSubTabRequest] = useState<SettingsSubTab | null>(
     () => settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).tab
   );
@@ -522,8 +523,13 @@ export const App: React.FC = () => {
     const pid = params.get("pan_id");
     if (pid && hasPan(pid)) setSelectedPan(pid);
     const tabParam = params.get("tab");
-    if (target === "inbox" && (tabParam === "upload" || tabParam === "history" || tabParam === "jobs")) {
-      setInboxSubTab(tabParam);
+    if (target === "inbox") {
+      if (tabParam === "upload" || tabParam === "history" || tabParam === "jobs") {
+        setInboxSubTab(tabParam);
+      }
+      setInboxJob(params.get("job"));
+    } else {
+      setInboxJob(null);
     }
     if (target === "settings") {
       if (
@@ -819,6 +825,7 @@ export const App: React.FC = () => {
       activeTab={tab}
       onSelectTab={(t) => {
         setSettingsSubTabRequest(null);
+        setInboxJob(null);
         setTab(t);
         if (t !== "holdings") {
           setSelectedInstrumentId(null);
@@ -979,6 +986,7 @@ export const App: React.FC = () => {
                 if (extra?.panId) setSelectedPan(extra.panId);
                 if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
                 if (extra?.inboxTab) setInboxSubTab(extra.inboxTab);
+                setInboxJob(extra?.inboxJob ?? null);
                 setTab(nextTab);
               }}
               onDismissNote={async (noteKey, action) => {
@@ -1085,7 +1093,11 @@ export const App: React.FC = () => {
               scheduledJobs={settingsSummary?.scheduled_jobs || []}
               staleChips={overview?.freshness_chips.filter((c) => c.stale) || []}
               activeSubTab={inboxSubTab}
-              onChangeSubTab={setInboxSubTab}
+              focusJob={inboxJob}
+              onChangeSubTab={(next) => {
+                setInboxSubTab(next);
+                setInboxJob(null);
+              }}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
               onNavigateSettings={() => setTab("settings")}

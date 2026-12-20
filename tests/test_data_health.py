@@ -751,8 +751,10 @@ def test_feeds_show_data_date_last_run_and_error(tmp_path: Path) -> None:
         assert codes["feed_error"][0]["detail"] == "AMFI download timed out"
         assert codes["feed_error"][0]["link_path"].startswith("/inbox?")
         assert "tab=jobs" in codes["feed_error"][0]["link_path"]
+        assert "job=sync-nav" in codes["feed_error"][0]["link_path"]
         assert codes["feed_stale"][0]["subject"] == "AMFI NAV"
         assert codes["feed_stale"][0]["link_path"].startswith("/inbox?")
+        assert "job=sync-nav" in codes["feed_stale"][0]["link_path"]
         # MCP returns the same content.
         mcp = _mcp(cfg, "get_data_health", {"pan": PAN_A})
         assert mcp == d
@@ -1372,6 +1374,8 @@ def test_lookthrough_disclosure_and_unknown_class_reasons_but_not_not_equity(tmp
             item = by_code[code][0]
             assert item["link_path"].startswith("/inbox?")
             assert f"pan_id={pid}" in item["link_path"]
+            assert "tab=jobs" in item["link_path"]
+            assert "job=sync-mf-portfolios" in item["link_path"]
             assert item["link_label"] == "Sync MF holdings"
         invalid_item = by_code["disclosure_invalid"][0]
         assert invalid_item["link_path"] is None

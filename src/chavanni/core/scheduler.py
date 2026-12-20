@@ -507,6 +507,25 @@ class SchedulerLoop:
         return names
 
 
+def start_startup_sync(
+    config: Config,
+    *,
+    runner: Callable[[Config, str], object] | None = None,
+    spawn: Callable[[str, Callable[[], None]], None] | None = None,
+) -> list[str]:
+    """Run one startup catch-up tick for enabled jobs whose run is due.
+
+    This uses the same due calculation as the scheduler loop: a job that never succeeded or
+    whose last success is before its latest scheduled time runs once. Disabled jobs are skipped.
+    """
+    from chavanni.core.data_mode import read_active_mode
+
+    if read_active_mode(config) == "sample":
+        return []
+    loop = SchedulerLoop(config, runner=runner, spawn=spawn)
+    return loop.tick()
+
+
 def run_scheduler_loop(
     config: Config,
     *,

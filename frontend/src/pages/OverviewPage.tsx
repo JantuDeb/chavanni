@@ -1,6 +1,6 @@
 import React from "react";
 import type { components } from "../api/schema";
-import type { NavTab } from "../components/shell/AppShell";
+import type { OverviewNavigate } from "../lib/overview";
 import { OverviewAllocation } from "../components/overview/OverviewAllocation";
 import { OverviewAllocationTable } from "../components/overview/OverviewAllocationTable";
 import { OverviewFreshness } from "../components/overview/OverviewFreshness";
@@ -20,10 +20,7 @@ export interface OverviewPageProps {
   themeKey: string;
   selectedPeriod: string;
   onSelectPeriod: (period: string) => void;
-  onNavigate: (
-    tab: NavTab,
-    extra?: { panId?: string; instrumentId?: number; inboxTab?: "upload" | "history" | "jobs" }
-  ) => void;
+  onNavigate: OverviewNavigate;
   onOpenManual: () => void;
   sampleMode?: boolean;
   onEnterSample: () => Promise<void> | void;

@@ -1,5 +1,5 @@
 import { Play } from "lucide-react";
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { jobScheduleText } from "../../lib/cron";
 import { formatIst } from "../../lib/istDate";
 import { JOB_LIST, type JobRunDto, type ScheduledJobDto } from "../../lib/inbox";
@@ -11,11 +11,29 @@ export const InboxJobsTab: React.FC<{
   jobs: JobRunDto[];
   scheduledJobs: ScheduledJobDto[];
   sampleMode?: boolean;
+  focusJob?: string | null;
   onNavigateSettings?: () => void;
   onRunJob: (jobName: string) => Promise<void>;
-}> = ({ s, jobs, scheduledJobs, sampleMode = false, onNavigateSettings, onRunJob }) => {
+}> = ({
+  s,
+  jobs,
+  scheduledJobs,
+  sampleMode = false,
+  focusJob = null,
+  onNavigateSettings,
+  onRunJob,
+}) => {
   const { error, setError, runningJob, setRunningJob } = s;
   const scheduledByName = new Map(scheduledJobs.map((j) => [j.job_name, j]));
+  const focusedJob = focusJob ? JOB_LIST.find((j) => j.name === focusJob) : undefined;
+  const jobRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  useEffect(() => {
+    if (!focusJob) return;
+    const el = jobRefs.current[focusJob];
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [focusJob]);
   return (
     <div className="space-y-4">
       <InboxErrorBanner error={error} />
@@ -34,6 +52,15 @@ export const InboxJobsTab: React.FC<{
               </button>
             )}
           </div>
+          {focusedJob && (
+            <div
+              role="status"
+              className="rounded-[2px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink)] leading-relaxed"
+            >
+              Run <strong className="font-semibold">{focusedJob.label}</strong> below to fix the
+              item you opened.
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {JOB_LIST.map((j) => {
               const sched = scheduledByName.get(j.name);
@@ -45,10 +72,25 @@ export const InboxJobsTab: React.FC<{
               return (
                 <div
                   key={j.name}
-                  className="cv-card p-4 flex flex-col justify-between gap-3"
+                  ref={(el) => {
+                    jobRefs.current[j.name] = el;
+                  }}
+                  data-job={j.name}
+                  className={`cv-card p-4 flex flex-col justify-between gap-3 ${
+                    focusJob === j.name
+                      ? "border-[var(--cv-accent)] ring-2 ring-[var(--cv-accent)]/30"
+                      : ""
+                  }`}
                 >
                   <div>
-                    <div className="font-semibold text-[13.5px]">{j.label}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="font-semibold text-[13.5px]">{j.label}</div>
+                      {focusJob === j.name && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[10.5px] font-semibold whitespace-nowrap">
+                          Needed for this fix
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
                       Schedule: {schedule} · Zero API cost
                     </div>

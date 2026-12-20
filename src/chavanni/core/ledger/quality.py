@@ -776,7 +776,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "No portfolio disclosure",
         "No monthly disclosure loaded. Sync MF holdings from Imports; value stays uncovered.",
         INCOMPLETE,
-        "/inbox?tab=jobs",
+        "/inbox?tab=jobs&job=sync-mf-portfolios",
         "Sync MF holdings",
     ),
     DISCLOSURE_STALE: ReasonSpec(
@@ -784,7 +784,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "Disclosure too old",
         "Disclosure is older than the limit. Sync MF holdings from Imports.",
         INCOMPLETE,
-        "/inbox?tab=jobs",
+        "/inbox?tab=jobs&job=sync-mf-portfolios",
         "Sync MF holdings",
     ),
     DISCLOSURE_INVALID: ReasonSpec(
@@ -808,7 +808,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "Partial disclosure",
         "Disclosure covers only part of this fund; the unlisted part is left out of covered value.",
         INCOMPLETE,
-        "/inbox?tab=jobs",
+        "/inbox?tab=jobs&job=sync-mf-portfolios",
         "Sync MF holdings",
     ),
     UNKNOWN_CLASS: ReasonSpec(

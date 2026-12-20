@@ -62,6 +62,7 @@ export const OverviewFreshness: React.FC<{
               onClick={() =>
                 onNavigate("inbox", {
                   inboxTab: chip.source_kind.startsWith("sync-") ? "jobs" : "upload",
+                  inboxJob: chip.source_kind.startsWith("sync-") ? chip.source_kind : null,
                 })
               }
               className={`inline-flex items-center gap-1.5 text-left ${

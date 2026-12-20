@@ -8,7 +8,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from chavanni.core.backup_folders import (
@@ -19,7 +19,7 @@ from chavanni.core.backup_folders import (
     prune_own_copies,
     write_second_copy,
 )
-from chavanni.core.clock import to_ist_date, today_ist
+from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.backup import BackupError, write_checked_backup
 from chavanni.core.db.connect import connect_rw, write_tx
@@ -28,7 +28,7 @@ from chavanni.core.feeds.benchmark import sync_nifty_benchmark
 from chavanni.core.feeds.equity_metadata import sync_equity_metadata
 from chavanni.core.feeds.historical_equity import sync_historical_equity_prices
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
-from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
+from chavanni.core.feeds.mf_portfolios import mf_portfolios_need_sync, sync_mf_portfolios
 from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
 from chavanni.core.installation import installation_id
@@ -280,36 +280,17 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         bench = _error_summary(exc)
     out: dict[str, object] = {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
 
-    has_mf = (
-        conn.execute(
-            """
-            SELECT 1 FROM instruments i
-            JOIN ledger_events le ON le.instrument_id = i.id
-            WHERE i.kind IN ('mutual_fund', 'etf')
-               OR (i.kind = 'equity' AND upper(coalesce(i.isin, '')) LIKE 'INF%')
-            LIMIT 1
-            """
-        ).fetchone()
-        is not None
-    )
-    if has_mf:
-        has_mf_holdings = conn.execute("SELECT 1 FROM mf_portfolio_holdings LIMIT 1").fetchone() is not None
-        last_mf_run = conn.execute(
-            "SELECT finished_at AS d FROM job_runs WHERE job_name = 'sync-mf-portfolios' AND status = 'ok' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        need_mf_sync = not has_mf_holdings
-        if not need_mf_sync and last_mf_run and last_mf_run["d"]:
-            try:
-                need_mf_sync = (today_ist() - to_ist_date(last_mf_run["d"])) > timedelta(days=30)
-            except ValueError:
-                need_mf_sync = True
-        if need_mf_sync:
-            try:
-                out["sync_mf_portfolios"] = _call_part(
-                    conn, "sync_mf_portfolios", lambda: sync_mf_portfolios(conn)
-                )
-            except Exception as exc:
-                out["sync_mf_portfolios"] = _error_summary(exc)
+    if mf_portfolios_need_sync(
+        conn,
+        today=today_ist(),
+        max_age_days=int(config.staleness_days.get("mf_portfolios", 40)),
+    ):
+        try:
+            out["sync_mf_portfolios"] = _call_part(
+                conn, "sync_mf_portfolios", lambda: sync_mf_portfolios(conn)
+            )
+        except Exception as exc:
+            out["sync_mf_portfolios"] = _error_summary(exc)
 
     needs_eq_meta = (
         conn.execute(

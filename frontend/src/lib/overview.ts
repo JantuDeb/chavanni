@@ -4,7 +4,12 @@ export const PERIODS = ["1M", "6M", "1Y", "FY", "CY", "ALL"];
 
 export type OverviewNavigate = (
   tab: NavTab,
-  extra?: { panId?: string; instrumentId?: number; inboxTab?: "upload" | "history" | "jobs" }
+  extra?: {
+    panId?: string;
+    instrumentId?: number;
+    inboxTab?: "upload" | "history" | "jobs";
+    inboxJob?: string | null;
+  }
 ) => void;
 
 export function fmtCompactInr(val: number, privacy: boolean): string {

@@ -16,6 +16,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   scheduledJobs = [],
   staleChips = [],
   activeSubTab,
+  focusJob = null,
   onChangeSubTab,
   privacy,
   sampleMode = false,
@@ -94,6 +95,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
           jobs={jobs}
           scheduledJobs={scheduledJobs}
           sampleMode={sampleMode}
+          focusJob={focusJob}
           onNavigateSettings={onNavigateSettings}
           onRunJob={onRunJob}
         />
