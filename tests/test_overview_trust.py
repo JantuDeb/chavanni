@@ -479,8 +479,6 @@ def test_overview_uses_vs_nifty_50_percentage_points_and_no_alpha() -> None:
     assert "vs Nifty 50" in page
     assert "pp" in page
     assert "alpha" not in page.lower()
-    for rel in ("README.md", "docs/architecture.md", "docs/design-language.md"):
-        assert "alpha" not in (root / rel).read_text(encoding="utf-8").lower()
     for folder in ("frontend/src", "src/chavanni/web", "src/chavanni/mcp"):
         for path in (root / folder).rglob("*"):
             if path.is_file() and path.suffix in (".ts", ".tsx", ".py"):

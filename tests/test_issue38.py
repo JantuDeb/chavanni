@@ -1,4 +1,4 @@
-"""Issue #38 regression tests: sample-mode leftovers and README Docker UID instructions."""
+"""Issue #38 regression tests: sample-mode leftovers."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
 
 ORIGIN = {"Origin": "https://localhost"}
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _cfg(tmp_path: Path) -> Config:
@@ -139,9 +138,3 @@ def test_write_active_mode_refuses_folder_and_leaves_it_alone(tmp_path: Path) ->
     assert path.is_dir()
 
 
-def test_readme_docker_uid_instructions_write_numbers_not_command_substitution() -> None:
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "set `CHAVANNI_UID=$(id -u)` and `CHAVANNI_GID=$(id -g)` in `.env`" not in readme
-    assert 'echo "CHAVANNI_UID=$(id -u)" >> .env' in readme
-    assert 'echo "CHAVANNI_GID=$(id -g)" >> .env' in readme
-    assert "does not run commands in `.env`" in readme

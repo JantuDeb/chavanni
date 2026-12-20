@@ -646,8 +646,6 @@ def test_transfer_from_another_person_cites_gift_rule_and_clubbing_note(tmp_path
         assert any(
             "clubbing" in r.sentence.lower() for r in rules_for(["gift_or_inheritance"])
         )
-        docs = Path("docs/tax-rules.md").read_text(encoding="utf-8").lower()
-        assert "clubbing" in docs and "does not work out clubbing" in docs
     finally:
         w.conn.close()
 

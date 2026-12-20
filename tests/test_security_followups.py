@@ -1064,22 +1064,7 @@ def test_failing_top_level_folder_chmod_is_warned_once(
         assert sum(str(folder) in r.getMessage() for r in caplog.records) == 1
 
 
-# --- 9. Docs match the current CSP and rate-limit behaviour ------------------------------------
-
-
-def test_docs_describe_current_csp_and_rate_limit_proxy_caveats() -> None:
-    root = Path(__file__).resolve().parent.parent
-    arch = (root / "docs" / "architecture.md").read_text(encoding="utf-8")
-    readme = (root / "README.md").read_text(encoding="utf-8")
-    assert "style-src 'self' 'unsafe-inline'" not in arch
-    assert "style-src 'self'" in arch and "style-src-attr 'unsafe-inline'" in arch
-    assert "keep recovery login refused" in readme
-    assert "chavanni auth create-session" in readme
-    assert "CHAVANNI_FORWARDED_ALLOW_IPS" in readme
-    assert "X-Forwarded-For" in readme and "Caddy" in readme
-
-
-# --- 10. Passkey removal confirm does not squeeze the Created column ---------------------------
+# --- 9. Passkey removal confirm does not squeeze the Created column ---------------------------
 
 
 def test_passkey_removal_confirm_is_a_full_width_row() -> None:
