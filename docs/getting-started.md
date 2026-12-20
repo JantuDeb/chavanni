@@ -62,11 +62,11 @@ With the default `.env`, open `https://chavanni.home.example.com` through Caddy.
 
 ### Published container image
 
-Releases publish a public multi-arch (`linux/amd64`, `linux/arm64`) image to GitHub Container Registry as `ghcr.io/shantanugoel/chavanni`, tagged with the version (`0.2.0`), major/minor (`0.2`) and `latest`. To run the published image instead of building from source:
+Releases publish a public multi-arch (`linux/amd64`, `linux/arm64`) image to GitHub Container Registry as `ghcr.io/shantanugoel/chavanni`, tagged with the version (`0.2.1`), major/minor (`0.2`) and `latest`. To run the published image instead of building from source:
 
 ```bash
-docker pull ghcr.io/shantanugoel/chavanni:0.2.0
-# In .env: CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.2.0
+docker pull ghcr.io/shantanugoel/chavanni:0.2.1
+# In .env: CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.2.1
 docker compose up -d --no-build
 docker compose exec web chavanni auth bootstrap
 ```
