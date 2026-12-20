@@ -217,12 +217,21 @@ class LedgerCache:
                 conn.execute("COMMIT")
             return cached
 
-    def derived(self, ledger: Ledger, key: Hashable, compute: Callable[[], T]) -> T:
+    def derived(
+        self,
+        ledger: Ledger,
+        key: Hashable,
+        compute: Callable[[], T],
+        *,
+        key_check: Callable[[], Hashable] | None = None,
+    ) -> T:
         """Return a cached result for one ledger snapshot and caller key.
 
         The cache lives only while that exact ledger object is cached. A ledger write clears the
         entries and their derived results; callers include any non-ledger inputs (settings, job
-        runs, backup files) in `key`. Concurrent misses may each compute once.
+        runs, backup files) in `key`. Concurrent misses may each compute once. When non-ledger
+        inputs are read from the database, `key_check` recomputes them after the build and skips
+        storing a result whose inputs changed mid-computation.
         """
         full = (id(ledger), key)
         with self._lock:
@@ -230,6 +239,8 @@ class LedgerCache:
                 self._derived.move_to_end(full)
                 return self._derived[full]
         value = compute()
+        if key_check is not None and key_check() != key:
+            return value
         with self._lock:
             if any(entry is ledger for entry in self._entries.values()):
                 self._derived[full] = value

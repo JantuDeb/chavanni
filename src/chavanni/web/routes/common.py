@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterator, Sequence
-from typing import Annotated
+from collections.abc import Iterable, Iterator, Sequence
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
 
@@ -21,23 +21,58 @@ from chavanni.core.db.connect import connect_rw
 from chavanni.core.feeds import immediate as import_prices
 from chavanni.core.ledger.cache import LedgerCache
 
-# Operational tables read directly by report builders (not part of the cached ledger snapshot).
-_STAMP_TABLES = frozenset(
-    {"app_settings", "dismissed_notes", "job_runs", "price_feed_candidates"}
-)
+# Tables (or focused views) read directly by report builders, outside the cached ledger snapshot.
+_STAMP_SQL: dict[str, str] = {
+    "app_settings": 'SELECT * FROM "app_settings" ORDER BY rowid',
+    "dismissed_notes": 'SELECT * FROM "dismissed_notes" ORDER BY rowid',
+    # Only the latest attempt and latest success of each job can affect reports; old rows are
+    # immutable history and job_runs grows without bound.
+    "job_runs": """
+        SELECT id, job_name, status, started_at, finished_at, error, summary
+        FROM job_runs
+        WHERE id IN (
+            SELECT MAX(id) FROM job_runs GROUP BY job_name
+            UNION
+            SELECT MAX(id) FROM job_runs WHERE status = 'ok' GROUP BY job_name
+        )
+        ORDER BY id
+    """,
+    # Append-only price hints: grouped rows stay compact while detecting new dates or renames.
+    "price_feed_candidates": """
+        SELECT isin, ticker, name, source, count(*), min(trade_date), max(trade_date)
+        FROM price_feed_candidates
+        GROUP BY isin, ticker, name, source
+        ORDER BY isin, ticker, name, source
+    """,
+    # Data Health suggestions read catalogue rows that join to those hints; most are not held and
+    # therefore not in the ledger fingerprint.
+    "candidate_instruments": """
+        SELECT i.id, i.kind, i.isin, i.ticker, i.name, i.exchange
+        FROM instruments i
+        WHERE i.isin IN (SELECT isin FROM price_feed_candidates)
+        ORDER BY i.rowid
+    """,
+}
+
+
+def _hash_stamp_rows(h: Any, rows: Iterable[Any]) -> None:
+    for row in rows:
+        h.update(repr(tuple(row)).encode("utf-8", "backslashreplace"))
+        h.update(b"\x1e")
 
 
 def table_stamp(conn: sqlite3.Connection, tables: Sequence[str]) -> bytes:
-    """Digest of small operational tables that affect a report but not the ledger snapshot."""
+    """Digest of focused operational state that affects a report but not the ledger snapshot."""
     h = hashlib.blake2b(digest_size=16)
     for table in sorted(set(tables)):
-        if table not in _STAMP_TABLES:
+        sql = _STAMP_SQL.get(table)
+        if sql is None:
             raise ValueError(f"Not a stampable table: {table}")
         h.update(table.encode("utf-8"))
         h.update(b"\x00")
-        for row in conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid'):
-            h.update(repr(tuple(row)).encode("utf-8", "backslashreplace"))
-            h.update(b"\x1e")
+        _hash_stamp_rows(h, conn.execute(sql))
+        if table == "job_runs":
+            _hash_stamp_rows(h, conn.execute("SELECT count(*), coalesce(max(id), 0) FROM job_runs"))
         h.update(b"\x1f")
     return h.digest()
 

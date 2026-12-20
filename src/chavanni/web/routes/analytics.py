@@ -64,14 +64,17 @@ def get_look_through(
     else:
         ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    key = (
-        "look-through",
-        ledger.as_of.isoformat(),
-        pan,
-        bucket,
-        tuple(sorted(staleness.items())),
-        table_stamp(conn, ("app_settings",)),
-    )
+    def key_fn():
+        return (
+            "look-through",
+            ledger.as_of.isoformat(),
+            pan,
+            bucket,
+            tuple(sorted(_staleness_limits(conn, cfg).items())),
+            table_stamp(conn, ("app_settings",)),
+        )
+
+    key = key_fn()
 
     def build() -> LookThroughResponse:
         rep = replay_lots(ledger)
@@ -88,4 +91,4 @@ def get_look_through(
             **lookthrough_payload(lt, pan_id=_pan_id_for(ledger, pan or None))
         )
 
-    return ledger_cache.derived(ledger, key, build)
+    return ledger_cache.derived(ledger, key, build, key_check=key_fn)

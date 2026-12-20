@@ -612,6 +612,7 @@ def backup_state_stamp(conn: sqlite3.Connection, cfg: Config) -> bytes:
     if second_text:
         second = Path(second_text)
         _stamp_path(h, second)
+        h.update(b"writable\x00" if os.access(second, os.W_OK) else b"readonly\x00")
         _stamp_path(h, second / ".chavanni-backup-folder", content=True)
         folders.extend((second / "daily", second / "monthly"))
     for folder in folders:

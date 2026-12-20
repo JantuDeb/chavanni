@@ -237,3 +237,164 @@ def test_cached_overview_response_still_serializes_dates(tmp_path: Path) -> None
         data = client.get("/api/overview?period=ALL").json()
         assert data["as_of"] == date.today().isoformat() or isinstance(data["as_of"], str)
         assert json.loads(json.dumps(data)) == data
+
+
+def test_derived_skips_late_result_and_evicts_with_ledger(tmp_path: Path) -> None:
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Me', 1, '2026-12-20')"
+        )
+    conn.close()
+    cache = LedgerCache(cfg.db_path)
+    try:
+        ledger = cache.get(date(2026, 12, 1))
+        assert cache.derived(ledger, ("k",), lambda: 1) == 1
+
+        # A changed key check means inputs moved while computing: do not store it.
+        state = {"key": "a"}
+        value = cache.derived(
+            ledger,
+            ("race",),
+            lambda: state.update(key="b") or 7,
+            key_check=lambda: ("race", state["key"]),
+        )
+        assert value == 7
+        calls: list[int] = []
+        assert cache.derived(ledger, ("race",), lambda: calls.append(1) or 8) == 8
+        assert calls == [1]
+
+        for day in (2, 3, 4, 5):
+            cache.get(date(2026, 12, day))
+        # The first ledger was evicted; its derived result is gone and misses do not store again.
+        assert cache.derived(ledger, ("k",), lambda: 2) == 2
+        assert cache.derived(ledger, ("k",), lambda: 3) == 3
+    finally:
+        cache.close()
+
+
+def test_staleness_and_nps_settings_invalidate_report_caches(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from chavanni.web.routes import analytics as analytics_routes
+    from chavanni.web.routes import nps as nps_routes
+    from chavanni.web.routes import portfolio as portfolio_routes
+    from chavanni.web.routes import tax as tax_routes
+
+    cfg, client = _setup(tmp_path)
+    counts = {"holdings": 0, "harvest": 0, "lt": 0, "nps": 0}
+    orig_holdings = portfolio_routes._holding_dto
+    orig_harvest = tax_routes.tax_harvesting
+    orig_lt = analytics_routes.compute_look_through
+    orig_replay = nps_routes.replay_lots
+
+    def count_holdings(*args, **kwargs):
+        counts["holdings"] += 1
+        return orig_holdings(*args, **kwargs)
+
+    def count_harvest(*args, **kwargs):
+        counts["harvest"] += 1
+        return orig_harvest(*args, **kwargs)
+
+    def count_lt(*args, **kwargs):
+        counts["lt"] += 1
+        return orig_lt(*args, **kwargs)
+
+    def count_replay(*args, **kwargs):
+        counts["nps"] += 1
+        return orig_replay(*args, **kwargs)
+
+    monkeypatch.setattr(portfolio_routes, "_holding_dto", count_holdings)
+    monkeypatch.setattr(tax_routes, "tax_harvesting", count_harvest)
+    monkeypatch.setattr(analytics_routes, "compute_look_through", count_lt)
+    monkeypatch.setattr(nps_routes, "replay_lots", count_replay)
+    with client:
+        pid = client.get("/api/meta").json()["pans"][0]["pan_id"]
+        paths = (
+            "/api/holdings",
+            f"/api/gains/harvest?pan_id={pid}",
+            "/api/analytics/look-through",
+        )
+        for path in paths:
+            assert client.get(path).status_code == 200
+            assert client.get(path).status_code == 200
+        assert counts == {"holdings": 1, "harvest": 1, "lt": 1, "nps": 0}
+        # NPS summary is cached too (its replay is called once per cache miss).
+        assert client.get("/api/nps/summary").status_code == 200
+        assert client.get("/api/nps/summary").status_code == 200
+        assert counts["nps"] == 1
+
+        conn = connect_rw(cfg.db_path)
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES ('staleness_nav_days', '5', '2026-12-20') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+            conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES ('nps_nav_feed_enabled', 'true', '2026-12-20') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+        conn.close()
+        for path in (*paths, "/api/nps/summary"):
+            assert client.get(path).status_code == 200
+        assert counts == {"holdings": 2, "harvest": 2, "lt": 2, "nps": 2}
+
+
+def test_data_health_candidate_rows_and_second_backup_changes_affect_cache(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from chavanni.core.analytics import data_health as data_health_mod
+    from chavanni.web.routes import portfolio as portfolio_routes
+
+    cfg, client = _setup(tmp_path)
+    original = portfolio_routes.build_data_health
+    calls: list[int] = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(portfolio_routes, "build_data_health", counted)
+    with client:
+        assert client.get("/api/data-health").status_code == 200
+        assert client.get("/api/data-health").status_code == 200
+        assert len(calls) == 1
+
+        # Adding a price-feed candidate hint on its own invalidates Data Health.
+        conn = connect_rw(cfg.db_path)
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO price_feed_candidates (isin, ticker, name, trade_date, kind, source) "
+                "VALUES ('INF000A05001', 'TEST', 'Test Fund', '2026-12-18', 'mutual_fund', 'feed')"
+            )
+        conn.close()
+        assert client.get("/api/data-health").status_code == 200
+        assert len(calls) == 2
+
+        # A second backup marker change invalidates it too.
+        second = tmp_path / "second-backups"
+        second.mkdir()
+        marker = second / ".chavanni-backup-folder"
+        marker.write_text('{"installation_id":"one"}')
+        conn = connect_rw(cfg.db_path)
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES ('backup_second_dir', ?, '2026-12-20') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(second),),
+            )
+        conn.close()
+        assert client.get("/api/data-health").status_code == 200
+        assert len(calls) == 3
+        marker.write_text('{"installation_id":"two"}')
+        assert client.get("/api/data-health").status_code == 200
+        assert len(calls) == 4
+        # Direct stamp check remains responsive on unchanged state.
+        conn = connect_rw(cfg.db_path)
+        try:
+            assert data_health_mod.backup_state_stamp(conn, cfg) == data_health_mod.backup_state_stamp(conn, cfg)
+        finally:
+            conn.close()
