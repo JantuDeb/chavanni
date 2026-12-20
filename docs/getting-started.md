@@ -60,6 +60,19 @@ docker compose exec web chavanni auth bootstrap   # paste this token on the setu
 
 With the default `.env`, open `https://chavanni.home.example.com` through Caddy. The `web` and `scheduler` services share the same image and host bind mounts. The scheduler starts with `docker compose up`; start only the web app with `docker compose up -d web`.
 
+### Published container image
+
+Releases publish a public multi-arch (`linux/amd64`, `linux/arm64`) image to GitHub Container Registry as `ghcr.io/shantanugoel/chavanni`, tagged with the version (`0.1.0`), major/minor (`0.1`) and `latest`. To run the published image instead of building from source:
+
+```bash
+docker pull ghcr.io/shantanugoel/chavanni:0.1.0
+# In .env: CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.1.0
+docker compose up -d --no-build
+docker compose exec web chavanni auth bootstrap
+```
+
+On first install, `docker compose up -d` also creates the host data and config folders if they do not exist; set `CHAVANNI_UID` and `CHAVANNI_GID` in `.env` for non-1000 host users as described below.
+
 The optional demo seed inside Docker also writes your **real** ledger and should only be used in a disposable data folder:
 
 ```bash

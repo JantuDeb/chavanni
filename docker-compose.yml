@@ -1,5 +1,5 @@
 x-chavanni-common: &chavanni-common
-  image: chavanni:local
+  image: ${CHAVANNI_IMAGE:-chavanni:local}
   restart: unless-stopped
   user: "${CHAVANNI_UID:-1000}:${CHAVANNI_GID:-1000}"
   environment:
@@ -39,7 +39,6 @@ services:
 
   scheduler:
     <<: *chavanni-common
-    pull_policy: never
     depends_on:
       web:
         condition: service_healthy

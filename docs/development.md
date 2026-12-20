@@ -43,3 +43,21 @@ Findings are printed masked. Sample PANs, public hosts and skipped files go in `
 GitHub Actions (`.github/workflows/ci.yml`) runs the same check script on every pull request and push to `main`, installing Python 3.12 dependencies with `uv sync --locked` and frontend dependencies with `pnpm install --frozen-lockfile`, caching the Playwright browser, and running pytest again beside it with `TZ=Asia/Kolkata` (the main run uses `TZ=UTC`).
 
 `scripts/pytest.sh` runs the suite in parallel and then tests marked `speed` alone, because alongside other tests they measure how busy the machine is rather than the code.
+
+## Releases
+
+Releases are created by pushing a version tag; nothing is published manually from a branch. Keep the version in sync in `pyproject.toml`, `src/chavanni/__init__.py` and `frontend/package.json`, commit the change to `main` after CI passes, then push the tag:
+
+```bash
+git tag -a v0.1.0 -m "Chavanni 0.1.0"
+git push origin v0.1.0
+```
+
+Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:
+
+1. Refuses the release unless the tag matches all three version declarations.
+2. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with the version, `MAJOR.MINOR` and `latest` (prerelease tags skip `latest`).
+3. Makes the GHCR package visibility public and verifies it.
+4. Creates the GitHub Release with generated notes and the image pull command.
+
+A failed verification or image job stops the release before the GitHub Release is created.

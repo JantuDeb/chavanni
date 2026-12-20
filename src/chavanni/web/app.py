@@ -14,6 +14,7 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from chavanni import __version__
 from chavanni.core.config import Config
 from chavanni.core.data_mode import DataModeController
 from chavanni.core.ledger.cache import LedgerCache
@@ -164,7 +165,7 @@ def create_app(config: Config | None = None, *, tighten_permissions: bool = True
     # schema for the frontend types comes from `chavanni export-openapi`, not from the server.
     app = FastAPI(
         title="Chavanni API",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
