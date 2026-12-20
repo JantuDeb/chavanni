@@ -29,6 +29,7 @@ from chavanni.web.routes.common import (
     DbDep,
     get_config,
     get_ledger_cache,
+    table_stamp,
 )
 from chavanni.web.schemas import (
     LookThroughResponse,
@@ -62,17 +63,29 @@ def get_look_through(
         ledger = ledger_cache.get(eff_date)
     else:
         ledger = ledger_cache.get()
-    rep = replay_lots(ledger)
-    holdings_list = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
     staleness = _staleness_limits(conn, cfg)
-    lt = compute_look_through(
-        ledger,
-        pan=pan or None,
-        bucket=bucket,
-        holdings_list=holdings_list,
-        staleness_days=staleness,
-        replay=rep,
+    key = (
+        "look-through",
+        ledger.as_of.isoformat(),
+        pan,
+        bucket,
+        tuple(sorted(staleness.items())),
+        table_stamp(conn, ("app_settings",)),
     )
-    return LookThroughResponse(
-        **lookthrough_payload(lt, pan_id=_pan_id_for(ledger, pan or None))
-    )
+
+    def build() -> LookThroughResponse:
+        rep = replay_lots(ledger)
+        holdings_list = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+        lt = compute_look_through(
+            ledger,
+            pan=pan or None,
+            bucket=bucket,
+            holdings_list=holdings_list,
+            staleness_days=staleness,
+            replay=rep,
+        )
+        return LookThroughResponse(
+            **lookthrough_payload(lt, pan_id=_pan_id_for(ledger, pan or None))
+        )
+
+    return ledger_cache.derived(ledger, key, build)

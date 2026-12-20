@@ -55,7 +55,10 @@ def get_reconcile(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
+    key = ("reconcile", pan, bucket)
+    rows = ledger_cache.derived(
+        ledger, key, lambda: compute_reconcile(ledger, pan=pan or None, bucket=bucket)
+    )
     return [
         ReconcileRowDto(
             quality=_quality_dto(
@@ -113,7 +116,10 @@ def get_possible_double_counts(
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
-    found = find_possible_double_counts(ledger_cache.get())
+    ledger = ledger_cache.get()
+    found = ledger_cache.derived(
+        ledger, ("double-counts",), lambda: find_possible_double_counts(ledger)
+    )
     return [
         PossibleDoubleCountDto(
             instrument_id=f.instrument_id,

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -19,6 +20,26 @@ from chavanni.core.data_mode import (
 from chavanni.core.db.connect import connect_rw
 from chavanni.core.feeds import immediate as import_prices
 from chavanni.core.ledger.cache import LedgerCache
+
+# Operational tables read directly by report builders (not part of the cached ledger snapshot).
+_STAMP_TABLES = frozenset(
+    {"app_settings", "dismissed_notes", "job_runs", "price_feed_candidates"}
+)
+
+
+def table_stamp(conn: sqlite3.Connection, tables: Sequence[str]) -> bytes:
+    """Digest of small operational tables that affect a report but not the ledger snapshot."""
+    h = hashlib.blake2b(digest_size=16)
+    for table in sorted(set(tables)):
+        if table not in _STAMP_TABLES:
+            raise ValueError(f"Not a stampable table: {table}")
+        h.update(table.encode("utf-8"))
+        h.update(b"\x00")
+        for row in conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid'):
+            h.update(repr(tuple(row)).encode("utf-8", "backslashreplace"))
+            h.update(b"\x1e")
+        h.update(b"\x1f")
+    return h.digest()
 
 
 def get_data_context(request: Request) -> Iterator[DataContext]:

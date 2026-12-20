@@ -431,234 +431,239 @@ def get_gains(
     pan = _scope_pan(conn, pan_id, required=True)
     clean_fy = _validate_fy_param(fy)
     ledger = ledger_cache.get()
-    replay = replay_lots(ledger)
-    rep = realized_gains(ledger, clean_fy, pan, replay=replay, bucket=bucket)
-    full_rep = rep if rep.rows_filter == "all" else realized_gains(ledger, clean_fy, pan, replay=replay)
-    pack_income = compute_income(ledger, clean_fy, pan=pan, replay=replay)
-    g_pan_id = _pan_id_for(ledger, pan)
-    gains_q = gains_report_quality(ledger, full_rep, pan_id=g_pan_id, tax=False)
-    tax_q = gains_report_quality(ledger, full_rep, pan_id=g_pan_id, tax=True)
-    unknown_figures = gains_unknown_figures(
-        full_rep, gains_quality_state=gains_q.state, tax_quality_state=tax_q.state
-    )
-    pack_missing = missing_items(
-        ledger, full_rep, pack_income, tax_quality=tax_q, gains_quality=gains_q
-    )
-    section_totals = gain_section_totals_display(full_rep, unknown_figures)
-    incomplete_edit_ids = {
-        r.order_source_event_id or r.lot_id
-        for r in rep.incomplete_rows
-        if (r.order_source_event_id or r.lot_id) is not None
-    }
-    lot_events = (
-        {
-            ev.id: ledger.settlement_remainders.get(ev.id, ev)
-            for ev in ledger.events
-            if ev.event_type in ACQUISITION_EVENTS or ev.id in incomplete_edit_ids
-        }
-        if rep.incomplete_rows
-        else {}
-    )
-    return GainsResponse(
-        fy=rep.fy,
-        pan=rep.pan,
-        rows=[
-            RealizedGainRowDto(
-                sell_event_id=r.sell_event_id,
-                lot_id=r.lot_id,
-                account_label=r.account_label,
-                instrument_id=r.instrument_id,
-                instrument_name=r.instrument_name,
-                isin=r.isin,
-                kind=r.kind,
-                scheme_basis=r.scheme_basis,
-                scheme_basis_source=r.basis_source,
-                acq_date=r.acq_date.isoformat(),
-                sell_date=r.sell_date.isoformat(),
-                holding_days=r.holding_days,
-                holding_from=r.holding_from.isoformat(),
-                units=f"{r.units:.4f}",
-                actual_cost=_s(r.actual_cost) or "0.00",
-                fmv_2018_total=_s(r.fmv_2018_total),
-                grandfathered=r.grandfathered,
-                cost_of_acquisition=_s(r.cost_of_acquisition) or "0.00",
-                sale_consideration=_s(r.sale_consideration) or "0.00",
-                transfer_expenses=_s(r.transfer_expenses) or "0.00",
-                stt=_s(r.stt) or "0.00",
-                gain=_s(r.gain) or "0.00",
-                term=r.term,
-                section=r.section,
-                tax_rate_pct=_s(r.tax_rate_pct, 1),
-                rule_version=r.rule_version,
-                rule_ids=list(r.rule_ids),
-                section_label=r.section_label or r.section,
-                rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
-                cost_source=r.cost_source,
-                assumptions=list(r.assumptions),
-                rule_evidence=r.rule_evidence,
-                unsupported=r.unsupported,
-                upper_limit=r.upper_limit,
-                unsupported_note=r.unsupported_note,
-                loss_not_set_off=r.loss_not_set_off,
-                rule_note=r.rule_note,
-                fmv_2018_source=r.fmv_2018_source,
-                bonus_stripping_loss_ignored=_s(r.bonus_stripping_loss_ignored) or "0.00",
-                bonus_stripping_cost_adjustment=_s(r.bonus_stripping_cost_adjustment) or "0.00",
-                bonus_stripping_unallocated_loss=(
-                    _s(r.bonus_stripping_unallocated_loss) or "0.00"
-                ),
-                bonus_stripping_note=r.bonus_stripping_note,
-                quality=_quality_dto(
-                    realized_row_quality(ledger, r, pan_id=g_pan_id),
-                    pan_id=g_pan_id,
-                    instrument_id=r.instrument_id,
-                ),
-            )
-            for r in rep.rows
-        ],
-        incomplete_rows=[
-            IncompleteGainRowDto(
-                sell_event_id=r.sell_event_id,
-                lot_id=r.lot_id,
-                event_id=(
-                    (r.order_source_event_id or r.lot_id)
-                    if (r.order_source_event_id or r.lot_id) is not None
-                    and (r.order_source_event_id or r.lot_id) > 0
-                    else None
-                ),
-                account_label=r.account_label,
-                instrument_id=r.instrument_id,
-                instrument_name=r.instrument_name,
-                isin=r.isin,
-                kind=r.kind,
-                scheme_basis=r.scheme_basis,
-                scheme_basis_source=r.basis_source,
-                acq_date=r.acq_date.isoformat() if r.acq_date else None,
-                sell_date=r.sell_date.isoformat(),
-                holding_days=r.holding_days,
-                units=f"{r.units:.4f}",
-                actual_cost=_s(r.actual_cost),
-                sale_consideration=_s(r.sale_consideration),
-                gain=_s(getattr(r, "gain", None)),
-                transfer_expenses=_s(r.transfer_expenses) or "0.00",
-                stt=_s(r.stt) or "0.00",
-                term=r.term,
-                section=r.section,
-                tax_rate_pct=_s(r.tax_rate_pct, 1),
-                status=r.status,
-                quality_reasons=list(r.reasons),
-                quality_note=r.note,
-                rule_ids=list(r.rule_ids),
-                section_label=r.section_label,
-                rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
-                cost_source=r.cost_source,
-                assumptions=list(r.assumptions),
-                rule_evidence=r.rule_evidence,
-                unsupported=r.unsupported,
-                upper_limit=r.upper_limit,
-                unsupported_note=r.unsupported_note,
-                lot_event=(
-                    _event_dto(
-                        ledger,
-                        lot_events[r.order_source_event_id or r.lot_id],
-                    )
-                    if (r.order_source_event_id or r.lot_id) is not None
-                    and (r.order_source_event_id or r.lot_id) in lot_events
-                    else None
-                ),
-                quality=_quality_dto(
-                    incomplete_row_quality(r, pan_id=g_pan_id),
-                    pan_id=g_pan_id,
-                    instrument_id=r.instrument_id,
-                ),
-            )
+    key = ("gains", clean_fy, pan, bucket)
+
+    def build() -> GainsResponse:
+        replay = replay_lots(ledger)
+        rep = realized_gains(ledger, clean_fy, pan, replay=replay, bucket=bucket)
+        full_rep = rep if rep.rows_filter == "all" else realized_gains(ledger, clean_fy, pan, replay=replay)
+        pack_income = compute_income(ledger, clean_fy, pan=pan, replay=replay)
+        g_pan_id = _pan_id_for(ledger, pan)
+        gains_q = gains_report_quality(ledger, full_rep, pan_id=g_pan_id, tax=False)
+        tax_q = gains_report_quality(ledger, full_rep, pan_id=g_pan_id, tax=True)
+        unknown_figures = gains_unknown_figures(
+            full_rep, gains_quality_state=gains_q.state, tax_quality_state=tax_q.state
+        )
+        pack_missing = missing_items(
+            ledger, full_rep, pack_income, tax_quality=tax_q, gains_quality=gains_q
+        )
+        section_totals = gain_section_totals_display(full_rep, unknown_figures)
+        incomplete_edit_ids = {
+            r.order_source_event_id or r.lot_id
             for r in rep.incomplete_rows
-        ],
-        speculative_rows=[
-            SpeculativeGainRowDto(
-                buy_event_id=r.buy_event_id,
-                sell_event_id=r.sell_event_id,
-                account_label=r.account_label,
-                instrument_id=r.instrument_id,
-                instrument_name=r.instrument_name,
-                isin=r.isin,
-                kind=r.kind,
-                scheme_basis=r.scheme_basis,
-                scheme_basis_source=r.basis_source,
-                buy_date=r.buy_date.isoformat(),
-                sell_date=r.sell_date.isoformat(),
-                units=f"{r.units:.4f}",
-                buy_amount=_s(r.buy_amount) or "0.00",
-                buy_fees=_s(r.buy_fees) or "0.00",
-                buy_stt=_s(r.buy_stt) or "0.00",
-                sale_amount=_s(r.sale_amount) or "0.00",
-                sale_fees=_s(r.sale_fees) or "0.00",
-                sale_stt=_s(r.sale_stt) or "0.00",
-                gain=_s(r.gain) or "0.00",
-                rule_ids=list(r.rule_ids),
-                section_label=r.section_label,
-                rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
-                cost_source=r.cost_source,
-                assumptions=list(r.assumptions),
-                rule_evidence=r.rule_evidence,
-            )
-            for r in rep.speculative_rows
-        ],
-        speculative_gain=_s(rep.speculative_gain) or "0.00",
-        speculative_rows_count=rep.speculative_rows_count,
-        speculative_rule_status=SPECULATIVE_RULE_STATUS,
-        speculative_rule_ref=SPECULATIVE_RULE_REF,
-        speculative_note=SPECULATIVE_NOTE,
-        loss_set_off_rule_status=LOSS_SET_OFF_RULE_STATUS,
-        loss_set_off_rule_ref=LOSS_SET_OFF_RULE_REF,
-        loss_set_off_note=loss_set_off_note(rep.fy),
-        excluded_sales_count=rep.excluded_sales_count,
-        totals_complete=rep.totals_complete,
-        guessed_class_count=rep.guessed_class_count,
-        stcg_111a_gain=_s(rep.stcg_111a_gain) or "0.00",
-        stcg_slab_gain=_s(rep.stcg_slab_gain) or "0.00",
-        ltcg_112a_gain=_s(rep.ltcg_112a_gain) or "0.00",
-        ltcg_112_gain=_s(rep.ltcg_112_gain) or "0.00",
-        exempt_gain=_s(rep.exempt_gain) or "0.00",
-        ltcg_112a_exemption_limit=_s(rep.ltcg_112a_exemption_limit) or "125000.00",
-        ltcg_112a_exemption_used=_s(rep.ltcg_112a_exemption_used) or "0.00",
-        ltcg_112a_exemption_left=_s(rep.ltcg_112a_exemption_left) or "0.00",
-        ltcg_112a_taxable=_s(rep.ltcg_112a_taxable) or "0.00",
-        ltcg_112a_headroom=(_s(rep.ltcg_112a_headroom) or "0.00") if rep.totals_complete else None,
-        estimate_note=rep.estimate_note,
-        estimate_leaves_out=list(rep.estimate_leaves_out),
-        exemption_order_rule_ids=list(rep.exemption_order_rule_ids),
-        exemption_order_rules=[
-            TaxRuleDto(**item) for item in rules_payload(rep.exemption_order_rule_ids, rep.fy)
-        ],
-        exemption_order_rule_evidence=rep.exemption_order_rule_evidence,
-        exemption_order_note=rep.exemption_order_note,
-        rules_disclaimer=RULES_DISCLAIMER,
-        estimated_stcg_111a_tax=_s(rep.estimated_stcg_111a_tax) or "0.00",
-        estimated_ltcg_112a_tax=_s(rep.estimated_ltcg_112a_tax) or "0.00",
-        estimated_ltcg_112_tax=_s(rep.estimated_ltcg_112_tax) or "0.00",
-        estimated_total_tax=_s(rep.estimated_total_tax) or "0.00",
-        tax_pack_complete=not pack_missing,
-        tax_pack_missing_count=len(pack_missing),
-        unknown_figures=list(unknown_figures),
-        section_totals=[
-            GainSectionTotalDto(
-                section=t.section,
-                section_label=t.section_label,
-                tax_rate_pct=None if t.tax_rate_pct is None else _s(t.tax_rate_pct, 1),
-                rate_label=t.rate_label,
-                sale_consideration=_s(t.sale_consideration),
-                cost_of_acquisition=_s(t.cost_of_acquisition),
-                transfer_expenses=_s(t.transfer_expenses),
-                gain=_s(t.gain),
-                rows_count=t.rows_count,
-            )
-            for t in section_totals
-        ],
-        rows_filter=rep.rows_filter,
-        gains_quality=_quality_dto(gains_q, pan_id=g_pan_id),
-        tax_quality=_quality_dto(tax_q, pan_id=g_pan_id),
-    )
+            if (r.order_source_event_id or r.lot_id) is not None
+        }
+        lot_events = (
+            {
+                ev.id: ledger.settlement_remainders.get(ev.id, ev)
+                for ev in ledger.events
+                if ev.event_type in ACQUISITION_EVENTS or ev.id in incomplete_edit_ids
+            }
+            if rep.incomplete_rows
+            else {}
+        )
+        return GainsResponse(
+            fy=rep.fy,
+            pan=rep.pan,
+            rows=[
+                RealizedGainRowDto(
+                    sell_event_id=r.sell_event_id,
+                    lot_id=r.lot_id,
+                    account_label=r.account_label,
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    scheme_basis=r.scheme_basis,
+                    scheme_basis_source=r.basis_source,
+                    acq_date=r.acq_date.isoformat(),
+                    sell_date=r.sell_date.isoformat(),
+                    holding_days=r.holding_days,
+                    holding_from=r.holding_from.isoformat(),
+                    units=f"{r.units:.4f}",
+                    actual_cost=_s(r.actual_cost) or "0.00",
+                    fmv_2018_total=_s(r.fmv_2018_total),
+                    grandfathered=r.grandfathered,
+                    cost_of_acquisition=_s(r.cost_of_acquisition) or "0.00",
+                    sale_consideration=_s(r.sale_consideration) or "0.00",
+                    transfer_expenses=_s(r.transfer_expenses) or "0.00",
+                    stt=_s(r.stt) or "0.00",
+                    gain=_s(r.gain) or "0.00",
+                    term=r.term,
+                    section=r.section,
+                    tax_rate_pct=_s(r.tax_rate_pct, 1),
+                    rule_version=r.rule_version,
+                    rule_ids=list(r.rule_ids),
+                    section_label=r.section_label or r.section,
+                    rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
+                    cost_source=r.cost_source,
+                    assumptions=list(r.assumptions),
+                    rule_evidence=r.rule_evidence,
+                    unsupported=r.unsupported,
+                    upper_limit=r.upper_limit,
+                    unsupported_note=r.unsupported_note,
+                    loss_not_set_off=r.loss_not_set_off,
+                    rule_note=r.rule_note,
+                    fmv_2018_source=r.fmv_2018_source,
+                    bonus_stripping_loss_ignored=_s(r.bonus_stripping_loss_ignored) or "0.00",
+                    bonus_stripping_cost_adjustment=_s(r.bonus_stripping_cost_adjustment) or "0.00",
+                    bonus_stripping_unallocated_loss=(
+                        _s(r.bonus_stripping_unallocated_loss) or "0.00"
+                    ),
+                    bonus_stripping_note=r.bonus_stripping_note,
+                    quality=_quality_dto(
+                        realized_row_quality(ledger, r, pan_id=g_pan_id),
+                        pan_id=g_pan_id,
+                        instrument_id=r.instrument_id,
+                    ),
+                )
+                for r in rep.rows
+            ],
+            incomplete_rows=[
+                IncompleteGainRowDto(
+                    sell_event_id=r.sell_event_id,
+                    lot_id=r.lot_id,
+                    event_id=(
+                        (r.order_source_event_id or r.lot_id)
+                        if (r.order_source_event_id or r.lot_id) is not None
+                        and (r.order_source_event_id or r.lot_id) > 0
+                        else None
+                    ),
+                    account_label=r.account_label,
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    scheme_basis=r.scheme_basis,
+                    scheme_basis_source=r.basis_source,
+                    acq_date=r.acq_date.isoformat() if r.acq_date else None,
+                    sell_date=r.sell_date.isoformat(),
+                    holding_days=r.holding_days,
+                    units=f"{r.units:.4f}",
+                    actual_cost=_s(r.actual_cost),
+                    sale_consideration=_s(r.sale_consideration),
+                    gain=_s(getattr(r, "gain", None)),
+                    transfer_expenses=_s(r.transfer_expenses) or "0.00",
+                    stt=_s(r.stt) or "0.00",
+                    term=r.term,
+                    section=r.section,
+                    tax_rate_pct=_s(r.tax_rate_pct, 1),
+                    status=r.status,
+                    quality_reasons=list(r.reasons),
+                    quality_note=r.note,
+                    rule_ids=list(r.rule_ids),
+                    section_label=r.section_label,
+                    rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
+                    cost_source=r.cost_source,
+                    assumptions=list(r.assumptions),
+                    rule_evidence=r.rule_evidence,
+                    unsupported=r.unsupported,
+                    upper_limit=r.upper_limit,
+                    unsupported_note=r.unsupported_note,
+                    lot_event=(
+                        _event_dto(
+                            ledger,
+                            lot_events[r.order_source_event_id or r.lot_id],
+                        )
+                        if (r.order_source_event_id or r.lot_id) is not None
+                        and (r.order_source_event_id or r.lot_id) in lot_events
+                        else None
+                    ),
+                    quality=_quality_dto(
+                        incomplete_row_quality(r, pan_id=g_pan_id),
+                        pan_id=g_pan_id,
+                        instrument_id=r.instrument_id,
+                    ),
+                )
+                for r in rep.incomplete_rows
+            ],
+            speculative_rows=[
+                SpeculativeGainRowDto(
+                    buy_event_id=r.buy_event_id,
+                    sell_event_id=r.sell_event_id,
+                    account_label=r.account_label,
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    scheme_basis=r.scheme_basis,
+                    scheme_basis_source=r.basis_source,
+                    buy_date=r.buy_date.isoformat(),
+                    sell_date=r.sell_date.isoformat(),
+                    units=f"{r.units:.4f}",
+                    buy_amount=_s(r.buy_amount) or "0.00",
+                    buy_fees=_s(r.buy_fees) or "0.00",
+                    buy_stt=_s(r.buy_stt) or "0.00",
+                    sale_amount=_s(r.sale_amount) or "0.00",
+                    sale_fees=_s(r.sale_fees) or "0.00",
+                    sale_stt=_s(r.sale_stt) or "0.00",
+                    gain=_s(r.gain) or "0.00",
+                    rule_ids=list(r.rule_ids),
+                    section_label=r.section_label,
+                    rules=[TaxRuleDto(**item) for item in rules_payload(r.rule_ids, rep.fy)],
+                    cost_source=r.cost_source,
+                    assumptions=list(r.assumptions),
+                    rule_evidence=r.rule_evidence,
+                )
+                for r in rep.speculative_rows
+            ],
+            speculative_gain=_s(rep.speculative_gain) or "0.00",
+            speculative_rows_count=rep.speculative_rows_count,
+            speculative_rule_status=SPECULATIVE_RULE_STATUS,
+            speculative_rule_ref=SPECULATIVE_RULE_REF,
+            speculative_note=SPECULATIVE_NOTE,
+            loss_set_off_rule_status=LOSS_SET_OFF_RULE_STATUS,
+            loss_set_off_rule_ref=LOSS_SET_OFF_RULE_REF,
+            loss_set_off_note=loss_set_off_note(rep.fy),
+            excluded_sales_count=rep.excluded_sales_count,
+            totals_complete=rep.totals_complete,
+            guessed_class_count=rep.guessed_class_count,
+            stcg_111a_gain=_s(rep.stcg_111a_gain) or "0.00",
+            stcg_slab_gain=_s(rep.stcg_slab_gain) or "0.00",
+            ltcg_112a_gain=_s(rep.ltcg_112a_gain) or "0.00",
+            ltcg_112_gain=_s(rep.ltcg_112_gain) or "0.00",
+            exempt_gain=_s(rep.exempt_gain) or "0.00",
+            ltcg_112a_exemption_limit=_s(rep.ltcg_112a_exemption_limit) or "125000.00",
+            ltcg_112a_exemption_used=_s(rep.ltcg_112a_exemption_used) or "0.00",
+            ltcg_112a_exemption_left=_s(rep.ltcg_112a_exemption_left) or "0.00",
+            ltcg_112a_taxable=_s(rep.ltcg_112a_taxable) or "0.00",
+            ltcg_112a_headroom=(_s(rep.ltcg_112a_headroom) or "0.00") if rep.totals_complete else None,
+            estimate_note=rep.estimate_note,
+            estimate_leaves_out=list(rep.estimate_leaves_out),
+            exemption_order_rule_ids=list(rep.exemption_order_rule_ids),
+            exemption_order_rules=[
+                TaxRuleDto(**item) for item in rules_payload(rep.exemption_order_rule_ids, rep.fy)
+            ],
+            exemption_order_rule_evidence=rep.exemption_order_rule_evidence,
+            exemption_order_note=rep.exemption_order_note,
+            rules_disclaimer=RULES_DISCLAIMER,
+            estimated_stcg_111a_tax=_s(rep.estimated_stcg_111a_tax) or "0.00",
+            estimated_ltcg_112a_tax=_s(rep.estimated_ltcg_112a_tax) or "0.00",
+            estimated_ltcg_112_tax=_s(rep.estimated_ltcg_112_tax) or "0.00",
+            estimated_total_tax=_s(rep.estimated_total_tax) or "0.00",
+            tax_pack_complete=not pack_missing,
+            tax_pack_missing_count=len(pack_missing),
+            unknown_figures=list(unknown_figures),
+            section_totals=[
+                GainSectionTotalDto(
+                    section=t.section,
+                    section_label=t.section_label,
+                    tax_rate_pct=None if t.tax_rate_pct is None else _s(t.tax_rate_pct, 1),
+                    rate_label=t.rate_label,
+                    sale_consideration=_s(t.sale_consideration),
+                    cost_of_acquisition=_s(t.cost_of_acquisition),
+                    transfer_expenses=_s(t.transfer_expenses),
+                    gain=_s(t.gain),
+                    rows_count=t.rows_count,
+                )
+                for t in section_totals
+            ],
+            rows_filter=rep.rows_filter,
+            gains_quality=_quality_dto(gains_q, pan_id=g_pan_id),
+            tax_quality=_quality_dto(tax_q, pan_id=g_pan_id),
+        )
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.get("/api/gains/schedule-112a.csv", tags=["tax"])
@@ -733,103 +738,108 @@ def get_tax_harvest(
     pan = _scope_pan(conn, pan_id, required=True)
     clean_fy = _validate_fy_param(fy)
     ledger = ledger_cache.get()
-    res = tax_harvesting(ledger, clean_fy, pan, bucket=bucket)
-    h_pan_id = _pan_id_for(ledger, pan)
-    h_gains = realized_gains(ledger, clean_fy, pan)
     staleness = _staleness_limits(conn, cfg)
+    key = ("harvest", clean_fy, pan, bucket, tuple(sorted(staleness.items())))
 
-    def _map_suggestion(c) -> HarvestSuggestionDto:
-        return HarvestSuggestionDto(
-            account_id=c.account_id,
-            account_label=c.account_label,
-            instrument_id=c.instrument_id,
-            instrument_name=c.instrument_name,
-            isin=c.isin,
-            kind=c.kind,
-            scheme_basis=c.scheme_basis,
-            scheme_basis_source=c.scheme_basis_source,
-            sale_date=c.sale_date.isoformat(),
-            price=harvest_decimal_text(c.price, 2),
-            price_date=c.price_date.isoformat(),
-            sale_amount=_s(c.sale_amount) or "0.00",
-            units=harvest_decimal_text(c.units, 4),
-            short_term_gain=_s(c.short_term_gain) or "0.00",
-            long_term_gain=_s(c.long_term_gain) or "0.00",
-            total_gain=_s(c.total_gain) or "0.00",
-            bonus_stripping_adjustment=_s(c.bonus_stripping_adjustment) or "0.00",
-            bonus_stripping_note=c.bonus_stripping_note,
-            warnings=[
-                HarvestWarningDto(code=w.code, message=w.message) for w in c.warnings
+    def build() -> TaxHarvestResponse:
+        res = tax_harvesting(ledger, clean_fy, pan, bucket=bucket)
+        h_pan_id = _pan_id_for(ledger, pan)
+        h_gains = realized_gains(ledger, clean_fy, pan)
+
+        def _map_suggestion(c) -> HarvestSuggestionDto:
+            return HarvestSuggestionDto(
+                account_id=c.account_id,
+                account_label=c.account_label,
+                instrument_id=c.instrument_id,
+                instrument_name=c.instrument_name,
+                isin=c.isin,
+                kind=c.kind,
+                scheme_basis=c.scheme_basis,
+                scheme_basis_source=c.scheme_basis_source,
+                sale_date=c.sale_date.isoformat(),
+                price=harvest_decimal_text(c.price, 2),
+                price_date=c.price_date.isoformat(),
+                sale_amount=_s(c.sale_amount) or "0.00",
+                units=harvest_decimal_text(c.units, 4),
+                short_term_gain=_s(c.short_term_gain) or "0.00",
+                long_term_gain=_s(c.long_term_gain) or "0.00",
+                total_gain=_s(c.total_gain) or "0.00",
+                bonus_stripping_adjustment=_s(c.bonus_stripping_adjustment) or "0.00",
+                bonus_stripping_note=c.bonus_stripping_note,
+                warnings=[
+                    HarvestWarningDto(code=w.code, message=w.message) for w in c.warnings
+                ],
+                rule_notes=list(c.rule_notes),
+                rule_ids=list(c.rule_ids),
+                rules=[TaxRuleDto(**item) for item in rules_payload(c.rule_ids, res.fy)],
+                rule_evidence=c.rule_evidence,
+                assumptions=list(c.assumptions),
+                section_labels=list(c.section_labels),
+                quality=_quality_dto(
+                    harvest_suggestion_quality(
+                        ledger, c, pan_id=h_pan_id, staleness_days=staleness
+                    ),
+                    pan_id=h_pan_id,
+                    instrument_id=c.instrument_id,
+                ),
+            )
+
+        def _map_left_out(e) -> HarvestLeftOutDto:
+            return HarvestLeftOutDto(
+                account_id=e.account_id,
+                account_label=e.account_label,
+                instrument_id=e.instrument_id,
+                instrument_name=e.instrument_name,
+                isin=e.isin,
+                kind=e.kind,
+                units=harvest_decimal_text(e.units, 4),
+                reasons=[
+                    HarvestReasonDto(code=r.code, message=r.message) for r in e.reasons
+                ],
+                locked_units=harvest_decimal_text(e.locked_units, 4),
+                unlocks_on=e.unlocks_on.isoformat() if e.unlocks_on else None,
+                unlocks_last_on=(
+                    e.unlocks_last_on.isoformat() if e.unlocks_last_on else None
+                ),
+            )
+
+        return TaxHarvestResponse(
+            fy=res.fy,
+            pan=res.pan,
+            ltcg_112a_realized=_s(res.ltcg_112a_realized) or "0.00",
+            ltcg_112a_limit=_s(res.ltcg_112a_limit) or "125000.00",
+            ltcg_112a_headroom=(_s(res.ltcg_112a_headroom) or "0.00") if res.totals_complete else None,
+            estimate_note=res.estimate_note,
+            estimate_leaves_out=list(res.estimate_leaves_out),
+            exemption_order_rule_ids=list(res.exemption_order_rule_ids),
+            exemption_order_rules=[
+                TaxRuleDto(**item)
+                for item in rules_payload(res.exemption_order_rule_ids, res.fy)
             ],
-            rule_notes=list(c.rule_notes),
-            rule_ids=list(c.rule_ids),
-            rules=[TaxRuleDto(**item) for item in rules_payload(c.rule_ids, res.fy)],
-            rule_evidence=c.rule_evidence,
-            assumptions=list(c.assumptions),
-            section_labels=list(c.section_labels),
+            exemption_order_rule_evidence=res.exemption_order_rule_evidence,
+            exemption_order_note=res.exemption_order_note,
+            rules_disclaimer=RULES_DISCLAIMER,
+            stcg_realized=_s(res.stcg_realized) or "0.00",
+            excluded_sales_count=res.excluded_sales_count,
+            totals_complete=res.totals_complete,
+            headroom_note=res.headroom_note,
+            gain_suggestions=[_map_suggestion(c) for c in res.gain_suggestions],
+            loss_suggestions=[_map_suggestion(c) for c in res.loss_suggestions],
+            left_out=[_map_left_out(e) for e in res.left_out],
+            loss_offset_note=res.loss_offset_note,
+            option_note=res.option_note,
+            separate_lists_note=res.separate_lists_note,
+            year_note=res.year_note,
+            rows_filter=res.rows_filter,
             quality=_quality_dto(
-                harvest_suggestion_quality(
-                    ledger, c, pan_id=h_pan_id, staleness_days=staleness
+                gains_report_quality(
+                    ledger, h_gains, pan_id=h_pan_id, tax=True, figure="harvesting"
                 ),
                 pan_id=h_pan_id,
-                instrument_id=c.instrument_id,
             ),
         )
 
-    def _map_left_out(e) -> HarvestLeftOutDto:
-        return HarvestLeftOutDto(
-            account_id=e.account_id,
-            account_label=e.account_label,
-            instrument_id=e.instrument_id,
-            instrument_name=e.instrument_name,
-            isin=e.isin,
-            kind=e.kind,
-            units=harvest_decimal_text(e.units, 4),
-            reasons=[
-                HarvestReasonDto(code=r.code, message=r.message) for r in e.reasons
-            ],
-            locked_units=harvest_decimal_text(e.locked_units, 4),
-            unlocks_on=e.unlocks_on.isoformat() if e.unlocks_on else None,
-            unlocks_last_on=(
-                e.unlocks_last_on.isoformat() if e.unlocks_last_on else None
-            ),
-        )
-
-    return TaxHarvestResponse(
-        fy=res.fy,
-        pan=res.pan,
-        ltcg_112a_realized=_s(res.ltcg_112a_realized) or "0.00",
-        ltcg_112a_limit=_s(res.ltcg_112a_limit) or "125000.00",
-        ltcg_112a_headroom=(_s(res.ltcg_112a_headroom) or "0.00") if res.totals_complete else None,
-        estimate_note=res.estimate_note,
-        estimate_leaves_out=list(res.estimate_leaves_out),
-        exemption_order_rule_ids=list(res.exemption_order_rule_ids),
-        exemption_order_rules=[
-            TaxRuleDto(**item)
-            for item in rules_payload(res.exemption_order_rule_ids, res.fy)
-        ],
-        exemption_order_rule_evidence=res.exemption_order_rule_evidence,
-        exemption_order_note=res.exemption_order_note,
-        rules_disclaimer=RULES_DISCLAIMER,
-        stcg_realized=_s(res.stcg_realized) or "0.00",
-        excluded_sales_count=res.excluded_sales_count,
-        totals_complete=res.totals_complete,
-        headroom_note=res.headroom_note,
-        gain_suggestions=[_map_suggestion(c) for c in res.gain_suggestions],
-        loss_suggestions=[_map_suggestion(c) for c in res.loss_suggestions],
-        left_out=[_map_left_out(e) for e in res.left_out],
-        loss_offset_note=res.loss_offset_note,
-        option_note=res.option_note,
-        separate_lists_note=res.separate_lists_note,
-        year_note=res.year_note,
-        rows_filter=res.rows_filter,
-        quality=_quality_dto(
-            gains_report_quality(
-                ledger, h_gains, pan_id=h_pan_id, tax=True, figure="harvesting"
-            ),
-            pan_id=h_pan_id,
-        ),
-    )
+    return ledger_cache.derived(ledger, key, build)
 
 
 @income_router.get("/api/income", response_model=IncomeResponse, tags=["tax"])
@@ -846,108 +856,113 @@ def get_income(
     pan = _scope_pan(conn, pan_id)
     clean_fy = _validate_fy_param(fy)
     ledger = ledger_cache.get()
-    rep = compute_income(ledger, clean_fy, pan=pan or None, bucket=bucket)
-    return IncomeResponse(
-        fy=rep.fy,
-        pan=rep.pan,
-        total_income=_s(rep.total_income) or "0.00",
-        taxable_dividend=_s(rep.taxable_dividend) or "0.00",
-        exempt_dividend=_s(rep.exempt_dividend) or "0.00",
-        taxable_interest=_s(rep.taxable_interest),
-        exempt_interest=_s(rep.exempt_interest),
-        not_verified=rep.not_verified,
-        dividend_115bbda_taxable=_s(rep.dividend_115bbda_taxable) or "0.00",
-        rule_notes=[
-            IncomeRuleNoteDto(
-                section=n.section,
-                status=n.status,
-                note=n.note,
-                rule_ids=list(n.rule_ids),
-                rules=[TaxRuleDto(**item) for item in rules_payload(n.rule_ids, rep.fy)],
-            )
-            for n in rep.rule_notes
-        ],
-        monthly_series=[
-            MonthlyIncomePointDto(
-                month_key=m.month_key,
-                label=m.label,
-                taxable_dividend=_s(m.taxable_dividend) or "0.00",
-                exempt_dividend=_s(m.exempt_dividend) or "0.00",
-                taxable_interest=_s(m.taxable_interest),
-                exempt_interest=_s(m.exempt_interest),
-                total=_s(m.total) or "0.00",
-                unknown_interest=_s(m.unknown_interest) or "0.00",
-            )
-            for m in rep.monthly_series
-        ],
-        by_instrument=[
-            InstrumentIncomeDto(
-                instrument_id=r.instrument_id,
-                instrument_name=r.instrument_name,
-                isin=r.isin,
-                kind=r.kind,
-                events_count=r.events_count,
-                total_amount=_s(r.total_amount) or "0.00",
-                taxable_amount=_s(r.taxable_amount),
-                exempt_amount=_s(r.exempt_amount),
-                quality=_quality_dto(r.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
-                unknown_interest=_s(r.unknown_interest) or "0.00",
-            )
-            for r in rep.by_instrument
-        ],
-        events=[
-            IncomeEventDto(
-                event_id=e.event_id,
-                trade_date=e.trade_date.isoformat(),
-                event_type=e.event_type,
-                instrument_id=e.instrument_id,
-                instrument_name=e.instrument_name,
-                isin=e.isin,
-                kind=e.kind,
-                account_label=e.account_label,
-                owner_pan=e.owner_pan,
-                amount=_s(e.amount) or "0.00",
-                taxable_amount=_s(e.taxable_amount),
-                exempt_amount=_s(e.exempt_amount),
-                tax_bucket=e.tax_bucket,
-                rule_section=e.rule_section,
-                rule_status=e.rule_status,
-                rule_ids=list(e.rule_ids),
-                rule_evidence=e.rule_evidence,
-                rules=[TaxRuleDto(**item) for item in rules_payload(e.rule_ids, rep.fy)],
-                assumptions=list(e.assumptions),
-                rule_version=e.rule_version,
-                quality=_quality_dto(e.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
-            )
-            for e in rep.events
-        ],
-        quality=_quality_dto(rep.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
-        unknown_interest=_s(rep.unknown_interest) or "0.00",
-        rule_version=rep.rule_version,
-        total_dividend=_s(rep.total_dividend) or "0.00",
-        gross_interest=_s(rep.gross_interest) or "0.00",
-        epf_taxable_interest=_s(rep.epf_taxable_interest),
-        epf_exempt_interest=_s(rep.epf_exempt_interest),
-        epf_unknown_interest=_s(rep.epf_unknown_interest) or "0.00",
-        sgb_interest=_s(rep.sgb_interest) or "0.00",
-        ppf_interest=_s(rep.ppf_interest) or "0.00",
-        other_interest=_s(rep.other_interest) or "0.00",
-        dividend_quarters=[
-            DividendQuarterDto(
-                quarter=q.quarter,
-                label=q.label,
-                start_date=q.start_date.isoformat(),
-                end_date=q.end_date.isoformat(),
-                taxable_dividend=_s(q.taxable_dividend) or "0.00",
-                exempt_dividend=_s(q.exempt_dividend) or "0.00",
-                total_dividend=_s(q.total_dividend) or "0.00",
-            )
-            for q in rep.dividend_quarters
-        ],
-        dividend_quarter_basis=rep.dividend_quarter_basis,
-        dividend_period_rule_ids=list(rep.dividend_period_rule_ids),
-        rules_disclaimer=RULES_DISCLAIMER,
-    )
+    key = ("income", clean_fy, pan, bucket)
+
+    def build() -> IncomeResponse:
+        rep = compute_income(ledger, clean_fy, pan=pan or None, bucket=bucket)
+        return IncomeResponse(
+            fy=rep.fy,
+            pan=rep.pan,
+            total_income=_s(rep.total_income) or "0.00",
+            taxable_dividend=_s(rep.taxable_dividend) or "0.00",
+            exempt_dividend=_s(rep.exempt_dividend) or "0.00",
+            taxable_interest=_s(rep.taxable_interest),
+            exempt_interest=_s(rep.exempt_interest),
+            not_verified=rep.not_verified,
+            dividend_115bbda_taxable=_s(rep.dividend_115bbda_taxable) or "0.00",
+            rule_notes=[
+                IncomeRuleNoteDto(
+                    section=n.section,
+                    status=n.status,
+                    note=n.note,
+                    rule_ids=list(n.rule_ids),
+                    rules=[TaxRuleDto(**item) for item in rules_payload(n.rule_ids, rep.fy)],
+                )
+                for n in rep.rule_notes
+            ],
+            monthly_series=[
+                MonthlyIncomePointDto(
+                    month_key=m.month_key,
+                    label=m.label,
+                    taxable_dividend=_s(m.taxable_dividend) or "0.00",
+                    exempt_dividend=_s(m.exempt_dividend) or "0.00",
+                    taxable_interest=_s(m.taxable_interest),
+                    exempt_interest=_s(m.exempt_interest),
+                    total=_s(m.total) or "0.00",
+                    unknown_interest=_s(m.unknown_interest) or "0.00",
+                )
+                for m in rep.monthly_series
+            ],
+            by_instrument=[
+                InstrumentIncomeDto(
+                    instrument_id=r.instrument_id,
+                    instrument_name=r.instrument_name,
+                    isin=r.isin,
+                    kind=r.kind,
+                    events_count=r.events_count,
+                    total_amount=_s(r.total_amount) or "0.00",
+                    taxable_amount=_s(r.taxable_amount),
+                    exempt_amount=_s(r.exempt_amount),
+                    quality=_quality_dto(r.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
+                    unknown_interest=_s(r.unknown_interest) or "0.00",
+                )
+                for r in rep.by_instrument
+            ],
+            events=[
+                IncomeEventDto(
+                    event_id=e.event_id,
+                    trade_date=e.trade_date.isoformat(),
+                    event_type=e.event_type,
+                    instrument_id=e.instrument_id,
+                    instrument_name=e.instrument_name,
+                    isin=e.isin,
+                    kind=e.kind,
+                    account_label=e.account_label,
+                    owner_pan=e.owner_pan,
+                    amount=_s(e.amount) or "0.00",
+                    taxable_amount=_s(e.taxable_amount),
+                    exempt_amount=_s(e.exempt_amount),
+                    tax_bucket=e.tax_bucket,
+                    rule_section=e.rule_section,
+                    rule_status=e.rule_status,
+                    rule_ids=list(e.rule_ids),
+                    rule_evidence=e.rule_evidence,
+                    rules=[TaxRuleDto(**item) for item in rules_payload(e.rule_ids, rep.fy)],
+                    assumptions=list(e.assumptions),
+                    rule_version=e.rule_version,
+                    quality=_quality_dto(e.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
+                )
+                for e in rep.events
+            ],
+            quality=_quality_dto(rep.quality, pan_id=_pan_id_for(ledger, pan) if pan else None),
+            unknown_interest=_s(rep.unknown_interest) or "0.00",
+            rule_version=rep.rule_version,
+            total_dividend=_s(rep.total_dividend) or "0.00",
+            gross_interest=_s(rep.gross_interest) or "0.00",
+            epf_taxable_interest=_s(rep.epf_taxable_interest),
+            epf_exempt_interest=_s(rep.epf_exempt_interest),
+            epf_unknown_interest=_s(rep.epf_unknown_interest) or "0.00",
+            sgb_interest=_s(rep.sgb_interest) or "0.00",
+            ppf_interest=_s(rep.ppf_interest) or "0.00",
+            other_interest=_s(rep.other_interest) or "0.00",
+            dividend_quarters=[
+                DividendQuarterDto(
+                    quarter=q.quarter,
+                    label=q.label,
+                    start_date=q.start_date.isoformat(),
+                    end_date=q.end_date.isoformat(),
+                    taxable_dividend=_s(q.taxable_dividend) or "0.00",
+                    exempt_dividend=_s(q.exempt_dividend) or "0.00",
+                    total_dividend=_s(q.total_dividend) or "0.00",
+                )
+                for q in rep.dividend_quarters
+            ],
+            dividend_quarter_basis=rep.dividend_quarter_basis,
+            dividend_period_rule_ids=list(rep.dividend_period_rule_ids),
+            rules_disclaimer=RULES_DISCLAIMER,
+        )
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @income_router.get("/api/income.csv", tags=["tax"])

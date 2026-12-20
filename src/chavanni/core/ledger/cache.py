@@ -6,14 +6,16 @@ income and gains requests all need the same ledger, and MCP inside the web app u
 Invalidation is table-aware (issue #29). SQLite `PRAGMA data_version` changes when ANY connection,
 in this process or another (for example the scheduler), commits to the database. Writes to tables
 that cannot change a cached ledger result (sessions, job_runs, app_settings, dismissed_notes,
-secrets, tokens, passkeys, recovery keys, bootstrap tokens, import_file_coverage) therefore do not
-clear the entries. When `data_version` changes, a fingerprint of exactly the tables `load_ledger`
-reads is compared: the entries are cleared only when that content changed.
+secrets, tokens, passkeys, recovery keys, bootstrap tokens) therefore do not clear the entries.
+When `data_version` changes, a fingerprint of exactly the tables `load_ledger` reads is compared:
+the entries are cleared only when that content changed. `derived()` keeps report results beside a
+ledger snapshot and drops them with the same invalidation.
 
 Tables whose content can change a cached ledger result (all read by `load_ledger`):
 `pans`, `accounts`, `account_links`, `instruments`, `ledger_events`, `corporate_actions`,
 `prices`, `scheme_classification`, `nav_2018_01_31`, `statement_snapshots`, `import_files`,
-`mf_portfolio_holdings`, `statement_account_lists`, `instrument_links`.
+`import_file_coverage`, `skipped_conflicts`, `mf_portfolio_holdings`, `statement_account_lists`,
+`instrument_links`.
 """
 
 from __future__ import annotations
@@ -21,9 +23,11 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import threading
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import connect_rw
@@ -32,12 +36,15 @@ from chavanni.core.ledger.models import Ledger
 from chavanni.core.ledger.scope import instruments_that_matter
 
 _MAX_ENTRIES = 4
+_MAX_DERIVED = 128
+T = TypeVar("T")
 
 # Exactly the tables load_ledger() reads. Keep sorted for a stable fingerprint.
 RESULT_TABLES: tuple[str, ...] = (
     "accounts",
     "account_links",
     "corporate_actions",
+    "import_file_coverage",
     "import_files",
     "instruments",
     "instrument_links",
@@ -47,6 +54,7 @@ RESULT_TABLES: tuple[str, ...] = (
     "pans",
     "prices",
     "scheme_classification",
+    "skipped_conflicts",
     "statement_snapshots",
     "statement_account_lists",
 )
@@ -86,6 +94,11 @@ def _fingerprint(conn: sqlite3.Connection) -> bytes:
         f'SELECT * FROM "corporate_actions" WHERE instrument_id IN {loaded_in} ORDER BY rowid',
         loaded_p,
     )
+    _hash_query(
+        h, conn, "import_file_coverage",
+        'SELECT * FROM "import_file_coverage" ORDER BY rowid',
+        (),
+    )
     _hash_query(h, conn, "import_files", 'SELECT * FROM "import_files" ORDER BY rowid', ())
     _hash_query(
         h, conn, "instruments",
@@ -117,6 +130,7 @@ def _fingerprint(conn: sqlite3.Connection) -> bytes:
         f'SELECT * FROM "scheme_classification" WHERE instrument_id IN {loaded_in} ORDER BY rowid',
         loaded_p,
     )
+    _hash_query(h, conn, "skipped_conflicts", 'SELECT * FROM "skipped_conflicts" ORDER BY rowid', ())
     _hash_query(
         h, conn, "statement_snapshots",
         f'SELECT * FROM "statement_snapshots" WHERE instrument_id IN {loaded_in} ORDER BY rowid',
@@ -147,6 +161,8 @@ class LedgerCache:
         self._version: int | None = None
         self._fingerprint: bytes | None = None
         self._entries: dict[date, Ledger] = {}
+        # Derived report results keyed by (id(ledger), caller key); cleared with the ledger.
+        self._derived: OrderedDict[tuple[int, Hashable], Any] = OrderedDict()
 
     def _reset_connection(self) -> None:
         conn = self._conn
@@ -155,6 +171,7 @@ class LedgerCache:
         self._version = None
         self._fingerprint = None
         self._entries.clear()
+        self._derived.clear()
         if conn is not None:
             conn.close()
 
@@ -183,17 +200,43 @@ class LedgerCache:
                     fingerprint = _fingerprint(conn)
                     if fingerprint != self._fingerprint:
                         self._entries.clear()
+                        self._derived.clear()
                         self._fingerprint = fingerprint
                     self._version = version
                 cached = self._entries.get(key)
                 if cached is None:
                     cached = load_ledger(conn, as_of=key)
                     if len(self._entries) >= _MAX_ENTRIES:
-                        self._entries.pop(next(iter(self._entries)))
+                        old_ledger = self._entries.pop(next(iter(self._entries)))
+                        old_id = id(old_ledger)
+                        self._derived = OrderedDict(
+                            (k, v) for k, v in self._derived.items() if k[0] != old_id
+                        )
                     self._entries[key] = cached
             finally:
                 conn.execute("COMMIT")
             return cached
+
+    def derived(self, ledger: Ledger, key: Hashable, compute: Callable[[], T]) -> T:
+        """Return a cached result for one ledger snapshot and caller key.
+
+        The cache lives only while that exact ledger object is cached. A ledger write clears the
+        entries and their derived results; callers include any non-ledger inputs (settings, job
+        runs, backup files) in `key`. Concurrent misses may each compute once.
+        """
+        full = (id(ledger), key)
+        with self._lock:
+            if full in self._derived:
+                self._derived.move_to_end(full)
+                return self._derived[full]
+        value = compute()
+        with self._lock:
+            if any(entry is ledger for entry in self._entries.values()):
+                self._derived[full] = value
+                self._derived.move_to_end(full)
+                while len(self._derived) > _MAX_DERIVED:
+                    self._derived.popitem(last=False)
+        return value
 
     def close(self) -> None:
         with self._lock:

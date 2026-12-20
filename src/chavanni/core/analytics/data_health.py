@@ -10,10 +10,12 @@ All PANs, accounts, names and statements in tests are made up.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sqlite3
+import stat
 import threading
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
@@ -80,6 +82,7 @@ from chavanni.core.tax.gains import realized_gains
 __all__ = [
     "SOURCE_LABELS",
     "FEED_LABELS",
+    "backup_state_stamp",
     "build_data_health",
     "latest_good_backup",
     "second_backup_status",
@@ -569,6 +572,57 @@ def _public_backup(candidate: dict[str, Any]) -> dict[str, Any]:
         "size_bytes": candidate["size_bytes"],
         "modified_at": candidate["modified_at"],
     }
+
+
+def _stamp_path(h: Any, path: Path, *, content: bool = False) -> None:
+    h.update(str(path).encode("utf-8", "surrogateescape"))
+    h.update(b"\x00")
+    try:
+        st = path.stat()
+    except OSError:
+        h.update(b"missing\x1e")
+        return
+    h.update(
+        repr(
+            (
+                st.st_dev,
+                st.st_ino,
+                stat.S_IMODE(st.st_mode),
+                st.st_size,
+                st.st_mtime_ns,
+            )
+        ).encode("ascii")
+    )
+    if content and stat.S_ISREG(st.st_mode):
+        try:
+            h.update(hashlib.blake2b(path.read_bytes(), digest_size=16).digest())
+        except OSError:
+            h.update(b"unreadable")
+    h.update(b"\x1e")
+
+
+def backup_state_stamp(conn: sqlite3.Connection, cfg: Config) -> bytes:
+    """Digest of backup files, markers and installation id that Data Health reads."""
+    h = hashlib.blake2b(digest_size=16)
+    folders = [cfg.backups_dir / "daily", cfg.backups_dir / "monthly"]
+    second_text = str(get_app_settings(conn).get("backup_second_dir", "") or "").strip()
+    if second_text:
+        second = Path(second_text)
+        _stamp_path(h, second)
+        _stamp_path(h, second / ".chavanni-backup-folder", content=True)
+        folders.extend((second / "daily", second / "monthly"))
+    for folder in folders:
+        _stamp_path(h, folder)
+        try:
+            children = sorted(folder.iterdir(), key=lambda p: p.name)
+        except OSError:
+            h.update(b"unreadable\x1f")
+            continue
+        for child in children:
+            _stamp_path(h, child)
+        h.update(b"\x1f")
+    _stamp_path(h, cfg.config_dir / "installation_id", content=True)
+    return h.digest()
 
 
 def _backup_file_is_good(path: Path) -> bool:

@@ -126,54 +126,63 @@ def get_nps_summary(
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
-    ledger = get_ledger_cache(request).get()
-    rep = replay_lots(ledger)
-    rec_rows = []
-    from chavanni.core.ledger.engine import compute_reconcile
-
-    rec_rows = compute_reconcile(ledger, pan=pan or None, bucket="all")
+    ledger_cache = get_ledger_cache(request)
+    ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    holdings = [
-        _holding_dto(
-            ledger,
-            h,
-            replay=rep,
-            reconcile_rows=rec_rows,
-            pan=pan or None,
-            bucket="all",
-            staleness_days=staleness,
-        )
-        for h in compute_holdings(ledger, rep, pan=pan or None, bucket="all")
-        if h.kind == "nps"
-    ]
-    account_rows = conn.execute(
-        "SELECT * FROM accounts WHERE kind = 'nps' AND status = 'active' ORDER BY institution, id"
-    ).fetchall()
-    accounts = [
-        _account_dto(conn, r)
-        for r in account_rows
-        if pan is None or r["owner_pan"] == pan
-    ]
-    events = []
-    for ev in reversed(ledger.events):
-        acc = ledger.accounts.get(ev.account_id)
-        inst = ledger.instruments.get(ev.instrument_id)
-        if acc is None or inst is None or inst.kind != "nps":
-            continue
-        if pan and acc.owner_pan != pan:
-            continue
-        events.append(_event_dto(ledger, ev))
-        if len(events) >= 200:
-            break
-    return NpsSummaryResponse(
-        accounts=accounts,
-        holdings=holdings,
-        events=events,
-        tax_note=NPS_TAX_NOTE,
-        nav_feed_enabled=(
-            get_app_settings(conn).get("nps_nav_feed_enabled", "false") == "true"
-        ),
+    prefs = get_app_settings(conn)
+    key = (
+        "nps-summary",
+        pan,
+        tuple(sorted(staleness.items())),
+        prefs.get("nps_nav_feed_enabled", "false"),
     )
+
+    def build() -> NpsSummaryResponse:
+        rep = replay_lots(ledger)
+        from chavanni.core.ledger.engine import compute_reconcile
+
+        rec_rows = compute_reconcile(ledger, pan=pan or None, bucket="all")
+        holdings = [
+            _holding_dto(
+                ledger,
+                h,
+                replay=rep,
+                reconcile_rows=rec_rows,
+                pan=pan or None,
+                bucket="all",
+                staleness_days=staleness,
+            )
+            for h in compute_holdings(ledger, rep, pan=pan or None, bucket="all")
+            if h.kind == "nps"
+        ]
+        account_rows = conn.execute(
+            "SELECT * FROM accounts WHERE kind = 'nps' AND status = 'active' ORDER BY institution, id"
+        ).fetchall()
+        accounts = [
+            _account_dto(conn, r)
+            for r in account_rows
+            if pan is None or r["owner_pan"] == pan
+        ]
+        events = []
+        for ev in reversed(ledger.events):
+            acc = ledger.accounts.get(ev.account_id)
+            inst = ledger.instruments.get(ev.instrument_id)
+            if acc is None or inst is None or inst.kind != "nps":
+                continue
+            if pan and acc.owner_pan != pan:
+                continue
+            events.append(_event_dto(ledger, ev))
+            if len(events) >= 200:
+                break
+        return NpsSummaryResponse(
+            accounts=accounts,
+            holdings=holdings,
+            events=events,
+            tax_note=NPS_TAX_NOTE,
+            nav_feed_enabled=prefs.get("nps_nav_feed_enabled", "false") == "true",
+        )
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.post("/api/nps/accounts", response_model=NpsAccountDto, tags=["portfolio"])

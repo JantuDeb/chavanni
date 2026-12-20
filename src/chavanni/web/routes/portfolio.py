@@ -18,7 +18,7 @@ from fastapi import (
 )
 
 from chavanni.core.account_labels import account_label as format_account_label
-from chavanni.core.analytics.data_health import build_data_health
+from chavanni.core.analytics.data_health import backup_state_stamp, build_data_health
 from chavanni.core.analytics.overview import compute_overview
 from chavanni.core.analytics.returns import (
     portfolio_totals,
@@ -138,6 +138,7 @@ from chavanni.web.routes.common import (
     get_config,
     get_ledger_cache,
     schedule_price_refresh_if_needed,
+    table_stamp,
 )
 from chavanni.web.schemas import (
     AccountDematChoiceDto,
@@ -375,8 +376,21 @@ def get_overview(
     pan = _scope_pan(conn, pan_id)
     today = today_ist()
     ledger = ledger_cache.get(today)
-    data = compute_overview(
-        ledger, conn, cfg, pan=pan, bucket=bucket, period=period, today=today
+    key = (
+        "overview",
+        pan,
+        bucket,
+        period,
+        today.isoformat(),
+        table_stamp(conn, ("app_settings", "dismissed_notes", "job_runs")),
+        tuple(sorted(cfg.staleness_days.items())),
+    )
+    data = ledger_cache.derived(
+        ledger,
+        key,
+        lambda: compute_overview(
+            ledger, conn, cfg, pan=pan, bucket=bucket, period=period, today=today
+        ),
     )
     return overview_response(data, ledger)
 
@@ -392,15 +406,32 @@ def get_data_health(
     ledger_cache = get_ledger_cache(request)
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
-    ledger = ledger_cache.get()
-    payload = build_data_health(
+    today = today_ist()
+    ledger = ledger_cache.get(today)
+    pan_id_value = _pan_id_for(ledger, pan)
+    key = (
+        "data-health",
+        pan,
+        pan_id_value,
+        bucket,
+        today.isoformat(),
+        table_stamp(conn, ("app_settings", "job_runs", "price_feed_candidates")),
+        backup_state_stamp(conn, cfg),
+        tuple(sorted(cfg.staleness_days.items())),
+    )
+    payload = ledger_cache.derived(
         ledger,
-        conn,
-        cfg,
-        pan=pan,
-        pan_id=_pan_id_for(ledger, pan),
-        bucket=bucket,
-        family_scope="Family",
+        key,
+        lambda: build_data_health(
+            ledger,
+            conn,
+            cfg,
+            pan=pan,
+            pan_id=pan_id_value,
+            bucket=bucket,
+            family_scope="Family",
+            today=today,
+        ),
     )
     return DataHealthResponse(**payload)
 
@@ -417,22 +448,27 @@ def get_holdings(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    rep = replay_lots(ledger)
-    rows = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
-    rec_rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
     staleness = _staleness_limits(conn, cfg)
-    return [
-        _holding_dto(
-            ledger,
-            h,
-            replay=rep,
-            reconcile_rows=rec_rows,
-            pan=pan or None,
-            bucket=bucket,
-            staleness_days=staleness,
-        )
-        for h in rows
-    ]
+    key = ("holdings", pan, bucket, tuple(sorted(staleness.items())))
+
+    def build() -> list[HoldingDto]:
+        rep = replay_lots(ledger)
+        rows = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+        rec_rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
+        return [
+            _holding_dto(
+                ledger,
+                h,
+                replay=rep,
+                reconcile_rows=rec_rows,
+                pan=pan or None,
+                bucket=bucket,
+                staleness_days=staleness,
+            )
+            for h in rows
+        ]
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.get("/api/holdings/summary", response_model=HoldingsSummaryResponse, tags=["portfolio"])
@@ -448,60 +484,65 @@ def get_holdings_summary(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    rep = replay_lots(ledger)
-    rows = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
-    rec_rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
     staleness = _staleness_limits(conn, cfg)
-    hq = {
-        h.instrument_id: holding_quality(
-            ledger,
-            h,
-            replay=rep,
-            reconcile_rows=rec_rows,
-            pan=pan or None,
-            bucket=bucket,
-            staleness_days=staleness,
+    key = ("holdings-summary", pan, bucket, tuple(sorted(staleness.items())))
+
+    def build() -> HoldingsSummaryResponse:
+        rep = replay_lots(ledger)
+        rows = compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+        rec_rows = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
+        hq = {
+            h.instrument_id: holding_quality(
+                ledger,
+                h,
+                replay=rep,
+                reconcile_rows=rec_rows,
+                pan=pan or None,
+                bucket=bucket,
+                staleness_days=staleness,
+            )
+            for h in rows
+        }
+        tot = portfolio_totals(ledger, rows, pan=pan or None, bucket=bucket, replay=rep)
+        mismatches = mismatch_reasons(ledger, rec_rows, pan=pan or None)
+        has_events = has_scope_events(ledger, pan=pan or None, bucket=bucket)
+        is_empty = not rows and not has_events and not mismatches
+        parts = reasons_except(hq.values(), {UNITS_MISMATCH}) + mismatches
+        pid = _pan_id_for(ledger, pan)
+        return HoldingsSummaryResponse(
+            invested_quality=_quality_dto(
+                figure_quality(
+                    "invested",
+                    hq.values(),
+                    figure_known=tot.invested is not None,
+                    empty=is_empty,
+                    pan_id=pid,
+                ),
+                pan_id=pid,
+            ),
+            market_value_quality=_quality_dto(
+                figure_quality(
+                    "net_worth",
+                    parts,
+                    figure_known=tot.net_worth is not None,
+                    empty=is_empty,
+                    pan_id=pid,
+                ),
+                pan_id=pid,
+            ),
+            gain_quality=_quality_dto(
+                figure_quality(
+                    "unrealized_gain",
+                    parts,
+                    figure_known=tot.gain is not None,
+                    empty=is_empty,
+                    pan_id=pid,
+                ),
+                pan_id=pid,
+            ),
         )
-        for h in rows
-    }
-    tot = portfolio_totals(ledger, rows, pan=pan or None, bucket=bucket, replay=rep)
-    mismatches = mismatch_reasons(ledger, rec_rows, pan=pan or None)
-    has_events = has_scope_events(ledger, pan=pan or None, bucket=bucket)
-    is_empty = not rows and not has_events and not mismatches
-    parts = reasons_except(hq.values(), {UNITS_MISMATCH}) + mismatches
-    pid = _pan_id_for(ledger, pan)
-    return HoldingsSummaryResponse(
-        invested_quality=_quality_dto(
-            figure_quality(
-                "invested",
-                hq.values(),
-                figure_known=tot.invested is not None,
-                empty=is_empty,
-                pan_id=pid,
-            ),
-            pan_id=pid,
-        ),
-        market_value_quality=_quality_dto(
-            figure_quality(
-                "net_worth",
-                parts,
-                figure_known=tot.net_worth is not None,
-                empty=is_empty,
-                pan_id=pid,
-            ),
-            pan_id=pid,
-        ),
-        gain_quality=_quality_dto(
-            figure_quality(
-                "unrealized_gain",
-                parts,
-                figure_known=tot.gain is not None,
-                empty=is_empty,
-                pan_id=pid,
-            ),
-            pan_id=pid,
-        ),
-    )
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.get("/api/unmatched-sales", response_model=list[UnmatchedSaleDto], tags=["portfolio"])
@@ -516,10 +557,15 @@ def get_unmatched_sales(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    return [
-        _unmatched_sale_dto(s)
-        for s in compute_unmatched_sales(ledger, pan=pan or None, bucket=bucket)
-    ]
+    key = ("unmatched-sales", pan, bucket)
+    return ledger_cache.derived(
+        ledger,
+        key,
+        lambda: [
+            _unmatched_sale_dto(s)
+            for s in compute_unmatched_sales(ledger, pan=pan or None, bucket=bucket)
+        ],
+    )
 
 
 @router.get("/api/holdings/{instrument_id}", response_model=HoldingDetailResponse, tags=["portfolio"])
@@ -536,206 +582,216 @@ def get_holding_detail(
     ledger = ledger_cache.get()
     if instrument_id not in ledger.instruments:
         raise HTTPException(status_code=404, detail="Instrument not found.")
-    rep = replay_lots(ledger)
-    rec_rows = compute_reconcile(ledger, pan=pan or None)
     staleness = _staleness_limits(conn, cfg)
-    hs = [h for h in compute_holdings(ledger, rep, pan=pan or None) if h.instrument_id == instrument_id]
-    if hs:
-        h = hs[0]
-    else:
-        sales = [
-            s
-            for s in compute_unmatched_sales(ledger, rep, pan=pan or None)
-            if s.instrument_id == instrument_id
-        ]
-        left_out = returns_left_out(
-            ledger, rep, pan=pan or None, instrument_id=instrument_id
-        ).reasons.get(instrument_id, ())
-        if sales:
-            h = _sold_out_holding(
-                ledger, instrument_id, sales, pan=pan, left_out_reasons=left_out
-            )
-        elif any(
-            m.instrument_id == instrument_id
-            and (pan is None or m.owner_pan == pan)
-            for m in rep.closed_matches
-        ) or any(
-            ev.instrument_id == instrument_id
-            and (
-                pan is None
-                or (
-                    (acc := ledger.accounts.get(ev.account_id)) is not None
-                    and acc.owner_pan == pan
+    key = (
+        "holding-detail",
+        pan,
+        instrument_id,
+        tuple(sorted(staleness.items())),
+    )
+
+    def build() -> HoldingDetailResponse:
+        rep = replay_lots(ledger)
+        rec_rows = compute_reconcile(ledger, pan=pan or None)
+        hs = [h for h in compute_holdings(ledger, rep, pan=pan or None) if h.instrument_id == instrument_id]
+        if hs:
+            h = hs[0]
+        else:
+            sales = [
+                s
+                for s in compute_unmatched_sales(ledger, rep, pan=pan or None)
+                if s.instrument_id == instrument_id
+            ]
+            left_out = returns_left_out(
+                ledger, rep, pan=pan or None, instrument_id=instrument_id
+            ).reasons.get(instrument_id, ())
+            if sales:
+                h = _sold_out_holding(
+                    ledger, instrument_id, sales, pan=pan, left_out_reasons=left_out
+                )
+            elif any(
+                m.instrument_id == instrument_id
+                and (pan is None or m.owner_pan == pan)
+                for m in rep.closed_matches
+            ) or any(
+                ev.instrument_id == instrument_id
+                and (
+                    pan is None
+                    or (
+                        (acc := ledger.accounts.get(ev.account_id)) is not None
+                        and acc.owner_pan == pan
+                    )
+                )
+                for ev in ledger.listed_events
+            ):
+                # Fully sold out with matched sales, or an emptied cash-ledger fund (EPF/PPF with
+                # a full withdrawal): reachable so its events and tax class can still be opened.
+                h = _sold_out_holding(
+                    ledger,
+                    instrument_id,
+                    [],
+                    pan=pan,
+                    quality_note=None,
+                    left_out_reasons=left_out,
+                )
+            else:
+                raise HTTPException(
+                    status_code=404,
+                    detail="No active holding for this instrument in current scope.",
+                )
+        cur_px = h.latest_price
+        held_ids = held_instrument_ids(rep, pan=pan or None)
+        lots_out: list[LotDto] = []
+        for lot in rep.open_lots:
+            if lot.instrument_id != instrument_id or instrument_id not in held_ids:
+                continue
+            if lot.remaining_units <= ZERO:
+                continue
+            if pan and lot.owner_pan != pan:
+                continue
+            acc = ledger.accounts[lot.account_id]
+            lots_out.append(
+                LotDto(
+                    lot_id=lot.lot_id,
+                    account_id=lot.account_id,
+                    account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+                    owner_pan=lot.owner_pan,
+                    instrument_id=instrument_id,
+                    instrument_name=h.name,
+                    isin=h.isin,
+                    kind=h.kind,
+                    event_type=lot.event_type,
+                    original_units=f"{lot.original_units:.4f}",
+                    remaining_units=f"{lot.remaining_units:.4f}",
+                    **_lot_figures(
+                        ledger,
+                        lot,
+                        h.scheme_basis,
+                        cur_px,
+                        price_date=h.price_date,
+                        kind=h.kind,
+                        price_source=h.price_source,
+                        staleness_days=staleness,
+                    ),
                 )
             )
-            for ev in ledger.listed_events
-        ):
-            # Fully sold out with matched sales, or an emptied cash-ledger fund (EPF/PPF with
-            # a full withdrawal): reachable so its events and tax class can still be opened.
-            h = _sold_out_holding(
-                ledger,
-                instrument_id,
-                [],
-                pan=pan,
-                quality_note=None,
-                left_out_reasons=left_out,
-            )
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail="No active holding for this instrument in current scope.",
-            )
-    cur_px = h.latest_price
-    held_ids = held_instrument_ids(rep, pan=pan or None)
-    lots_out: list[LotDto] = []
-    for lot in rep.open_lots:
-        if lot.instrument_id != instrument_id or instrument_id not in held_ids:
-            continue
-        if lot.remaining_units <= ZERO:
-            continue
-        if pan and lot.owner_pan != pan:
-            continue
-        acc = ledger.accounts[lot.account_id]
-        lots_out.append(
-            LotDto(
-                lot_id=lot.lot_id,
-                account_id=lot.account_id,
-                account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
-                owner_pan=lot.owner_pan,
-                instrument_id=instrument_id,
-                instrument_name=h.name,
-                isin=h.isin,
-                kind=h.kind,
-                event_type=lot.event_type,
-                original_units=f"{lot.original_units:.4f}",
-                remaining_units=f"{lot.remaining_units:.4f}",
-                **_lot_figures(
-                    ledger,
-                    lot,
-                    h.scheme_basis,
-                    cur_px,
-                    price_date=h.price_date,
-                    kind=h.kind,
-                    price_source=h.price_source,
-                    staleness_days=staleness,
-                ),
-            )
-        )
 
-    evs_out: list[RecentEventDto] = []
-    for ev in reversed(ledger.listed_events):
-        if ev.instrument_id != instrument_id:
-            continue
-        ev = ledger.settlement_remainders.get(ev.id, ev)
-        acc = ledger.accounts[ev.account_id]
-        if pan and acc.owner_pan != pan:
-            continue
-        evs_out.append(
-            RecentEventDto(
-                id=ev.id,
-                trade_date=ev.trade_date.isoformat(),
-                event_type=ev.event_type,
-                instrument_id=instrument_id,
-                instrument_name=h.name,
-                account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
-                owner_pan=acc.owner_pan,
-                quantity=format_event_decimal(ev.quantity, 4),
-                price=format_event_decimal(ev.price, 2),
-                amount=format_event_decimal(_display_event_amount(ev), 2),
-                fees=format_event_decimal(ev.fees, 2),
-                source_kind=ev.source_kind,
-                **_event_quality(ledger, ev),
-                **_statement_fields(ev),
+        evs_out: list[RecentEventDto] = []
+        for ev in reversed(ledger.listed_events):
+            if ev.instrument_id != instrument_id:
+                continue
+            ev = ledger.settlement_remainders.get(ev.id, ev)
+            acc = ledger.accounts[ev.account_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            evs_out.append(
+                RecentEventDto(
+                    id=ev.id,
+                    trade_date=ev.trade_date.isoformat(),
+                    event_type=ev.event_type,
+                    instrument_id=instrument_id,
+                    instrument_name=h.name,
+                    account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+                    owner_pan=acc.owner_pan,
+                    quantity=format_event_decimal(ev.quantity, 4),
+                    price=format_event_decimal(ev.price, 2),
+                    amount=format_event_decimal(_display_event_amount(ev), 2),
+                    fees=format_event_decimal(ev.fees, 2),
+                    source_kind=ev.source_kind,
+                    **_event_quality(ledger, ev),
+                    **_statement_fields(ev),
+                )
             )
-        )
 
-    px_hist = [
-        PricePointDto(
-            as_of=p.as_of.isoformat(),
-            price=_s(p.price) or "0.00",
-            source=p.source,
-            sgb_price_estimated=p.sgb_price_estimated,
-        )
-        for p in ledger.prices_by_inst.get(instrument_id, [])[-120:]
-    ]
-    cas = _corporate_action_dtos(
-        conn,
-        ledger,
-        instrument_id,
-        pan or None,
-        include_history=False,
-        effects=rep.corporate_action_effects,
-    )
-    pending: list[PendingBonusDto] = []
-    whole = corp_actions.is_whole_unit_kind(ledger.instruments[instrument_id].effective_kind)
-    for due in rep.pending_bonus_credits:
-        acc = ledger.accounts.get(due.account_id)
-        if due.instrument_id != instrument_id or acc is None:
-            continue
-        if pan and acc.owner_pan != pan:
-            continue
-        pending.append(
-            PendingBonusDto(
-                account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
-                action_id=due.action_id,
-                units=_units_text(due.credited_units),
-                due_on=due.credited_on.isoformat(),
-                note=corp_actions.pending_bonus_note(due, whole_units=whole),
-                bonus_stripping_adjustment=_s(due.bonus_stripping_adjustment) or "0.00",
-                bonus_stripping_note=due.bonus_stripping_note,
+        px_hist = [
+            PricePointDto(
+                as_of=p.as_of.isoformat(),
+                price=_s(p.price) or "0.00",
+                source=p.source,
+                sgb_price_estimated=p.sgb_price_estimated,
             )
-        )
-    fmv18 = ledger.nav_2018.get(instrument_id)
-    prefill_dtos: list[BonusCreditPrefillDto] = []
-    for prefill in statement_bonus_credit_prefills(
-        ledger, rep, instrument_id=instrument_id, pan=pan or None
-    ):
-        prefill_dtos.append(
-            BonusCreditPrefillDto(
-                credit_date=prefill.credit_date.isoformat(),
-                ex_date=prefill.ex_date.isoformat() if prefill.ex_date else "",
-                record_date=(
-                    prefill.record_date.isoformat() if prefill.record_date else None
-                ),
-                allotment_date=prefill.allotment_date.isoformat(),
-                ratio_num=prefill.ratio_num,
-                ratio_den=prefill.ratio_den,
-                units=_units_text(prefill.units),
-                account_labels=[
-                    format_account_label(ledger.accounts[aid].institution, ledger.accounts[aid].external_id, ledger.accounts[aid].kind)
-                    for aid in prefill.account_ids
-                    if aid in ledger.accounts
-                ],
-            )
-        )
-    fmv18_source = ledger.nav_2018_source.get(instrument_id) if fmv18 is not None else None
-    bonus_notes = statement_bonus_difference_notes(
-        ledger, rep, pan=pan or None
-    )
-
-    return HoldingDetailResponse(
-        holding=_holding_dto(
+            for p in ledger.prices_by_inst.get(instrument_id, [])[-120:]
+        ]
+        cas = _corporate_action_dtos(
+            conn,
             ledger,
-            h,
-            replay=rep,
-            reconcile_rows=rec_rows,
-            pan=pan or None,
-            staleness_days=staleness,
-        ),
-        lots=lots_out,
-        events=evs_out,
-        price_history=px_hist,
-        corporate_actions=cas,
-        pending_bonus=pending,
-        bonus_credit_prefills=prefill_dtos,
-        bonus_credit_notes=bonus_notes,
-        fmv_2018_01_31=format_fmv_value(fmv18) if fmv18 is not None else None,
-        fmv_2018_source=fmv18_source,
-        fmv_2018_source_label=fmv_2018_source_label(fmv18_source),
-        fmv_2018_entered_by_user=fmv18_source == FMV_USER_SOURCE,
-        fmv_2018_applicable=instrument_fmv_2018_applicable(ledger, rep, instrument_id),
-        fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
-    )
+            instrument_id,
+            pan or None,
+            include_history=False,
+            effects=rep.corporate_action_effects,
+        )
+        pending: list[PendingBonusDto] = []
+        whole = corp_actions.is_whole_unit_kind(ledger.instruments[instrument_id].effective_kind)
+        for due in rep.pending_bonus_credits:
+            acc = ledger.accounts.get(due.account_id)
+            if due.instrument_id != instrument_id or acc is None:
+                continue
+            if pan and acc.owner_pan != pan:
+                continue
+            pending.append(
+                PendingBonusDto(
+                    account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+                    action_id=due.action_id,
+                    units=_units_text(due.credited_units),
+                    due_on=due.credited_on.isoformat(),
+                    note=corp_actions.pending_bonus_note(due, whole_units=whole),
+                    bonus_stripping_adjustment=_s(due.bonus_stripping_adjustment) or "0.00",
+                    bonus_stripping_note=due.bonus_stripping_note,
+                )
+            )
+        fmv18 = ledger.nav_2018.get(instrument_id)
+        prefill_dtos: list[BonusCreditPrefillDto] = []
+        for prefill in statement_bonus_credit_prefills(
+            ledger, rep, instrument_id=instrument_id, pan=pan or None
+        ):
+            prefill_dtos.append(
+                BonusCreditPrefillDto(
+                    credit_date=prefill.credit_date.isoformat(),
+                    ex_date=prefill.ex_date.isoformat() if prefill.ex_date else "",
+                    record_date=(
+                        prefill.record_date.isoformat() if prefill.record_date else None
+                    ),
+                    allotment_date=prefill.allotment_date.isoformat(),
+                    ratio_num=prefill.ratio_num,
+                    ratio_den=prefill.ratio_den,
+                    units=_units_text(prefill.units),
+                    account_labels=[
+                        format_account_label(ledger.accounts[aid].institution, ledger.accounts[aid].external_id, ledger.accounts[aid].kind)
+                        for aid in prefill.account_ids
+                        if aid in ledger.accounts
+                    ],
+                )
+            )
+        fmv18_source = ledger.nav_2018_source.get(instrument_id) if fmv18 is not None else None
+        bonus_notes = statement_bonus_difference_notes(
+            ledger, rep, pan=pan or None
+        )
+
+        return HoldingDetailResponse(
+            holding=_holding_dto(
+                ledger,
+                h,
+                replay=rep,
+                reconcile_rows=rec_rows,
+                pan=pan or None,
+                staleness_days=staleness,
+            ),
+            lots=lots_out,
+            events=evs_out,
+            price_history=px_hist,
+            corporate_actions=cas,
+            pending_bonus=pending,
+            bonus_credit_prefills=prefill_dtos,
+            bonus_credit_notes=bonus_notes,
+            fmv_2018_01_31=format_fmv_value(fmv18) if fmv18 is not None else None,
+            fmv_2018_source=fmv18_source,
+            fmv_2018_source_label=fmv_2018_source_label(fmv18_source),
+            fmv_2018_entered_by_user=fmv18_source == FMV_USER_SOURCE,
+            fmv_2018_applicable=instrument_fmv_2018_applicable(ledger, rep, instrument_id),
+            fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
+        )
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.patch(
@@ -839,47 +895,55 @@ def get_lots(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    rep = replay_lots(ledger)
-    holdings_map = {h.instrument_id: h for h in compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)}
     staleness = _staleness_limits(conn, cfg)
-    out: list[LotDto] = []
-    for lot in rep.open_lots:
-        if pan and lot.owner_pan != pan:
-            continue
-        if lot.remaining_units <= ZERO:
-            continue
-        h = holdings_map.get(lot.instrument_id)
-        if h is None:
-            continue
-        acc = ledger.accounts[lot.account_id]
-        out.append(
-            LotDto(
-                lot_id=lot.lot_id,
-                account_id=lot.account_id,
-                account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
-                owner_pan=lot.owner_pan,
-                instrument_id=lot.instrument_id,
-                instrument_name=h.name,
-                isin=h.isin,
-                kind=h.kind,
-                event_type=lot.event_type,
-                original_units=f"{lot.original_units:.4f}",
-                remaining_units=f"{lot.remaining_units:.4f}",
-                **_lot_figures(
-                    ledger,
-                    lot,
-                    h.scheme_basis,
-                    h.latest_price,
-                    price_date=h.price_date,
+    key = ("lots", pan, bucket, tuple(sorted(staleness.items())))
+
+    def build() -> list[LotDto]:
+        rep = replay_lots(ledger)
+        holdings_map = {
+            h.instrument_id: h
+            for h in compute_holdings(ledger, rep, pan=pan or None, bucket=bucket)
+        }
+        out: list[LotDto] = []
+        for lot in rep.open_lots:
+            if pan and lot.owner_pan != pan:
+                continue
+            if lot.remaining_units <= ZERO:
+                continue
+            h = holdings_map.get(lot.instrument_id)
+            if h is None:
+                continue
+            acc = ledger.accounts[lot.account_id]
+            out.append(
+                LotDto(
+                    lot_id=lot.lot_id,
+                    account_id=lot.account_id,
+                    account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+                    owner_pan=lot.owner_pan,
+                    instrument_id=lot.instrument_id,
+                    instrument_name=h.name,
+                    isin=h.isin,
                     kind=h.kind,
-                    price_source=h.price_source,
-                    staleness_days=staleness,
-                ),
+                    event_type=lot.event_type,
+                    original_units=f"{lot.original_units:.4f}",
+                    remaining_units=f"{lot.remaining_units:.4f}",
+                    **_lot_figures(
+                        ledger,
+                        lot,
+                        h.scheme_basis,
+                        h.latest_price,
+                        price_date=h.price_date,
+                        kind=h.kind,
+                        price_source=h.price_source,
+                        staleness_days=staleness,
+                    ),
+                )
             )
-        )
-    # Lots with an unknown purchase date sort by the date they were recorded.
-    out.sort(key=lambda r: (r.acq_date or r.recorded_on or "", r.instrument_name))
-    return out
+        # Lots with an unknown purchase date sort by the date they were recorded.
+        out.sort(key=lambda r: (r.acq_date or r.recorded_on or "", r.instrument_name))
+        return out
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.get("/api/events", response_model=list[RecentEventDto], tags=["portfolio"])
@@ -895,36 +959,41 @@ def get_events(
     require_full_session(request, conn, cfg)
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
-    out: list[RecentEventDto] = []
-    for ev in reversed(ledger.listed_events):
-        ev = ledger.settlement_remainders.get(ev.id, ev)
-        acc = ledger.accounts[ev.account_id]
-        inst = ledger.instruments[ev.instrument_id]
-        if pan and acc.owner_pan != pan:
-            continue
-        if not inst.matches_bucket(bucket):
-            continue
-        out.append(
-            RecentEventDto(
-                id=ev.id,
-                trade_date=ev.trade_date.isoformat(),
-                event_type=ev.event_type,
-                instrument_id=inst.id,
-                instrument_name=inst.name,
-                account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
-                owner_pan=acc.owner_pan,
-                quantity=format_event_decimal(ev.quantity, 4),
-                price=format_event_decimal(ev.price, 2),
-                amount=format_event_decimal(_display_event_amount(ev), 2),
-                fees=format_event_decimal(ev.fees, 2),
-                source_kind=ev.source_kind,
-                **_event_quality(ledger, ev),
-                **_statement_fields(ev),
+    key = ("events", pan, bucket, limit)
+
+    def build() -> list[RecentEventDto]:
+        out: list[RecentEventDto] = []
+        for ev in reversed(ledger.listed_events):
+            ev = ledger.settlement_remainders.get(ev.id, ev)
+            acc = ledger.accounts[ev.account_id]
+            inst = ledger.instruments[ev.instrument_id]
+            if pan and acc.owner_pan != pan:
+                continue
+            if not inst.matches_bucket(bucket):
+                continue
+            out.append(
+                RecentEventDto(
+                    id=ev.id,
+                    trade_date=ev.trade_date.isoformat(),
+                    event_type=ev.event_type,
+                    instrument_id=inst.id,
+                    instrument_name=inst.name,
+                    account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+                    owner_pan=acc.owner_pan,
+                    quantity=format_event_decimal(ev.quantity, 4),
+                    price=format_event_decimal(ev.price, 2),
+                    amount=format_event_decimal(_display_event_amount(ev), 2),
+                    fees=format_event_decimal(ev.fees, 2),
+                    source_kind=ev.source_kind,
+                    **_event_quality(ledger, ev),
+                    **_statement_fields(ev),
+                )
             )
-        )
-        if len(out) >= limit:
-            break
-    return out
+            if len(out) >= limit:
+                break
+        return out
+
+    return ledger_cache.derived(ledger, key, build)
 
 
 @router.patch("/api/events/{event_id}", response_model=RecentEventDto, tags=["portfolio"])
