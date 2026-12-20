@@ -371,11 +371,11 @@ def active_lookthrough_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     rows = held_lookthrough_rows(conn)
     if not rows:
         return []
-    from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
+    from chavanni.core.ledger.engine import load_ledger, replay_lots
 
     ledger = load_ledger(conn)
     rep = replay_lots(ledger)
-    active_ids = {h.instrument_id for h in compute_holdings(ledger, rep)}
+    active_ids = {lot.instrument_id for lot in rep.open_lots if lot.remaining_units > 0}
     return [r for r in rows if int(r["id"]) in active_ids]
 
 
@@ -396,6 +396,7 @@ def last_mf_sync_finished(conn: sqlite3.Connection) -> datetime | None:
         SELECT job_name, finished_at, summary FROM job_runs
         WHERE job_name IN ('sync-mf-portfolios', 'sync-all') AND status = 'ok'
         ORDER BY id DESC
+        LIMIT 50
         """
     ).fetchall()
     for row in rows:

@@ -25,8 +25,9 @@ from chavanni.core.ledger.cache import LedgerCache
 _STAMP_SQL: dict[str, str] = {
     "app_settings": 'SELECT * FROM "app_settings" ORDER BY rowid',
     "dismissed_notes": 'SELECT * FROM "dismissed_notes" ORDER BY rowid',
-    # Only the latest attempt and latest success of each job can affect reports; old rows are
-    # immutable history and job_runs grows without bound.
+    # Reports read each job's latest attempt and latest success; older rows are immutable history
+    # (the second-backup history is carried forward in the latest backup summary). The count/max
+    # hash below catches inserts/deletes while avoiding a scan of every old summary.
     "job_runs": """
         SELECT id, job_name, status, started_at, finished_at, error, summary
         FROM job_runs

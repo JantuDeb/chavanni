@@ -412,6 +412,22 @@ export async function startServer(options: StartServerOptions = {}): Promise<App
         `${ONE_PAN.ticker}=100.00,${ONE_PAN.currentPrice.toFixed(2)}`,
       ]);
     }
+    // Browser tests must make no outside requests. Disable scheduled jobs so the web app's
+    // startup catch-up stays idle in the temporary test database.
+    probe.runPython([
+      "-c",
+      [
+        "from chavanni.core.config import Config",
+        "from chavanni.core.db.connect import connect_rw",
+        "from chavanni.core.scheduler import SCHEDULED_JOBS, scheduler_setting_keys",
+        "from chavanni.core.settings import set_app_settings",
+        "conn = connect_rw(Config.load().db_path)",
+        "try:",
+        "    set_app_settings(conn, {scheduler_setting_keys(spec)[0]: 'false' for spec in SCHEDULED_JOBS})",
+        "finally:",
+        "    conn.close()",
+      ].join("\n"),
+    ]);
     const probeSession = probe.createSession();
     probe.assertNoOutside("during test setup");
 

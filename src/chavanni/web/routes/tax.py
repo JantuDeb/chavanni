@@ -739,7 +739,8 @@ def get_tax_harvest(
     clean_fy = _validate_fy_param(fy)
     ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    def key_fn():
+
+    def key_check():
         return (
             "harvest",
             clean_fy,
@@ -748,7 +749,7 @@ def get_tax_harvest(
             tuple(sorted(_staleness_limits(conn, cfg).items())),
         )
 
-    key = key_fn()
+    key = ("harvest", clean_fy, pan, bucket, tuple(sorted(staleness.items())))
 
     def build() -> TaxHarvestResponse:
         res = tax_harvesting(ledger, clean_fy, pan, bucket=bucket)
@@ -848,7 +849,7 @@ def get_tax_harvest(
             ),
         )
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @income_router.get("/api/income", response_model=IncomeResponse, tags=["tax"])

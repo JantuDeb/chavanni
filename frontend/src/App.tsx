@@ -196,7 +196,17 @@ export const App: React.FC = () => {
       date,
     };
   });
-  const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>("upload");
+  const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>(() => {
+    if (typeof window === "undefined") return "upload";
+    const search = new URLSearchParams(window.location.search);
+    const hashQuery = window.location.hash.includes("?")
+      ? new URLSearchParams(window.location.hash.split("?")[1])
+      : null;
+    const tab = search.get("tab") ?? hashQuery?.get("tab");
+    if (tab === "upload" || tab === "history" || tab === "jobs") return tab;
+    if (search.get("job") || hashQuery?.get("job")) return "jobs";
+    return "upload";
+  });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const hashQuery = window.location.hash.includes("?")
@@ -366,7 +376,11 @@ export const App: React.FC = () => {
       if (inst) setSelectedInstrumentId(Number(inst[1]));
       const nextTab = hash.replace("#", "").split("?")[0] as NavTab;
       const hashQuery = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
-      if (nextTab === "inbox") setInboxJob(hashQuery?.get("job") ?? null);
+      if (nextTab === "inbox") {
+        const hashJob = hashQuery?.get("job") ?? null;
+        setInboxJob(hashJob);
+        if (hashJob) setInboxSubTab("jobs");
+      }
       if (
         ["overview", "holdings", "health", "tax", "inbox", "reconcile", "overlap", "settings"].includes(nextTab)
       ) {

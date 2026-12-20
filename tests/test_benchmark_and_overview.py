@@ -386,3 +386,14 @@ def test_overview_period_start_supports_five_years() -> None:
     today = date(2026, 12, 21)
     assert period_start("5Y", today) == date(2021, 12, 22)
     assert period_start("1Y", today) == date(2025, 12, 21)
+
+
+def test_overview_api_accepts_five_year_period(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    seed_demo_data(conn)
+    conn.close()
+    with client:
+        r = client.get("/api/overview?period=5Y")
+        assert r.status_code == 200
+        assert "twr_series" in r.json()

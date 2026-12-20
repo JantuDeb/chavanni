@@ -10,7 +10,7 @@ from fastapi import (
     Request,
 )
 
-from chavanni.core.jobs import JOBS, clear_interrupted_job_runs, run_job
+from chavanni.core.jobs import JOBS, run_job
 from chavanni.web.auth import (
     require_full_session,
 )
@@ -32,7 +32,6 @@ router = APIRouter()
 def list_jobs(request: Request, conn: DbDep) -> list[JobRunDto]:
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
-    clear_interrupted_job_runs(conn, cfg)
     rows = conn.execute("SELECT * FROM job_runs ORDER BY id DESC LIMIT 40").fetchall()
     return [
         JobRunDto(

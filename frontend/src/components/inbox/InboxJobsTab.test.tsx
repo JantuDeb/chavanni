@@ -50,7 +50,7 @@ describe("InboxJobsTab", () => {
     fireEvent.click(card!.querySelector("button")!);
     await waitFor(() =>
       expect(setError).toHaveBeenCalledWith(
-        "That sync is already running in the background. Wait for it to finish, then refresh."
+        "That job is already running in the background. Wait for it to finish, then refresh."
       )
     );
   });

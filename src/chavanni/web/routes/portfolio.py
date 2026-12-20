@@ -459,10 +459,11 @@ def get_holdings(
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    def key_fn():
+
+    def key_check():
         return ("holdings", pan, bucket, tuple(sorted(_staleness_limits(conn, cfg).items())))
 
-    key = key_fn()
+    key = ("holdings", pan, bucket, tuple(sorted(staleness.items())))
 
     def build() -> list[HoldingDto]:
         rep = replay_lots(ledger)
@@ -481,7 +482,7 @@ def get_holdings(
             for h in rows
         ]
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @router.get("/api/holdings/summary", response_model=HoldingsSummaryResponse, tags=["portfolio"])
@@ -498,7 +499,8 @@ def get_holdings_summary(
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    def key_fn():
+
+    def key_check():
         return (
             "holdings-summary",
             pan,
@@ -506,7 +508,7 @@ def get_holdings_summary(
             tuple(sorted(_staleness_limits(conn, cfg).items())),
         )
 
-    key = key_fn()
+    key = ("holdings-summary", pan, bucket, tuple(sorted(staleness.items())))
 
     def build() -> HoldingsSummaryResponse:
         rep = replay_lots(ledger)
@@ -563,7 +565,7 @@ def get_holdings_summary(
             ),
         )
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @router.get("/api/unmatched-sales", response_model=list[UnmatchedSaleDto], tags=["portfolio"])
@@ -604,7 +606,8 @@ def get_holding_detail(
     if instrument_id not in ledger.instruments:
         raise HTTPException(status_code=404, detail="Instrument not found.")
     staleness = _staleness_limits(conn, cfg)
-    def key_fn():
+
+    def key_check():
         return (
             "holding-detail",
             pan,
@@ -612,7 +615,12 @@ def get_holding_detail(
             tuple(sorted(_staleness_limits(conn, cfg).items())),
         )
 
-    key = key_fn()
+    key = (
+        "holding-detail",
+        pan,
+        instrument_id,
+        tuple(sorted(staleness.items())),
+    )
 
     def build() -> HoldingDetailResponse:
         rep = replay_lots(ledger)
@@ -815,7 +823,7 @@ def get_holding_detail(
             fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
         )
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @router.patch(
@@ -920,10 +928,11 @@ def get_lots(
     pan = _scope_pan(conn, pan_id)
     ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
-    def key_fn():
+
+    def key_check():
         return ("lots", pan, bucket, tuple(sorted(_staleness_limits(conn, cfg).items())))
 
-    key = key_fn()
+    key = ("lots", pan, bucket, tuple(sorted(staleness.items())))
 
     def build() -> list[LotDto]:
         rep = replay_lots(ledger)
@@ -970,7 +979,7 @@ def get_lots(
         out.sort(key=lambda r: (r.acq_date or r.recorded_on or "", r.instrument_name))
         return out
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @router.get("/api/events", response_model=list[RecentEventDto], tags=["portfolio"])

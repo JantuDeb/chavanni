@@ -392,9 +392,46 @@ def test_data_health_candidate_rows_and_second_backup_changes_affect_cache(
         marker.write_text('{"installation_id":"two"}')
         assert client.get("/api/data-health").status_code == 200
         assert len(calls) == 4
-        # Direct stamp check remains responsive on unchanged state.
+        # Read-only access to the second backup folder changes the stamp too.
         conn = connect_rw(cfg.db_path)
         try:
-            assert data_health_mod.backup_state_stamp(conn, cfg) == data_health_mod.backup_state_stamp(conn, cfg)
+            before = data_health_mod.backup_state_stamp(conn, cfg)
+            monkeypatch.setattr(data_health_mod.os, "access", lambda _path, _mode: False)
+            assert data_health_mod.backup_state_stamp(conn, cfg) != before
         finally:
             conn.close()
+
+
+def test_route_cache_skips_result_when_settings_change_mid_build(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from chavanni.web.routes import portfolio as portfolio_routes
+
+    cfg, client = _setup(tmp_path)
+    original = portfolio_routes._holding_dto
+    calls: list[int] = []
+    changed = False
+
+    def mutate_once(*args, **kwargs):
+        nonlocal changed
+        if not changed:
+            changed = True
+            conn = connect_rw(cfg.db_path)
+            with write_tx(conn):
+                conn.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES ('staleness_nav_days', '9', '2026-12-20') "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+                )
+            conn.close()
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(portfolio_routes, "_holding_dto", mutate_once)
+    with client:
+        assert client.get("/api/holdings").status_code == 200
+        assert len(calls) == 1
+        # The first result saw a mid-build settings change, so it was not cached.
+        assert client.get("/api/holdings").status_code == 200
+        assert len(calls) == 2
+        assert client.get("/api/holdings").status_code == 200
+        assert len(calls) == 2

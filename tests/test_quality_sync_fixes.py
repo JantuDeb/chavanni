@@ -14,9 +14,10 @@ from chavanni.core.config import Config
 from chavanni.core.data_mode import write_active_mode
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.feeds.mf_portfolios import mf_portfolios_need_sync
+from chavanni.core.feeds.mf_portfolios import last_mf_sync_finished, mf_portfolios_need_sync
 from chavanni.core.jobs import clear_interrupted_job_runs, run_job
 from chavanni.core.scheduler import (
+    IST,
     SCHEDULED_JOBS,
     SchedulerLoop,
     start_startup_sync,
@@ -277,10 +278,11 @@ def test_startup_catch_up_rechecks_success_before_running(tmp_path: Path) -> Non
 
     captured: list[object] = []
     loop = SchedulerLoop(cfg, runner=runner, spawn=lambda _name, fn: captured.append(fn))
-    started = loop.tick()
+    fixed_now = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    started = loop.tick(fixed_now)
     assert "sync-nav" in started and len(captured) == 1
     conn = connect_rw(cfg.db_path)
-    now = datetime.now(UTC).isoformat()
+    now = fixed_now.astimezone(UTC).isoformat()
     with write_tx(conn):
         conn.execute(
             "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
@@ -326,3 +328,66 @@ def test_stale_running_job_rows_are_cleared_only_when_unlocked(tmp_path: Path) -
         lock_fh.close()
     assert clear_interrupted_job_runs(conn, cfg) == 1
     conn.close()
+
+
+def test_mf_sync_ignores_sold_out_funds_and_uses_sync_all_part_summary(
+    tmp_path: Path,
+) -> None:
+    cfg = _cfg(tmp_path)
+    inst = _held_fund(cfg)
+    conn = connect_rw(cfg.db_path)
+    try:
+        acc_id = conn.execute(
+            "SELECT account_id FROM ledger_events WHERE instrument_id = ? LIMIT 1", (inst,)
+        ).fetchone()["account_id"]
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, "
+                "quantity, price, amount, fees, currency, source_kind, dedup_key, occurrence_index, "
+                "detail, created_at) VALUES ('SELL', ?, ?, '2026-02-01', '10', '120', '1200', '0', "
+                "'INR', 'manual', 'sell-all', 0, '{}', '2026-02-01T00:00:00+00:00')",
+                (acc_id, inst),
+            )
+        assert mf_portfolios_need_sync(conn, today=date(2026, 12, 21), max_age_days=40) is False
+
+        done_ok = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
+        done_newer = datetime(2026, 12, 21, 10, 0, tzinfo=UTC)
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+                "VALUES ('sync-all', 'ok', ?, ?, ?)",
+                (
+                    done_ok.isoformat(),
+                    done_ok.isoformat(),
+                    '{"sync_mf_portfolios": {"matched_schemes": 1}}',
+                ),
+            )
+            conn.execute(
+                "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+                "VALUES ('sync-all', 'ok', ?, ?, ?)",
+                (
+                    done_newer.isoformat(),
+                    done_newer.isoformat(),
+                    '{"sync_mf_portfolios": {"error": "down"}}',
+                ),
+            )
+        assert last_mf_sync_finished(conn) == done_ok
+    finally:
+        conn.close()
+
+
+def test_sync_all_survives_mf_freshness_check_failure(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    _held_fund(cfg)
+    with (
+        patch("chavanni.core.jobs.today_ist", return_value=date(2026, 12, 21)),
+        patch("chavanni.core.jobs.sync_amfi_nav", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nse_bhavcopy", return_value={"prices_upserted": 1}),
+        patch("chavanni.core.jobs.sync_nifty_benchmark", return_value={"data_date": "2026-12-21"}),
+        patch("chavanni.core.jobs.mf_portfolios_need_sync", side_effect=RuntimeError("bad ledger")),
+        patch("chavanni.core.jobs.sync_mf_portfolios", return_value={"matched_schemes": 1}) as mf,
+    ):
+        res = run_job(cfg, "sync-all")
+    assert res.status == "ok"
+    assert mf.called
+    assert res.summary["sync_mf_portfolios"] == {"matched_schemes": 1}

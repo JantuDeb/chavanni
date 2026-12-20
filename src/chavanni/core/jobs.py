@@ -28,7 +28,11 @@ from chavanni.core.feeds.benchmark import sync_nifty_benchmark
 from chavanni.core.feeds.equity_metadata import sync_equity_metadata
 from chavanni.core.feeds.historical_equity import sync_historical_equity_prices
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
-from chavanni.core.feeds.mf_portfolios import mf_portfolios_need_sync, sync_mf_portfolios
+from chavanni.core.feeds.mf_portfolios import (
+    held_lookthrough_rows,
+    mf_portfolios_need_sync,
+    sync_mf_portfolios,
+)
 from chavanni.core.feeds.nps import sync_nps_nav
 from chavanni.core.feeds.nse_bhavcopy import sync_nse_bhavcopy
 from chavanni.core.installation import installation_id
@@ -280,11 +284,16 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         bench = _error_summary(exc)
     out: dict[str, object] = {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
 
-    if mf_portfolios_need_sync(
-        conn,
-        today=today_ist(),
-        max_age_days=max(1, int(config.staleness_days.get("mf_portfolios", 40))),
-    ):
+    try:
+        need_mf_sync = mf_portfolios_need_sync(
+            conn,
+            today=today_ist(),
+            max_age_days=max(1, int(config.staleness_days.get("mf_portfolios", 40))),
+        )
+    except Exception as exc:
+        log.warning("Could not check MF disclosure freshness: %s", exc)
+        need_mf_sync = bool(held_lookthrough_rows(conn))
+    if need_mf_sync:
         try:
             out["sync_mf_portfolios"] = _call_part(
                 conn, "sync_mf_portfolios", lambda: sync_mf_portfolios(conn)

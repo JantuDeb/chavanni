@@ -130,7 +130,8 @@ def get_nps_summary(
     ledger = ledger_cache.get()
     staleness = _staleness_limits(conn, cfg)
     prefs = get_app_settings(conn)
-    def key_fn():
+
+    def key_check():
         current = get_app_settings(conn)
         return (
             "nps-summary",
@@ -139,7 +140,12 @@ def get_nps_summary(
             current.get("nps_nav_feed_enabled", "false"),
         )
 
-    key = key_fn()
+    key = (
+        "nps-summary",
+        pan,
+        tuple(sorted(staleness.items())),
+        prefs.get("nps_nav_feed_enabled", "false"),
+    )
 
     def build() -> NpsSummaryResponse:
         rep = replay_lots(ledger)
@@ -186,7 +192,7 @@ def get_nps_summary(
             nav_feed_enabled=prefs.get("nps_nav_feed_enabled", "false") == "true",
         )
 
-    return ledger_cache.derived(ledger, key, build, key_check=key_fn)
+    return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
 @router.post("/api/nps/accounts", response_model=NpsAccountDto, tags=["portfolio"])
