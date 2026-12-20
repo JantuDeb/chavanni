@@ -291,7 +291,7 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
             max_age_days=max(1, int(config.staleness_days.get("mf_portfolios", 40))),
         )
     except Exception as exc:
-        log.warning("Could not check MF disclosure freshness: %s", exc)
+        log.warning("Could not check MF disclosure freshness: %s", exc, exc_info=True)
         try:
             need_mf_sync = bool(held_lookthrough_rows(conn))
         except Exception:

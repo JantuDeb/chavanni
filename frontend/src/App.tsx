@@ -344,10 +344,13 @@ export const App: React.FC = () => {
       if (inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
     }
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
-    // Never carry a stale `pan=`/`pan_id=` query forward; migrate `tab` into the hash too.
+    // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox's query state to the hash.
     const { search } = splitPanFromSearch(window.location.search);
     const cleanSearch = new URLSearchParams(search);
-    cleanSearch.delete("tab");
+    if (tab === "inbox") {
+      cleanSearch.delete("tab");
+      cleanSearch.delete("job");
+    }
     const searchText = cleanSearch.toString() ? `?${cleanSearch.toString()}` : "";
     const nextUrl = buildSameOriginUrl(window.location.pathname, searchText, nextHash);
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
