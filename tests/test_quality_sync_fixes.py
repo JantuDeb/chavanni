@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import fcntl
 import threading
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,8 +15,13 @@ from chavanni.core.data_mode import write_active_mode
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds.mf_portfolios import mf_portfolios_need_sync
-from chavanni.core.jobs import run_job
-from chavanni.core.scheduler import SCHEDULED_JOBS, start_startup_sync, update_job_schedule
+from chavanni.core.jobs import clear_interrupted_job_runs, run_job
+from chavanni.core.scheduler import (
+    SCHEDULED_JOBS,
+    SchedulerLoop,
+    start_startup_sync,
+    update_job_schedule,
+)
 from chavanni.web.app import create_app
 
 
@@ -186,3 +192,137 @@ def test_web_app_starts_background_catch_up_only_when_enabled(
     app = create_app(cfg, startup_sync=True)
     with TestClient(app):
         assert called.wait(2)
+
+
+def test_mf_sync_staleness_boundary_future_month_and_unmatched_cooldown(
+    tmp_path: Path,
+) -> None:
+    cfg = _cfg(tmp_path)
+    inst = _held_fund(cfg)
+    conn = connect_rw(cfg.db_path)
+    try:
+        with write_tx(conn):
+            conn.execute("DELETE FROM mf_portfolio_holdings WHERE scheme_id = ?", (inst,))
+            conn.execute(
+                "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, "
+                "weight, asset_type, is_hedged, source) "
+                "VALUES (?, '2030-01', 'INE009A01021', 'Future Month', '100', 'Equity', 0, 'test')",
+                (inst,),
+            )
+        assert (
+            mf_portfolios_need_sync(conn, today=date(2026, 12, 21), max_age_days=40) is True
+        )
+        with write_tx(conn):
+            conn.execute("DELETE FROM mf_portfolio_holdings WHERE scheme_id = ?", (inst,))
+            conn.execute(
+                "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, "
+                "weight, asset_type, is_hedged, source) "
+                "VALUES (?, '2026-11', 'INE009A01021', 'Infosys Ltd', '100', 'Equity', 0, 'test')",
+                (inst,),
+            )
+        # 30 Nov to 21 Dec is 21 days.
+        assert (
+            mf_portfolios_need_sync(conn, today=date(2026, 12, 21), max_age_days=20) is True
+        )
+        assert (
+            mf_portfolios_need_sync(conn, today=date(2026, 12, 21), max_age_days=21) is False
+        )
+
+        # A fund the feed never matches is not re-downloaded again within 24h unless its
+        # holding changed after the last successful sync.
+        with write_tx(conn):
+            conn.execute("DELETE FROM mf_portfolio_holdings WHERE scheme_id = ?", (inst,))
+        fixed_now = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
+        finished = datetime(2026, 12, 21, 11, 0, tzinfo=UTC).isoformat()
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+                "VALUES ('sync-mf-portfolios', 'ok', ?, ?, '{}')",
+                (finished, finished),
+            )
+        assert (
+            mf_portfolios_need_sync(
+                conn, today=date(2026, 12, 21), max_age_days=40, now=fixed_now
+            )
+            is False
+        )
+        with write_tx(conn):
+            acc_id = conn.execute(
+                "SELECT account_id FROM ledger_events WHERE instrument_id = ? LIMIT 1", (inst,)
+            ).fetchone()["account_id"]
+            conn.execute(
+                "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, "
+                "quantity, price, amount, fees, currency, source_kind, dedup_key, occurrence_index, "
+                "detail, created_at) VALUES ('BUY', ?, ?, '2026-12-20', '5', '100', '500', '0', "
+                "'INR', 'manual', 'new-event', 0, '{}', ?)",
+                (acc_id, inst, fixed_now.isoformat()),
+            )
+        assert (
+            mf_portfolios_need_sync(
+                conn, today=date(2026, 12, 21), max_age_days=40, now=fixed_now
+            )
+            is True
+        )
+    finally:
+        conn.close()
+
+
+def test_startup_catch_up_rechecks_success_before_running(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    calls: list[str] = []
+
+    def runner(_cfg: Config, job_name: str) -> object:
+        calls.append(job_name)
+        return type("R", (), {"status": "ok"})()
+
+    captured: list[object] = []
+    loop = SchedulerLoop(cfg, runner=runner, spawn=lambda _name, fn: captured.append(fn))
+    started = loop.tick()
+    assert "sync-nav" in started and len(captured) == 1
+    conn = connect_rw(cfg.db_path)
+    now = datetime.now(UTC).isoformat()
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary) "
+            "VALUES ('sync-nav', 'ok', ?, ?, '{}')",
+            (now, now),
+        )
+    conn.close()
+    captured[0]()  # type: ignore[operator]
+    assert "sync-nav" not in calls
+    assert "sync-bhavcopy" in calls
+
+
+def test_stale_running_job_rows_are_cleared_only_when_unlocked(tmp_path: Path) -> None:
+    from chavanni.core.permissions import open_private_lock_file
+
+    cfg = _cfg(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-20T00:00:00+00:00"
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO job_runs (job_name, status, started_at) VALUES ('sync-nav', 'running', ?)",
+            (now,),
+        )
+        conn.execute(
+            "INSERT INTO job_runs (job_name, status, started_at) VALUES ('sync-bhavcopy', 'running', ?)",
+            (now,),
+        )
+    lock_fh = open_private_lock_file(cfg.locks_dir / "sync-bhavcopy.lock", "w")
+    try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert clear_interrupted_job_runs(conn, cfg) == 1
+        rows = {
+            r["job_name"]: r
+            for r in conn.execute(
+                "SELECT job_name, status, error FROM job_runs WHERE job_name IN ('sync-nav', 'sync-bhavcopy')"
+            )
+        }
+        assert rows["sync-nav"]["status"] == "failed"
+        assert "Interrupted" in rows["sync-nav"]["error"]
+        assert rows["sync-bhavcopy"]["status"] == "running"
+    finally:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        lock_fh.close()
+    assert clear_interrupted_job_runs(conn, cfg) == 1
+    conn.close()

@@ -106,7 +106,13 @@ export const InboxJobsTab: React.FC<{
                         try {
                           await onRunJob(j.name);
                         } catch (err) {
-                          setError(err instanceof Error ? err.message : `Job ${j.name} failed`);
+                          const message =
+                            err instanceof Error ? err.message : `Job ${j.name} failed`;
+                          setError(
+                            message.toLowerCase().includes("already running")
+                              ? "That sync is already running in the background. Wait for it to finish, then refresh."
+                              : message
+                          );
                         } finally {
                           setRunningJob(null);
                         }

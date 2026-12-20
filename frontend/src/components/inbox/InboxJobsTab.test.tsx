@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { InboxImportState } from "../../hooks/useInboxImport";
 import { InboxJobsTab } from "./InboxJobsTab";
@@ -33,3 +33,24 @@ describe("InboxJobsTab", () => {
     expect(container.querySelectorAll('[data-job]').length).toBeGreaterThan(1);
   });
 });
+
+  it("explains when a job is already running in the background", async () => {
+    const onRunJob = vi.fn().mockRejectedValue(new Error("Job 'sync-mf-portfolios' is already running."));
+    const setError = vi.fn();
+    const stateWithError = state({ setError });
+    const { container } = render(
+      <InboxJobsTab
+        s={stateWithError}
+        jobs={[]}
+        scheduledJobs={[]}
+        onRunJob={onRunJob}
+      />
+    );
+    const card = container.querySelector('[data-job="sync-mf-portfolios"]');
+    fireEvent.click(card!.querySelector("button")!);
+    await waitFor(() =>
+      expect(setError).toHaveBeenCalledWith(
+        "That sync is already running in the background. Wait for it to finish, then refresh."
+      )
+    );
+  });

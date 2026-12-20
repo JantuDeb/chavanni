@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import calendar
+import json
 import re
 import sqlite3
 import tempfile
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import BinaryIO
@@ -365,13 +366,83 @@ def held_lookthrough_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return [r for r in rows if _is_lookthrough_fund(r)]
 
 
+def active_lookthrough_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Held funds/ETFs with open units today (sold-out funds are not needed for coverage)."""
+    rows = held_lookthrough_rows(conn)
+    if not rows:
+        return []
+    from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
+
+    ledger = load_ledger(conn)
+    rep = replay_lots(ledger)
+    active_ids = {h.instrument_id for h in compute_holdings(ledger, rep)}
+    return [r for r in rows if int(r["id"]) in active_ids]
+
+
+def _iso_datetime(raw: object) -> datetime | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        value = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def last_mf_sync_finished(conn: sqlite3.Connection) -> datetime | None:
+    """When the latest successful MF disclosure sync finished (own job or sync-all part)."""
+    rows = conn.execute(
+        """
+        SELECT job_name, finished_at, summary FROM job_runs
+        WHERE job_name IN ('sync-mf-portfolios', 'sync-all') AND status = 'ok'
+        ORDER BY id DESC
+        """
+    ).fetchall()
+    for row in rows:
+        if row["job_name"] == "sync-mf-portfolios":
+            finished = _iso_datetime(row["finished_at"])
+            if finished is not None:
+                return finished
+            continue
+        try:
+            summary = json.loads(row["summary"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        part = summary.get("sync_mf_portfolios") if isinstance(summary, dict) else None
+        if isinstance(part, dict) and "error" not in part:
+            finished = _iso_datetime(row["finished_at"])
+            if finished is not None:
+                return finished
+    return None
+
+
+def _latest_active_event_created_at(
+    conn: sqlite3.Connection, scheme_ids: list[int]
+) -> datetime | None:
+    placeholders = ",".join("?" for _ in scheme_ids)
+    row = conn.execute(
+        f"""
+        SELECT MAX(created_at) AS latest FROM ledger_events
+        WHERE event_type != 'REVERSAL' AND instrument_id IN ({placeholders})
+        """,
+        tuple(scheme_ids),
+    ).fetchone()
+    return _iso_datetime(row["latest"] if row is not None else None)
+
+
 def mf_portfolios_need_sync(
-    conn: sqlite3.Connection, *, today: date, max_age_days: int
+    conn: sqlite3.Connection,
+    *,
+    today: date,
+    max_age_days: int,
+    now: datetime | None = None,
 ) -> bool:
-    """Whether any held fund/ETF lacks a disclosure newer than the staleness limit."""
-    held_ids = sorted({int(r["id"]) for r in held_lookthrough_rows(conn)})
+    """Whether any currently held fund/ETF lacks a disclosure newer than the staleness limit."""
+    active = active_lookthrough_rows(conn)
+    held_ids = sorted({int(r["id"]) for r in active})
     if not held_ids:
         return False
+    max_age = max(1, int(max_age_days))
     placeholders = ",".join("?" for _ in held_ids)
     current_month = today.strftime("%Y-%m")
     best_month: dict[int, str] = {}
@@ -385,15 +456,31 @@ def mf_portfolios_need_sync(
             continue
         if month > best_month.get(scheme_id, ""):
             best_month[scheme_id] = month
+    needs_sync = False
     for scheme_id in held_ids:
         month = best_month.get(scheme_id)
         if month is None:
-            return True
+            needs_sync = True
+            break
         year, month_num = (int(part) for part in month.split("-"))
         month_end = date(year, month_num, calendar.monthrange(year, month_num)[1])
-        if (today - month_end).days > max_age_days:
-            return True
-    return False
+        if (today - month_end).days > max_age:
+            needs_sync = True
+            break
+    if not needs_sync:
+        return False
+    # Avoid re-downloading the archive on every sync-all for a fund the feed does not cover,
+    # unless a holding was added/edited or the last successful sync is a day or more old.
+    last_ok = last_mf_sync_finished(conn)
+    if last_ok is not None:
+        now_utc = now or datetime.now(UTC)
+        if now_utc.tzinfo is None:
+            now_utc = now_utc.replace(tzinfo=UTC)
+        if now_utc - last_ok < timedelta(hours=24):
+            latest_event = _latest_active_event_created_at(conn, held_ids)
+            if latest_event is None or latest_event <= last_ok:
+                return False
+    return True
 
 
 def sync_mf_portfolios(

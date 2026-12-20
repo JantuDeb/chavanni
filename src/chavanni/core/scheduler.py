@@ -484,8 +484,16 @@ class SchedulerLoop:
             print(f"[scheduler] catching up missed runs: {', '.join(names)}", file=sys.stdout, flush=True)
 
             def _catch_up() -> None:
-                for job_name in names:
+                for job_name, scheduled in due:
                     try:
+                        check_conn = connect_rw(self.config.db_path)
+                        try:
+                            ok_at = _last_ok_starts(check_conn).get(job_name)
+                        finally:
+                            check_conn.close()
+                        if ok_at is not None and ok_at >= scheduled:
+                            # Another process or a manual run already covered this due time.
+                            continue
                         _run_one(self.config, job_name, self._runner)
                     finally:
                         finished = clock.now_ist().astimezone(IST)
@@ -522,6 +530,13 @@ def start_startup_sync(
 
     if read_active_mode(config) == "sample":
         return []
+    from chavanni.core.jobs import clear_interrupted_job_runs
+
+    conn = connect_rw(config.db_path)
+    try:
+        clear_interrupted_job_runs(conn, config)
+    finally:
+        conn.close()
     loop = SchedulerLoop(config, runner=runner, spawn=spawn)
     return loop.tick()
 
@@ -546,6 +561,13 @@ def run_scheduler_loop(
         signal.signal(signal.SIGTERM, _handle_sig)
         signal.signal(signal.SIGINT, _handle_sig)
 
+    from chavanni.core.jobs import clear_interrupted_job_runs
+
+    cleanup_conn = connect_rw(config.db_path)
+    try:
+        clear_interrupted_job_runs(cleanup_conn, config)
+    finally:
+        cleanup_conn.close()
     loop = SchedulerLoop(config)
     print(f"[scheduler] started (poll={poll_seconds:.1f}s, tz=Asia/Kolkata)", file=sys.stdout, flush=True)
 

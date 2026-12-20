@@ -197,7 +197,13 @@ export const App: React.FC = () => {
     };
   });
   const [inboxSubTab, setInboxSubTab] = useState<InboxSubTab>("upload");
-  const [inboxJob, setInboxJob] = useState<string | null>(null);
+  const [inboxJob, setInboxJob] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const hashQuery = window.location.hash.includes("?")
+      ? new URLSearchParams(window.location.hash.split("?")[1])
+      : null;
+    return new URLSearchParams(window.location.search).get("job") ?? hashQuery?.get("job") ?? null;
+  });
   const [settingsSubTabRequest, setSettingsSubTabRequest] = useState<SettingsSubTab | null>(
     () => settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).tab
   );
@@ -320,8 +326,11 @@ export const App: React.FC = () => {
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
     const base = `#${tab}`;
-    // Keep a deep-linked instrument in the hash (also when a link opened another tab with it).
-    const nextHash = selectedInstrumentId ? `${base}?instrument=${selectedInstrumentId}` : base;
+    // Keep a deep-linked instrument or focused sync job in the hash across reloads.
+    const params: string[] = [];
+    if (selectedInstrumentId) params.push(`instrument=${selectedInstrumentId}`);
+    if (tab === "inbox" && inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
+    const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
     // Never carry a stale `pan=`/`pan_id=` query forward on a tab change; keep other parameters.
     const { search } = splitPanFromSearch(window.location.search);
     const nextUrl = buildSameOriginUrl(window.location.pathname, search, nextHash);
@@ -333,7 +342,7 @@ export const App: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-  }, [tab, selectedInstrumentId]);
+  }, [tab, selectedInstrumentId, inboxJob]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -356,6 +365,8 @@ export const App: React.FC = () => {
       const inst = hash.match(/[?&]instrument=(\d+)/);
       if (inst) setSelectedInstrumentId(Number(inst[1]));
       const nextTab = hash.replace("#", "").split("?")[0] as NavTab;
+      const hashQuery = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
+      if (nextTab === "inbox") setInboxJob(hashQuery?.get("job") ?? null);
       if (
         ["overview", "holdings", "health", "tax", "inbox", "reconcile", "overlap", "settings"].includes(nextTab)
       ) {
@@ -1161,6 +1172,7 @@ export const App: React.FC = () => {
               onRunJob={async (jobName) => {
                 await apiJson(`/api/jobs/${encodeURIComponent(jobName)}/run`, { method: "POST" });
                 await refreshAfterWrite();
+                setInboxJob(null);
               }}
             />
           )}

@@ -283,7 +283,7 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
     if mf_portfolios_need_sync(
         conn,
         today=today_ist(),
-        max_age_days=int(config.staleness_days.get("mf_portfolios", 40)),
+        max_age_days=max(1, int(config.staleness_days.get("mf_portfolios", 40))),
     ):
         try:
             out["sync_mf_portfolios"] = _call_part(
@@ -511,6 +511,45 @@ def latest_feed_data_date(conn: sqlite3.Connection, job_name: str) -> date | Non
     return None
 
 
+def clear_interrupted_job_runs(conn: sqlite3.Connection, config: Config) -> int:
+    """Mark stale `running` rows failed when their job's lock is not held by a live process."""
+    rows = conn.execute(
+        "SELECT DISTINCT job_name FROM job_runs WHERE status = 'running'"
+    ).fetchall()
+    if not rows:
+        return 0
+    ensure_private_dir(config.locks_dir)
+    cleared = 0
+    for row in rows:
+        job_name = str(row["job_name"])
+        if job_name not in JOBS:
+            continue
+        fh = open_private_lock_file(config.locks_dir / f"{job_name}.lock", "w")
+        try:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            try:
+                finished = datetime.now(UTC).isoformat()
+                with write_tx(conn):
+                    cur = conn.execute(
+                        """
+                        UPDATE job_runs
+                        SET status = 'failed', finished_at = ?,
+                            error = 'Interrupted when the service stopped'
+                        WHERE job_name = ? AND status = 'running'
+                        """,
+                        (finished, job_name),
+                    )
+                    cleared += cur.rowcount
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+    return cleared
+
+
 def run_job(config: Config, job_name: str) -> JobResult:
     """Execute a registered job under non-blocking flock and record job_runs row."""
     if job_name not in JOBS:
@@ -533,6 +572,15 @@ def run_job(config: Config, job_name: str) -> JobResult:
         started_at = datetime.now(UTC).isoformat()
         try:
             with write_tx(conn):
+                conn.execute(
+                    """
+                    UPDATE job_runs
+                    SET status = 'failed', finished_at = ?,
+                        error = 'Interrupted before this run'
+                    WHERE job_name = ? AND status = 'running'
+                    """,
+                    (started_at, job_name),
+                )
                 cur = conn.execute(
                     """
                     INSERT INTO job_runs (job_name, status, started_at)
