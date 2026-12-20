@@ -53,7 +53,7 @@ export const SettingsSecretsCard: React.FC<{
                   value={secretName}
                   onChange={(e) => setSecretName(e.target.value)}
                   placeholder="cas_password_aarav"
-                  className="px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                  className="px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                 />
                 <input
                   required
@@ -61,18 +61,18 @@ export const SettingsSecretsCard: React.FC<{
                   value={secretVal}
                   onChange={(e) => setSecretVal(e.target.value)}
                   placeholder="Secret / CAS password"
-                  className="px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                  className="px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </div>
               <button
                 type="submit"
-                className="px-3.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
+                className="px-3.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
               >
                 Save encrypted secret
               </button>
             </form>
 
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -110,14 +110,14 @@ export const SettingsSecretsCard: React.FC<{
                                     );
                                   }
                                 }}
-                                className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold"
+                                className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                               >
                                 Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmSecretName(null)}
-                                className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                                className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                               >
                                 Cancel
                               </button>

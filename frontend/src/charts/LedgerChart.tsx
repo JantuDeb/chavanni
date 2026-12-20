@@ -99,7 +99,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
             type="button"
             aria-pressed={showTable}
             onClick={() => setShowTable((v) => !v)}
-            className="text-[11px] font-semibold px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
           >
             {showTable ? `Chart (${tableRows.length})` : "Show as table"}
           </button>
@@ -111,7 +111,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
           key="chart-table"
           tabIndex={0}
           aria-label={`${title} data table`}
-          className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[6px]"
+          className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[2px]"
         >
           <table className="cv-ledger-table cv-ledger-table-compact">
             <thead>
@@ -166,7 +166,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="px-3 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-ink)]"
+            className="px-3 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-ink)]"
           >
             Reload page
           </button>

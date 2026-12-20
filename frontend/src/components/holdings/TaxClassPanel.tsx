@@ -163,7 +163,7 @@ export const TaxClassPanel: React.FC<TaxClassPanelProps> = ({
     <label className="flex flex-col gap-1 text-[11px] text-[var(--cv-ink-muted)]">
       {label}
       <select
-        className="px-2 py-2 min-h-[36px] rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12.5px] text-[var(--cv-ink)]"
+        className="px-2 py-2 min-h-[36px] rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12.5px] text-[var(--cv-ink)]"
         value={shown[field]}
         disabled={busy}
         onChange={(e) => change({ ...shown, [field]: e.target.value })}
@@ -180,7 +180,7 @@ export const TaxClassPanel: React.FC<TaxClassPanelProps> = ({
   return (
     <section
       aria-label="Tax class"
-      className={`p-2.5 rounded-[6px] border text-[12px] space-y-2 ${
+      className={`p-2.5 rounded-[2px] border text-[12px] space-y-2 ${
         guessed
           ? "border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)]"
           : "border-[var(--cv-rule)] bg-[var(--cv-surface)]"
@@ -315,13 +315,13 @@ export const TaxClassPanel: React.FC<TaxClassPanelProps> = ({
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="px-3 py-2 min-h-[36px] rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50" disabled={busy || !draft} onClick={() => void save()}>
+            <button type="button" className="px-3 py-2 min-h-[36px] rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50" disabled={busy || !draft} onClick={() => void save()}>
               Save my choice
             </button>
             {info.user_override && (
               <button
                 type="button"
-                className="px-3 py-2 min-h-[36px] rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold disabled:opacity-50"
+                className="px-3 py-2 min-h-[36px] rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold disabled:opacity-50"
                 disabled={busy}
                 onClick={() => void backToAutomatic()}
               >
@@ -331,7 +331,7 @@ export const TaxClassPanel: React.FC<TaxClassPanelProps> = ({
             {info.user_override && (
               <button
                 type="button"
-                className="px-3 py-2 min-h-[36px] rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold disabled:opacity-50"
+                className="px-3 py-2 min-h-[36px] rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold disabled:opacity-50"
                 disabled={busy}
                 onClick={() => {
                   setDraft(null);

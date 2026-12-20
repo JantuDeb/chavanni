@@ -92,7 +92,7 @@ export const SettingsFamilyTab: React.FC<{
                   value={panForm.pan}
                   onChange={(e) => setPanForm({ ...panForm, pan: e.target.value.toUpperCase() })}
                   placeholder="ABCDE1234F"
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                 />
               </label>
               <label className="block sm:col-span-2">
@@ -102,7 +102,7 @@ export const SettingsFamilyTab: React.FC<{
                   value={panForm.label}
                   onChange={(e) => setPanForm({ ...panForm, label: e.target.value })}
                   placeholder="e.g. Aarav (Primary)"
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </label>
               <div className="flex items-center gap-3">
@@ -116,7 +116,7 @@ export const SettingsFamilyTab: React.FC<{
                 </label>
                 <button
                   type="submit"
-                  className="px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                  className="px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
                 >
                   Save PAN
                 </button>
@@ -124,12 +124,12 @@ export const SettingsFamilyTab: React.FC<{
             </form>
 
             {pans.length === 0 ? (
-              <div className="rounded-[8px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
+              <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
                 No family members yet. Import a statement or add a PAN above; each person will be
                 listed here with their PAN and label.
               </div>
             ) : (
-              <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+              <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
                 <table className="cv-ledger-table">
                   <thead>
                     <tr>
@@ -147,7 +147,7 @@ export const SettingsFamilyTab: React.FC<{
                         <td>{maskPanText(p.label)}</td>
                         <td>
                           {p.is_primary ? (
-                            <span className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold">
+                            <span className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold">
                               Primary
                             </span>
                           ) : (
@@ -169,12 +169,12 @@ export const SettingsFamilyTab: React.FC<{
               and Tier II).
             </p>
             {accounts.length === 0 ? (
-              <div className="rounded-[8px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
+              <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
                 No accounts or folios yet. Import a statement or add a holding to create one; you
                 can change which person owns each account here.
               </div>
             ) : (
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -269,7 +269,7 @@ export const SettingsFamilyTab: React.FC<{
                                   setErrMsg(err instanceof Error ? err.message : "Failed to save the link");
                                 }
                               }}
-                              className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                              className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                             >
                               <option
                                 value=""
@@ -358,7 +358,7 @@ export const SettingsFamilyTab: React.FC<{
                                       setErrMsg(err instanceof Error ? err.message : "Failed to save the link");
                                     }
                                   }}
-                                  className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                                  className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                                 >
                                   <option value="">Not linked</option>
                                   {(fl.folio_choices ?? []).map((c) => (
@@ -383,7 +383,7 @@ export const SettingsFamilyTab: React.FC<{
                             onChange={(e) =>
                               setAcctPanDraft({ ...acctPanDraft, [a.id]: e.target.value })
                             }
-                            className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
+                            className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
                           >
                             <option value="">Select PAN…</option>
                             {pans.map((p) => (
@@ -411,7 +411,7 @@ export const SettingsFamilyTab: React.FC<{
                                 );
                               }
                             }}
-                            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
                           >
                             Apply
                           </button>

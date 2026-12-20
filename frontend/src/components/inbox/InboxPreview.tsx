@@ -83,7 +83,7 @@ export const InboxPreview: React.FC<{
                   {missingPoints.length > 0 && (
                     <div
                       role="alert"
-                      className="max-w-[360px] p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-1"
+                      className="max-w-[360px] p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-1"
                     >
                       <div className="font-semibold text-[var(--cv-warning)]">
                         Before you can commit:
@@ -103,7 +103,7 @@ export const InboxPreview: React.FC<{
                     </div>
                   )}
                   {lostEditMessages.length > 0 && (
-                    <label className="max-w-[260px] flex items-start gap-2 text-[12px] p-2 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)]">
+                    <label className="max-w-[260px] flex items-start gap-2 text-[12px] p-2 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)]">
                       <input
                         type="checkbox"
                         checked={confirmLostEdits}
@@ -137,7 +137,7 @@ export const InboxPreview: React.FC<{
                       needsLostEditConfirmation
                     }
                     onClick={handleCommit}
-                    className="px-4 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50 transition-colors"
+                    className="px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50 transition-colors"
                   >
                     {committing
                       ? "Committing…"
@@ -172,7 +172,7 @@ export const InboxPreview: React.FC<{
                       return (
                         <div
                           key={key}
-                          className="p-3 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2"
+                          className="p-3 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2"
                         >
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <div className="min-w-0">
@@ -232,7 +232,7 @@ export const InboxPreview: React.FC<{
                                     );
                                   }
                                 }}
-                                className="max-w-[165px] min-h-6 px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
+                                className="max-w-[165px] min-h-6 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
                               >
                                 <option value="">Select PAN…</option>
                                 {pans.map((p) => (
@@ -258,7 +258,7 @@ export const InboxPreview: React.FC<{
                                   }
                                   onBlur={() => void repreviewWithPanMap(panMap)}
                                   placeholder="ABCDE1234F"
-                                  className="w-28 px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
+                                  className="w-28 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] font-mono-code text-[12px]"
                                 />
                                 {(privacy || !revealedPanInputs[key]) &&
                                   (panMap[key] || "").length >= 4 && (
@@ -278,7 +278,7 @@ export const InboxPreview: React.FC<{
                                         [key]: !r[key],
                                       }))
                                     }
-                                    className="inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)]"
+                                    className="inline-flex items-center justify-center w-6 h-6 shrink-0 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)]"
                                     aria-label={
                                       revealedPanInputs[key] ? "Hide PAN" : "Reveal PAN"
                                     }
@@ -302,7 +302,7 @@ export const InboxPreview: React.FC<{
                                         [key]: false,
                                       }))
                                     }
-                                    className="inline-flex items-center justify-center min-h-6 px-1 rounded-[4px] text-[11px] text-[var(--cv-accent)] hover:underline"
+                                    className="inline-flex items-center justify-center min-h-6 px-1 rounded-[2px] text-[11px] text-[var(--cv-accent)] hover:underline"
                                   >
                                     List
                                   </button>
@@ -314,7 +314,7 @@ export const InboxPreview: React.FC<{
                           {accountErrors[key] && (
                             <div
                               role="alert"
-                              className="p-2 rounded-[5px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[11.5px] leading-snug"
+                              className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[11.5px] leading-snug"
                             >
                               {accountErrors[key]}
                             </div>
@@ -332,7 +332,7 @@ export const InboxPreview: React.FC<{
                                     accounts.find((a) => a.id === Number(e.target.value)) ?? null
                                   )
                                 }
-                                className="max-w-[210px] min-h-6 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
+                                className="max-w-[210px] min-h-6 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
                               >
                                 <option value="">Auto (create or match)</option>
                                 {accounts.map((a) => (
@@ -358,7 +358,7 @@ export const InboxPreview: React.FC<{
                   return (
                     <div
                       key={item.id}
-                      className="border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface)] overflow-hidden"
+                      className="border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] overflow-hidden"
                     >
                       <button
                         type="button"
@@ -390,25 +390,25 @@ export const InboxPreview: React.FC<{
                         </div>
                         <div className="flex items-center gap-2 text-[11px] shrink-0">
                           {item.error && (
-                            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] font-semibold">
                               Parse error
                             </span>
                           )}
                           {item.answerNotice && (
                             <span
                               title={item.answerNotice}
-                              className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] font-semibold"
+                              className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] font-semibold"
                             >
                               Answer reset
                             </span>
                           )}
                           {item.commitError && (
-                            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] font-semibold">
                               Commit error
                             </span>
                           )}
                           {item.commitResult && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
                               <CheckCircle2 className="w-3 h-3" />
                               Committed +{item.commitResult.inserted_events}
                               {(item.commitResult.settled_events ?? 0) +
@@ -419,7 +419,7 @@ export const InboxPreview: React.FC<{
                             </span>
                           )}
                           {prev?.already_imported && (
-                            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)]">
+                            <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)]">
                               Already imported
                             </span>
                           )}

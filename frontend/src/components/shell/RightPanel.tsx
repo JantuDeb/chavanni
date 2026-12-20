@@ -74,7 +74,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close panel"
-              className="p-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+              className="p-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
             >
               <X className="w-4 h-4" />
             </button>

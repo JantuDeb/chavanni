@@ -92,14 +92,14 @@ export const OverviewAllocation: React.FC<{
                   type="button"
                   aria-pressed={assetShowTable}
                   onClick={() => setAssetShowTable((v) => !v)}
-                  className="text-[11px] font-semibold px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                  className="text-[11px] font-semibold px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                 >
                   {assetShowTable ? `Chart (${assetMix.length})` : "Show as table"}
                 </button>
               </div>
 
               {assetShowTable ? (
-                <div className="overflow-auto max-h-[240px] border border-[var(--cv-rule)] rounded-[6px]" tabIndex={0}>
+                <div className="overflow-auto max-h-[240px] border border-[var(--cv-rule)] rounded-[2px]" tabIndex={0}>
                   <table className="cv-ledger-table cv-ledger-table-compact">
                     <thead>
                       <tr>
@@ -166,7 +166,7 @@ export const OverviewAllocation: React.FC<{
                       <button
                         type="button"
                         onClick={() => window.location.reload()}
-                        className="px-3 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-ink)]"
+                        className="px-3 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-ink)]"
                       >
                         Reload page
                       </button>
@@ -188,12 +188,12 @@ export const OverviewAllocation: React.FC<{
                 buildOption={sectorBarOption}
                 emptyMessage="No equity sector data in this scope yet. Run Sync Free Feeds or MF Monthly Holdings to populate sectors."
                 headerExtra={
-                  <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                  <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                     <button
                       type="button"
                       aria-pressed={false}
                       onClick={() => setBreakdownMode("cap")}
-                      className="px-2 py-0.5 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                      className="px-2 py-0.5 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                     >
                       Market Cap
                     </button>
@@ -201,7 +201,7 @@ export const OverviewAllocation: React.FC<{
                       type="button"
                       aria-pressed={true}
                       onClick={() => setBreakdownMode("sector")}
-                      className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                      className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                     >
                       Top Sectors
                     </button>
@@ -226,12 +226,12 @@ export const OverviewAllocation: React.FC<{
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                    <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                       <button
                         type="button"
                         aria-pressed={true}
                         onClick={() => setBreakdownMode("cap")}
-                        className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                        className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                       >
                         Market Cap
                       </button>
@@ -239,7 +239,7 @@ export const OverviewAllocation: React.FC<{
                         type="button"
                         aria-pressed={false}
                         onClick={() => setBreakdownMode("sector")}
-                        className="px-2 py-0.5 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                        className="px-2 py-0.5 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                       >
                         Top Sectors
                       </button>
@@ -248,7 +248,7 @@ export const OverviewAllocation: React.FC<{
                       type="button"
                       aria-pressed={capShowTable}
                       onClick={() => setCapShowTable((v) => !v)}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                     >
                       {capShowTable ? `Visual (${capMix.length})` : "Show as table"}
                     </button>
@@ -256,7 +256,7 @@ export const OverviewAllocation: React.FC<{
                 </div>
 
                 {capShowTable ? (
-                  <div className="overflow-auto max-h-[220px] border border-[var(--cv-rule)] rounded-[6px]" tabIndex={0}>
+                  <div className="overflow-auto max-h-[220px] border border-[var(--cv-rule)] rounded-[2px]" tabIndex={0}>
                     <table className="cv-ledger-table cv-ledger-table-compact">
                       <thead>
                         <tr>

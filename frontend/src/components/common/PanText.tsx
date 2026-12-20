@@ -37,7 +37,7 @@ export const PanText: React.FC<PanTextProps> = ({ pan, privacy, className, empty
             e.stopPropagation();
             setRevealed((v) => !v);
           }}
-          className="inline-flex items-center justify-center w-5 h-5 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)] cursor-pointer"
+          className="inline-flex items-center justify-center w-5 h-5 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)] cursor-pointer"
           aria-label={shown ? "Hide PAN" : "Reveal PAN"}
           aria-pressed={shown}
           title={shown ? "Hide PAN" : "Reveal PAN"}

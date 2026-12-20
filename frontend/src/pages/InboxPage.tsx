@@ -38,8 +38,8 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[20px] font-semibold tracking-tight">Inbox &amp; Sync</h1>
-        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
+        <h1 className="text-[20px] font-semibold tracking-tight">Imports</h1>
+        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
           {(
             [
               ["upload", "Import statement"],
@@ -54,7 +54,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
                 s.setError(null);
                 setSubTab(id);
               }}
-              className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+              className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === id
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                   : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"

@@ -46,7 +46,7 @@ export const OverviewRecentActivity: React.FC<{
                       </td>
                       <td>
                         <span
-                          className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[4px] border whitespace-nowrap ${eventTypePillClass(
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap ${eventTypePillClass(
                             ev.event_type
                           )}`}
                         >

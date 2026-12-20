@@ -135,7 +135,7 @@ export const TaxIncomeView: React.FC<{
               <span>Taxable dividends &amp; interest</span>
               <InfoTip term="IFOS" />
               {income.not_verified && (
-                <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10px] normal-case tracking-normal whitespace-nowrap">
+                <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10px] normal-case tracking-normal whitespace-nowrap">
                   Not verified
                 </span>
               )}
@@ -286,7 +286,7 @@ export const TaxIncomeView: React.FC<{
         {income.quality.state !== "exact" && (
           <div
             role="status"
-            className="p-3 rounded-[8px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)] flex flex-wrap items-start gap-2"
+            className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)] flex flex-wrap items-start gap-2"
           >
             <span className="min-w-0 flex-1">{qualitySummaryText(income.quality, privacy)}</span>
             <QualityBadge quality={income.quality} subject="Income quality" compact />
@@ -305,7 +305,7 @@ export const TaxIncomeView: React.FC<{
               {income.rule_notes.map((r) => (
                 <li key={`${r.section}-${r.status}`} className="flex items-start gap-2">
                   <span
-                    className={`shrink-0 px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border whitespace-nowrap ${
+                    className={`shrink-0 px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border whitespace-nowrap ${
                       r.status === "not_verified"
                         ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
                         : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
@@ -478,13 +478,13 @@ export const TaxIncomeView: React.FC<{
                                   aria-controls={`income-details-${e.event_id}`}
                                   aria-label={`${open ? "Hide" : "Show"} tax rules and assumptions for ${e.instrument_name} on ${e.trade_date}`}
                                   onClick={() => setExpandedIncomeKey(open ? null : e.event_id)}
-                                  className="p-0.5 rounded-[4px] border border-transparent hover:border-[var(--cv-accent)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
+                                  className="p-0.5 rounded-[2px] border border-transparent hover:border-[var(--cv-accent)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
                                 >
                                   {open ? <ChevronDown className="w-3.5 h-3.5" aria-hidden /> : <ChevronRight className="w-3.5 h-3.5" aria-hidden />}
                                 </button>
                                 <span>{ruleText}</span>
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold whitespace-nowrap ${evidencePillClass(
+                                  className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold whitespace-nowrap ${evidencePillClass(
                                     rowEvidence(e.rule_evidence, e.rule_status),
                                     false
                                   )}`}

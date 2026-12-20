@@ -66,7 +66,7 @@ export const ManualEventFields: React.FC<{
                   setMForm({ ...mForm, pan: e.target.value });
                 }
               }}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
             >
               {pans.map((p) => (
                 <option key={p.pan} value={p.pan}>
@@ -83,7 +83,7 @@ export const ManualEventFields: React.FC<{
                 value={mForm.pan}
                 onChange={(e) => setMForm({ ...mForm, pan: e.target.value.toUpperCase() })}
                 placeholder="ABCDE1234F"
-                className="flex-1 px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+                className="flex-1 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
               />
               {pans.length > 0 && (
                 <button
@@ -107,7 +107,7 @@ export const ManualEventFields: React.FC<{
             <select
               value={chosenAccountId(accounts, mForm)}
               onChange={(e) => setMForm({ ...mForm, account_id: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
             >
               <option value="">Account by name, or a new one</option>
               {choices.map((a) => (
@@ -128,7 +128,7 @@ export const ManualEventFields: React.FC<{
               value={mForm.account_external_id}
               onChange={(e) => setMForm({ ...mForm, account_external_id: e.target.value })}
               placeholder="e.g. HOME-1; blank uses MANUAL-<last 4 of PAN>"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
         )}
@@ -146,7 +146,7 @@ export const ManualEventFields: React.FC<{
                   event_type: eventTypeForKind(nextKind, prev.event_type),
                 }));
               }}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               <option value="equity">Indian Stock</option>
               <option value="etf">ETF</option>
@@ -162,7 +162,7 @@ export const ManualEventFields: React.FC<{
             <select
               value={mForm.event_type}
               onChange={(e) => setMForm({ ...mForm, event_type: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               {eventTypesForKind(mForm.kind).map((t) => (
                 <option key={t} value={t}>
@@ -182,7 +182,7 @@ export const ManualEventFields: React.FC<{
             value={mForm.name}
             onChange={(e) => setMForm({ ...mForm, name: e.target.value })}
             placeholder="e.g. HDFC Bank Ltd or PPF"
-            className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+            className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
           />
         </label>
 
@@ -196,7 +196,7 @@ export const ManualEventFields: React.FC<{
                 value={mForm.isin}
                 onChange={(e) => setMForm({ ...mForm, isin: e.target.value.toUpperCase() })}
                 placeholder="INE040A01034"
-                className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+                className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
               />
             </label>
             <label className="block">
@@ -207,7 +207,7 @@ export const ManualEventFields: React.FC<{
                 value={mForm.ticker}
                 onChange={(e) => setMForm({ ...mForm, ticker: e.target.value.toUpperCase() })}
                 placeholder="HDFCBANK"
-                className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+                className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
               />
             </label>
           </div>
@@ -223,7 +223,7 @@ export const ManualEventFields: React.FC<{
               type="date"
               value={mForm.trade_date}
               onChange={(e) => setMForm({ ...mForm, trade_date: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
           <label className="block">
@@ -232,7 +232,7 @@ export const ManualEventFields: React.FC<{
               required
               value={mForm.quantity}
               onChange={(e) => setMForm({ ...mForm, quantity: e.target.value })}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
         </div>
@@ -247,7 +247,7 @@ export const ManualEventFields: React.FC<{
               value={mForm.price}
               onChange={(e) => setMForm({ ...mForm, price: e.target.value })}
               placeholder="1750.00"
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
           <label className="block">
@@ -258,7 +258,7 @@ export const ManualEventFields: React.FC<{
               value={mForm.amount}
               onChange={(e) => setMForm({ ...mForm, amount: e.target.value })}
               placeholder={mForm.kind === "custom" ? "Enter amount" : "Auto qty × price"}
-              className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             />
           </label>
         </div>
@@ -290,7 +290,7 @@ export const ManualEventFields: React.FC<{
                     setMForm({ ...mForm, employee_amount: e.target.value })
                   }
                   placeholder="Optional"
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
                 />
               </label>
               <label className="block">
@@ -303,7 +303,7 @@ export const ManualEventFields: React.FC<{
                     setMForm({ ...mForm, employer_amount: e.target.value })
                   }
                   placeholder="Optional"
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
                 />
               </label>
             </div>
@@ -326,7 +326,7 @@ export const ManualEventFields: React.FC<{
                   setMForm({ ...mForm, taxable_corpus: e.target.value })
                 }
                 placeholder="Optional; leave blank if unknown"
-                className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
               />
             </label>
             <p className="text-[11px] text-[var(--cv-ink-muted)] leading-snug">

@@ -32,7 +32,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
       {taxNote}. Tier I is locked.
     </p>
 
-    <div className="rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1.5">
+    <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <ToggleSwitch
           checked={feedEnabled}
@@ -62,13 +62,13 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
         {accounts.map((a) => (
           <span
             key={a.id}
-            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] whitespace-nowrap"
           >
             <span className="font-semibold whitespace-nowrap">
               {accountNameWithOwner(a.label, a.owner_pan)}
             </span>
             {a.locked && (
-              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[10px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
+              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[10px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
                 <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
               </span>
             )}
@@ -78,7 +78,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
     )}
 
     {holdings.length > 0 && (
-      <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
         <table className="cv-ledger-table cv-ledger-table-compact text-[12px] w-full sm:min-w-[780px] [&_th]:px-1 [&_td]:px-1 sm:[&_th]:px-2 sm:[&_td]:px-2">
           <thead>
             <tr>
@@ -115,7 +115,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                         Tier {h.nps_details?.tier || "—"}
                       </span>
                       {h.nps_details?.locked && (
-                        <span className="ml-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[9.5px] font-semibold whitespace-nowrap">
+                        <span className="ml-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[9.5px] font-semibold whitespace-nowrap">
                           <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
                         </span>
                       )}
@@ -145,7 +145,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                   <span className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap">
                     <span className="whitespace-nowrap">Tier {h.nps_details?.tier || "—"}</span>
                     {h.nps_details?.locked && (
-                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[3px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold whitespace-nowrap">
                         <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
                       </span>
                     )}

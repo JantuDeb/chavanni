@@ -32,7 +32,7 @@ const ExemptionOrderStatus: React.FC<{
       className="text-[11px] text-[var(--cv-warning)] flex flex-wrap items-center gap-1.5"
     >
       <span>{label}</span>
-      <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
+      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
         Not verified
       </span>
       <InfoTip
@@ -187,7 +187,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           <h1 className="text-[20px] font-semibold tracking-tight">
             {tab === "income" ? "Dividends & Interest Income" : "Tax & Schedule 112A"}
           </h1>
-          <span className="inline-flex items-center gap-1.5 text-[12px] px-2 py-0.5 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+          <span className="inline-flex items-center gap-1.5 text-[12px] px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
             {scopedPan ? (
               <>
                 <span className="font-semibold">{maskPanText(scopedPan.label)}</span>
@@ -202,7 +202,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
             aria-label="Financial Year"
             value={selectedFy}
             onChange={(e) => onSelectFy(e.target.value)}
-            className="text-[13px] px-2.5 py-1 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+            className="text-[13px] px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
           >
             {availableFys.map((fy) => (
               <option key={fy} value={fy}>
@@ -219,7 +219,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 href={`/api/tax-pack.zip?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
                 onClick={handleDownloadPack}
                 aria-describedby="tax-pack-status"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download tax pack</span>
@@ -245,7 +245,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 selectedPan ? `&pan_id=${encodeURIComponent(selectedPan)}` : ""
               }`}
               download={`chavanni_${sampleMode ? "sample_" : ""}income_${selectedFy}.csv`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export Income CSV</span>
@@ -255,7 +255,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               <a
                 href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
                 download={`chavanni_${sampleMode ? "sample_" : ""}schedule_112a_${selectedFy}.csv`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Export Schedule 112A CSV</span>
@@ -268,7 +268,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       {downloadError && (
         <div
           role="alert"
-          className="p-3 rounded-[8px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
+          className="p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
         >
           {downloadError}
         </div>
@@ -277,7 +277,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       {taxLabels && taxLabels.status === "not_verified" && (
         <div
           role="status"
-          className="p-3 rounded-[8px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed"
+          className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed"
         >
           <strong>Tax rate labels for FY {selectedFy || "unknown"} are not verified.</strong>{" "}
           {taxLabels.stcg_111a_note}
@@ -285,11 +285,11 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       )}
 
       {/* Unified 3-Tab Strip */}
-      <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 w-fit shadow-[var(--cv-shadow-card)]">
+      <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 w-fit shadow-[var(--cv-shadow-card)]">
         <button
           type="button"
           onClick={() => setTab("realized")}
-          className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
             tab === "realized"
               ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
               : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -300,7 +300,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         <button
           type="button"
           onClick={() => setTab("harvest")}
-          className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
             tab === "harvest"
               ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
               : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -311,7 +311,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         <button
           type="button"
           onClick={() => setTab("income")}
-          className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
             tab === "income"
               ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
               : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -324,7 +324,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       {selectedPan && tab !== "income" && gains && gains.tax_quality.state !== "exact" && (
         <div
           role="status"
-          className="p-3 rounded-[8px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)]"
+          className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)]"
         >
           {qualitySummaryText(gains.tax_quality, privacy)}
         </div>
@@ -505,7 +505,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
             />
             <div className="text-[11px] text-[var(--cv-ink-muted)] flex flex-wrap items-center gap-1.5">
               <span>Losses set off lowest-taxed first</span>
-              <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
+              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
                 Not verified
               </span>
               <InfoTip label="Loss set-off order" explanation={gains.loss_set_off_note} />
@@ -557,13 +557,13 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           <div className="flex flex-wrap gap-2 pt-1">
             <a
               href="#inbox"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
             >
               Import statements
             </a>
             <a
               href="#settings?tab=family"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
             >
               Add a PAN in Settings
             </a>

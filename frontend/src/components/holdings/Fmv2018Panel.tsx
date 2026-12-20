@@ -114,7 +114,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
   return (
     <section
       aria-label="31 Jan 2018 value"
-      className="p-2.5 rounded-[6px] border border-[var(--cv-gold)]/40 bg-[var(--cv-gold-soft)]/50 text-[12px] space-y-2"
+      className="p-2.5 rounded-[2px] border border-[var(--cv-gold)]/40 bg-[var(--cv-gold-soft)]/50 text-[12px] space-y-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 text-[var(--cv-ink)]">
@@ -130,7 +130,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
         )}
       </div>
       <p className="text-[11px] text-[var(--cv-ink-muted)]">
-        This value applies to everyone in the family.
+        Family-wide.
       </p>
       {fmv !== null && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -148,7 +148,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
                   setErr(null);
                   setEditing(true);
                 }}
-                className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
+                className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
               >
                 {enteredByUser ? "Edit" : "Change"}
               </button>
@@ -157,7 +157,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void remove()}
-                  className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
+                  className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
                 >
                   Remove
                 </button>
@@ -180,7 +180,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
               setErr(null);
               setEditing(true);
             }}
-            className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
+            className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[11px] font-semibold disabled:opacity-50"
           >
             Enter value
           </button>
@@ -189,7 +189,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
       {err && (
         <div
           role="alert"
-          className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+          className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
         >
           {err}
         </div>
@@ -235,14 +235,14 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
               placeholder="e.g. 2011.90"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
             />
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
               disabled={busy}
-              className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+              className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
             >
               {busy ? "Saving…" : "Save 31 Jan 2018 value"}
             </button>
@@ -254,7 +254,7 @@ export const Fmv2018Panel: React.FC<Fmv2018PanelProps> = ({
                 setErr(null);
                 setValue(privacy ? "" : fmv ?? "");
               }}
-              className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
+              className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
             >
               Cancel
             </button>

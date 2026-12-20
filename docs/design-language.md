@@ -1,6 +1,6 @@
 # Design Language
 
-Chavanni is a calm, print-style money workbench: dense tabular figures, crisp ledger rules, and a single muted accent color.
+Chavanni is a modern Indian passbook: khadi paper, indigo ink, vermilion and marigold accents, serif figures, square corners and ruled ledger tables. It should read like a financial document, not a SaaS dashboard.
 
 1. **Numbers come first.** Every screen leads with exact, aligned, clearly labeled figures.
 2. **Scope is always visible.** The active Family/PAN, asset bucket, and period stay anchored in the top bar.
@@ -15,21 +15,21 @@ Chavanni is a calm, print-style money workbench: dense tabular figures, crisp le
 
 ## Tokens & Typography
 
-Tokens live in `frontend/src/styles/theme.css` as CSS custom properties (`--cv-*`), read dynamically by ECharts via `frontend/src/charts/theme.ts`. Both light ("Archival Cotton & Sovereign Emerald") and dark ("Obsidian Vault & Warm Brass") themes are tuned independently—not inverted—with `system` as the default.
+Tokens live in `frontend/src/styles/theme.css` as CSS custom properties (`--cv-*`), read dynamically by ECharts via `frontend/src/charts/theme.ts`. Both light ("Khadi Paper & Indigo Ink") and dark ("Night Passbook") themes are tuned independently—not inverted—with `system` as the default.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--cv-surface` / `--cv-rail` | `#f7f5f0` / `#f1eee7` | `#0f1212` / `#131717` | Page background & left rail |
-| `--cv-surface-raised` / `--cv-surface-sunken` | `#ffffff` / `#eeebe2` | `#171b1b` / `#121515` | Cards, panels, table headers |
-| `--cv-ink` / `--cv-ink-muted` | `#161816` / `#5f625d` | `#f0ede6` / `#929792` | Primary text & muted labels |
-| `--cv-rule` / `--cv-rule-strong` | `#e4dfd4` / `#cbc4b6` | `#252b2b` / `#374040` | Ledger rules & borders |
-| `--cv-accent` / `--cv-gold` | `#0f5c4d` / `#875917` | `#38b296` / `#dfa74b` | Primary actions, focus, secondary series |
-| `--cv-gain` / `--cv-loss` | `#136f4a` / `#b83b2e` | `#4cc990` / `#ee7b70` | Positive/negative deltas (always with `▲`/`▼`) |
-| `--cv-warning` / `--cv-error` | `#945604` / `#b3261e` | `#eab052` / `#f28b82` | Stale chips, conflicts, validation errors |
-| `--cv-warning-ink` / `--cv-error-ink` | `#ffffff` / `#ffffff` | `#161816` / `#161816` | Text on `--cv-warning` / `--cv-error` fills (passes WCAG AA 4.5:1 in both themes) |
+| `--cv-surface` / `--cv-rail` | `#f3ead8` / `#efe4cf` | `#10131c` / `#131724` | Khadi paper page background & left catalog rail |
+| `--cv-surface-raised` / `--cv-surface-sunken` | `#f8f2e4` / `#eadfc8` | `#171c2a` / `#0d1018` | Sheets, table headers, sunken bands |
+| `--cv-ink` / `--cv-ink-muted` | `#1b2748` / `#6a6254` | `#ece6d8` / `#9a9586` | Indigo ink & muted labels |
+| `--cv-rule` / `--cv-rule-strong` | `#d3c3a5` / `#b3a07e` | `#2b3245` / `#3e475c` | Ruled ledger lines & borders |
+| `--cv-accent` / `--cv-gold` | `#a83424` / `#94600c` | `#e0836c` / `#dfa74b` | Vermilion actions/focus & marigold second voice |
+| `--cv-gain` / `--cv-loss` | `#1f5d43` / `#a83424` | `#64c99a` / `#e0836c` | Positive/negative deltas (always with `▲`/`▼`) |
+| `--cv-warning` / `--cv-error` | `#94600c` / `#a83424` | `#e0aa50` / `#f08d7f` | Stale labels, conflicts, validation errors |
+| `--cv-warning-ink` / `--cv-error-ink` | `#fff8ec` / `#fff8ec` | `#161816` / `#161816` | Text on `--cv-warning` / `--cv-error` fills (passes WCAG AA 4.5:1 in both themes) |
 
 - **Chart palette:** `--cv-chart-1` … `--cv-chart-6` and `--cv-chart-area-from` / `--cv-chart-area-to` in `theme.css` are the only chart series colours, with a light and dark set chosen for contrast on both surfaces.
-- **Self-hosted fonts (no CDN):** `@fontsource/inter` (global UI and `tabular-nums` numbers), `@fontsource/source-serif-4` (Overview lead sentence), and `@fontsource/ibm-plex-mono` (ISINs, folios, PANs, recovery keys, keyboard badges), using weights `400` and `600` only.
+- **Self-hosted fonts (no CDN):** `@fontsource/inter` (UI labels and body), `@fontsource/source-serif-4` (figures, headings and the `¼` coin mark), and `@fontsource/ibm-plex-mono` (metadata, ISINs, folios, PANs, recovery keys, keyboard badges), using weights `400` and `600` only. Corners are square: `.cv-card` uses a 2px radius, a 1px rule and no shadow.
 - **Motion:** Short transitions (110–200ms ease-out) for hover states and the slide-over panel; disabled under `prefers-reduced-motion`. Numbers never animate.
 
 ## Numbers & Money
@@ -39,7 +39,7 @@ All monetary figures and return rates render through `<Money>` and `<ReturnBadge
 | Case | Format |
 | --- | --- |
 | INR in tables & detail panels | Indian grouping (`₹4,21,38,560`), whole rupees in dense tables, exact figures in detail/exports |
-| INR in Overview lead & chart axes | Compact `₹1.25 L`, `₹4.21 Cr` |
+| INR in Summary figures & chart axes | Compact `₹1.25 L`, `₹4.21 Cr` |
 | Change / delta | `▲ +₹12,430 (+2.4%)` / `▼ −₹12,430 (−2.4%)` using true minus `−` |
 | Returns | Always labeled `TWR · portfolio` or `XIRR · your money` to 1 decimal place (`p.a.` when annualised) |
 | Unavailable data | `—`, never `₹0` |
@@ -55,15 +55,15 @@ flowchart LR
   rail["Left rail: Portfolio, Operations, Tax & System"] --- main["Top scope bar + main ledger area"] --- panel["Slide-over right panel: detail / manual entry"]
 ```
 
-- **Navigation (`AppShell.tsx`):** Three grouped sections on the left rail—**Portfolio** (`Overview`, `Holdings`, `Data Health`, `Overlap & Risk`), **Operations** (`Inbox & Sync`, `Reconcile`), and **Tax & System** (`Tax & Income`, `Settings`)—with live warning badges on `Data Health` (items to fix, readable at 390 px), `Inbox & Sync` (stale feeds/statements) and `Reconcile` (unit mismatches).
-- **Scope bar:** Anchored at the top on portfolio, data health, tax, reconcile, and overlap views (`Family` or individual PAN + bucket filter `All`, `MFs`, `Stocks`, `ETFs`, `Fixed/Gold`), alongside privacy toggle, theme switcher, command palette trigger, shortcuts help, and sign-out.
+- **Navigation (`AppShell.tsx`):** A numbered contents spine on the left rail—**01 Summary**, **02 Holdings**, **03 Quality**, **04 Look-through**, **05 Imports**, **06 Reconcile**, **07 Tax**, **08 Settings**—with plain-text counts beside `Quality` (items to fix, readable at 390 px), `Imports` (stale feeds/statements) and `Reconcile` (unit mismatches). No icons on desktop; the ¼ coin seal and serif wordmark head the rail.
+- **Scope bar:** Anchored at the top on portfolio, quality, tax, reconcile, and look-through views (`Family` or individual PAN + bucket filter `All`, `MFs`, `Stocks`, `ETFs`, `Fixed/Gold`), alongside privacy toggle, theme switcher, command palette trigger, shortcuts help, and sign-out.
 - **Non-modal right panel (`RightPanel.tsx`):** From 1500 px, houses `HoldingDetailPanel` and `ManualEventPanel` without obscuring the underlying table or trapping Tab: focus stays on the page, Tab follows page order, Esc still closes the panel and returns focus to the row. Resizing across 1500 px keeps focus where it is, even in a form field; opening another row's panel while one is open makes Esc return to that second row. Below 1500 px it is a modal slide-over that traps focus. The command palette sits above an open panel, and only the topmost layer handles Tab and Escape. Deep-linked via URL hash (`#holdings?instrument=<id>`). A saved manual entry shows a status banner naming the account it went to, for example "Saved in Zerodha · HOME-1-111Q".
-- **Keyboard shortcuts:** `⌘/Ctrl+K` opens `CommandPalette`, `P` toggles privacy masking, `/` filters the active `LedgerTable`, `?` opens the shortcut reference, `Esc` closes drawers/dialogs, and `g` + `o / h / d / t / i / r / l / s` jumps directly to each screen. Tab past an "Explain …" button with a fix link goes to the link, the next Tab goes on to the next page control (not back to the top), and Shift+Tab returns to the button; tabbing through Overview, Holdings, Overlap & Risk, Tax and an open holding panel reaches every control, including modal panel controls. While a PAN change re-previews, Commit is disabled and says "Checking…" rather than remembering the click. When Chavanni cannot be reached the page says "Chavanni can't be reached" and offers Try again instead of staying on Loading.
+- **Keyboard shortcuts:** `⌘/Ctrl+K` opens `CommandPalette`, `P` toggles privacy masking, `/` filters the active `LedgerTable`, `?` opens the shortcut reference, `Esc` closes drawers/dialogs, and `g` + `o / h / d / t / i / r / l / s` jumps directly to each screen. Tab past an "Explain …" button with a fix link goes to the link, the next Tab goes on to the next page control (not back to the top), and Shift+Tab returns to the button; tabbing through Summary, Holdings, Look-through, Tax and an open holding panel reaches every control, including modal panel controls. While a PAN change re-previews, Commit is disabled and says "Checking…" rather than remembering the click. When Chavanni cannot be reached the page says "Chavanni can't be reached" and offers Try again instead of staying on Loading.
 
 ## Components, States & Copy
 
-- **Custom UI primitives (`frontend/src/components/`):** `LedgerTable` (TanStack Table 8 with sticky headers, sticky first column, sorting, `/` filtering, and double-ruled totals footer; phone card views use the same filtered, sorted rows and totals), `LedgerChart` (ECharts 6), `CommandPalette`, `InfoTip`, and `ToggleSwitch`.
+- **Custom UI primitives (`frontend/src/components/`):** `LedgerTable` (TanStack Table 8 with sticky headers, sticky first column, sorting, `/` filtering, and double-ruled totals footer; phone card views use the same filtered, sorted rows and totals), `LedgerChart` (ECharts 6), `CommandPalette`, `InfoTip`, and `ToggleSwitch`. Quality states are dotted-underlined mono labels, never boxed pills; the mutable cost warning appears once as an exception line under net worth.
 - **Loading & errors:** Skeleton cards appear while loading tabs; errors render inline next to their cause with a top banner reserved for app-wide or sync faults. A read that cannot reach the server shows "Chavanni can't be reached" with a Try again button. A failed refresh on an open page shows the error and Try again beside the last figures with a note they are from the last successful load, and hides them when the person or scope changed so figures never stand under another person's name; the message clears when loading succeeds. A failed save form request with a save key says the entry may already be saved and pressing Save again is safe; other failed writes just say the server can't be reached.
-- **Voice & disclaimers:** Sentence-case, direct, action-oriented labels (`Commit`, `Export Schedule 112A CSV`). The `Tax & Income` screen carries a persistent footer from `rules_disclaimer` in the API: *"Estimate, not tax advice. Rules checked against published sources on <date>. Not reviewed by a tax professional."* The date comes from `RULES_CHECKED_ON` beside the rule table, never from the frontend. Plain-language copy describes imports, balances and history; technical format names stay beside a plain description only where users need to recognise their files.
-- **Phones:** Uncovered holdings on Overlap & Risk use cards at phone width (name, value, class, reason full width, disclosure) while the desktop table keeps all columns; the reason is never squeezed into a narrow column.
+- **Voice & disclaimers:** Say it once, where it changes a decision. Sentence-case, direct, action-oriented labels (`Commit`, `Export Schedule 112A CSV`); labels, not narration. One visible caveat per screen; full legal detail stays in the metric's explanation or a Basis disclosure. The `Tax` screen carries a persistent footer from `rules_disclaimer` in the API: *"Estimate, not tax advice. Rules checked against published sources on <date>. Not reviewed by a tax professional."* The date comes from `RULES_CHECKED_ON` beside the rule table, never from the frontend. Plain-language copy describes imports, balances and history; technical format names stay beside a plain description only where users need to recognise their files.
+- **Phones:** Uncovered holdings on Look-through use cards at phone width (name, value, class, reason full width, disclosure) while the desktop table keeps all columns; the reason is never squeezed into a narrow column.
 - **First run, empty states & sample data:** Every screen with no data shows what will appear there and what to do next; a neutral state such as Reconcile's "Nothing checked yet" never uses green or looks like a passed check. An empty installation opens with two starting choices (import a statement or explore sample data), with the detailed CAMS/KFintech CAS recommended and short steps included. While sample data is open, a permanent "Sample data" banner with a **Leave** button stays visible on every page, including phone width and dark/light themes, and every page shows the same layout as real data with made-up figures.

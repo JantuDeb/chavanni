@@ -236,7 +236,7 @@ export const NpsContributionForm: React.FC<NpsContributionFormProps> = ({
         <button
           type="submit"
           disabled={busy || accounts.length === 0}
-          className="px-3 py-2 rounded-[6px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50 sm:col-span-2"
+          className="px-3 py-2 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50 sm:col-span-2"
         >
           Record NPS contribution
         </button>

@@ -83,13 +83,13 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     <div className="space-y-4">
       <h1 className="sr-only">Holdings</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
+        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
           {(["positions", "lots", "events"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setSubTab(t)}
-              className={`px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+              className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === t
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                   : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -108,7 +108,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           <button
             type="button"
             onClick={onOpenManualPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add transaction / asset</span>
@@ -116,7 +116,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           <button
             type="button"
             onClick={onOpenInbox}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import CAS / Excel</span>
@@ -125,7 +125,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             href="/api/export/ledger.zip"
             download={sampleMode ? "chavanni_sample_ledger.zip" : "chavanni_ledger.zip"}
             title="Complete importable ledger archive: portfolio, history, corporate actions, tax-class choices and settings"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Full ledger archive</span>
@@ -138,15 +138,14 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             }
             download={sampleMode ? "chavanni_sample_ledger.csv" : "chavanni_ledger.csv"}
             title="Current ledger events as CSV"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
           </a>
         </div>
         <div className="w-full text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
-          Export CSV is a spreadsheet copy only: it leaves out corporate actions, tax-class
-          choices, settings and undo history, and cannot be imported. To move your data, use{" "}
+          CSV is a spreadsheet copy only. To move your data, use{" "}
           <span className="font-semibold text-[var(--cv-ink)]">Export → Full ledger archive</span>.
         </div>
       </div>
@@ -154,7 +153,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {notice && (
         <div
           role="status"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
         >
           {notice}
         </div>
@@ -164,7 +163,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {actionMsg && (
         <div
           role="status"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
         >
           {actionMsg}
         </div>
@@ -172,7 +171,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       {actionErr && (
         <div
           role="alert"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
         >
           {actionErr}
         </div>

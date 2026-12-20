@@ -128,11 +128,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
       <div className="space-y-6">
         <div>
           <h1 className="text-[20px] font-semibold tracking-tight">
-            Look-through, Overlap &amp; Plan Audit
+            Look-through
           </h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
-            Combines direct company shares with ETF and mutual fund disclosures using SEBI Feb-2026
-            overlap rules (hedged equity excluded).
+            Direct shares plus ETF and fund disclosures under SEBI Feb-2026 overlap rules.
           </p>
         </div>
         <EmptyState
@@ -140,7 +139,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
           action={
             <a
               href="#inbox"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Import statements</span>
@@ -154,8 +153,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             drag.
           </p>
           <p className="mt-2">
-            Import a statement or add a holding in Holdings, then sync fund disclosures from Inbox
-            &amp; Sync. Nothing is shown yet because there are no holdings in this scope.
+            Import a statement or add a holding, then sync fund disclosures from Imports.
           </p>
         </EmptyState>
       </div>
@@ -166,11 +164,10 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
     <div className="space-y-6">
       <div>
         <h1 className="text-[20px] font-semibold tracking-tight">
-          Look-through, Overlap &amp; Plan Audit
+          Look-through
         </h1>
         <p className="text-[13px] text-[var(--cv-ink-muted)]">
-          Combines direct company shares with ETF and mutual fund disclosures using SEBI Feb-2026
-          overlap rules (hedged equity excluded).
+          Direct shares plus ETF and fund disclosures under SEBI Feb-2026 overlap rules.
         </p>
       </div>
 
@@ -407,7 +404,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                     setSyncingMf(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-60 shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-60 shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncingMf ? "animate-spin" : ""}`} />
                 <span>{syncingMf ? "Syncing MF Holdings…" : "Sync MF Holdings Now"}</span>

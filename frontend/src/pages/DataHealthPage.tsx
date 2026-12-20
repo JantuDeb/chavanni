@@ -175,7 +175,7 @@ const ItemRow: React.FC<{
           {item.subject}
         </span>
         {item.count > 1 && (
-          <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
+          <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
             {item.count} items
           </span>
         )}
@@ -205,7 +205,7 @@ const ItemRow: React.FC<{
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
             >
               Link old ISIN to new
             </button>
@@ -213,7 +213,7 @@ const ItemRow: React.FC<{
             <div
               role="group"
               aria-label="Confirm ISIN link"
-              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-1.5 text-[12px]"
+              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-1.5 text-[12px]"
             >
               <div className="font-semibold">Confirm link</div>
               <p className="text-[var(--cv-ink-muted)] leading-snug">
@@ -230,7 +230,7 @@ const ItemRow: React.FC<{
                   type="button"
                   disabled={linking}
                   onClick={confirmLink}
-                  className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+                  className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
                 >
                   {linking ? "Linking…" : "Confirm link"}
                 </button>
@@ -241,7 +241,7 @@ const ItemRow: React.FC<{
                     setConfirming(false);
                     setLinkError(null);
                   }}
-                  className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
+                  className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                 >
                   Cancel
                 </button>
@@ -290,7 +290,7 @@ const HealthFacts: React.FC<{
           </p>
         </div>
         {(data.sources ?? []).length === 0 ? (
-          <div className="rounded-[8px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)]">
+          <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)]">
             No statements imported yet.
           </div>
         ) : (
@@ -313,17 +313,17 @@ const HealthFacts: React.FC<{
                     </div>
                   </div>
                   {source.due ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
                       <AlertTriangle className="w-3 h-3" />
                       <span>Due now</span>
                     </span>
                   ) : source.limit_days !== null ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Up to date</span>
                     </span>
                   ) : (
-                    <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
+                    <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
                       No renewal limit
                     </span>
                   )}
@@ -354,7 +354,7 @@ const HealthFacts: React.FC<{
                   </div>
                 </div>
                 {(source.gaps ?? []).length > 0 && (
-                  <div className="rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
+                  <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
                     <span className="font-semibold">Gap before the next statement: </span>
                     {(source.gaps ?? [])
                       .map(
@@ -387,12 +387,12 @@ const HealthFacts: React.FC<{
                     {feed.label}
                   </span>
                   {feed.stale ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
                       <AlertTriangle className="w-3 h-3" />
                       <span>{feed.data_date ? "Old" : "No data"}</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Fresh</span>
                     </span>
@@ -425,7 +425,7 @@ const HealthFacts: React.FC<{
                   )}
                 </div>
                 {feed.last_error && (
-                  <div className="rounded-[6px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-error)] break-words leading-relaxed">
+                  <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-error)] break-words leading-relaxed">
                     {maskText(feed.last_error, privacy)}
                   </div>
                 )}
@@ -476,10 +476,10 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
       <div className="space-y-5">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight text-[var(--cv-ink)]">
-            Data Health
+            Quality
           </h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
-            Can you trust these numbers, and what should you fix first?
+            What can be trusted, and what to fix first.
           </p>
         </div>
         <div className="cv-card p-6 sm:p-8 space-y-3 max-w-3xl">
@@ -490,10 +490,8 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             Nothing to check yet
           </h2>
           <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-xl">
-            There are no holdings or sales in this scope yet. Once you import a statement or add
-            your first holding, this page will show what can be trusted, what needs attention and
-            what to fix first, with prices, costs, statements, feeds and backups checked together.
-            Start with Inbox &amp; Sync or Holdings; until then there is nothing to check.
+            No holdings or sales in this scope yet. Import a statement or add a holding, then
+            this page shows what can be trusted and what to fix first.
           </p>
           <div className="pt-1">
             <a
@@ -502,7 +500,7 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
                 e.preventDefault();
                 onNavigate("/inbox?tab=upload");
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Import statements</span>
@@ -528,10 +526,10 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-[var(--cv-ink)]">
-            Data Health
+            Quality
           </h1>
           <p className="text-[13px] text-[var(--cv-ink-muted)]">
-            Can you trust these numbers, and what should you fix first?
+            What can be trusted, and what to fix first.
           </p>
         </div>
         <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold text-[var(--cv-ink-muted)]">
@@ -576,12 +574,12 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             )}
           </div>
           {data.summary.attention_count > 0 ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] font-semibold">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>{attentionCountLabel(data.summary.attention_count)}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[12px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[12px] font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>Everything checked is in order</span>
             </span>
@@ -589,7 +587,7 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
         </div>
 
         {data.summary.all_clear && (
-          <div className="rounded-[8px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)]/60 p-3.5 text-[12.5px] text-[var(--cv-ink)] leading-relaxed">
+          <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)]/60 p-3.5 text-[12.5px] text-[var(--cv-ink)] leading-relaxed">
             <div className="font-semibold text-[var(--cv-gain)] mb-0.5">
               Everything checked is fine.
             </div>
@@ -637,7 +635,7 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
                         <h3 className="text-[13.5px] font-semibold text-[var(--cv-ink)]">
                           {group.label}
                         </h3>
-                        <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
+                        <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
                           {group.items.length} item{group.items.length === 1 ? "" : "s"}
                         </span>
                       </div>

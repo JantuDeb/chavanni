@@ -73,8 +73,8 @@ test("empty database: every page has a useful neutral empty state", async ({ pag
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Import statements" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Explore with sample data" })).toBeVisible();
-  await expect(page.getByText(/detailed Consolidated Account Statement/)).toBeVisible();
-  await expect(page.getByText(/A summary CAS shows only today/)).toBeVisible();
+  await expect(page.getByText(/detailed CAS lists every purchase/)).toBeVisible();
+  await expect(page.getByText(/A summary CAS is not enough/)).toBeVisible();
   await expect(page.getByText(/Statements → CAS - CAMS\+KFintech/)).toBeVisible();
   await expectNoTechnicalTerms(page);
 
@@ -86,18 +86,18 @@ test("empty database: every page has a useful neutral empty state", async ({ pag
   await expect(page.getByText(/No transactions yet/).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Data Health");
+  await goTab(page, "Quality");
   await expect(page.getByRole("heading", { name: "Nothing to check yet" })).toBeVisible();
   await expect(page.getByText(/Nothing to check yet|There are no holdings or sales/).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Overlap & Risk");
+  await goTab(page, "Look-through");
   await expect(page.getByRole("heading", { name: "Nothing to look through yet" })).toBeVisible();
-  await expect(page.getByText(/this page will show which companies/)).toBeVisible();
+  await expect(page.getByText(/Direct shares plus ETF and fund disclosures/)).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Inbox & Sync");
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await goTab(page, "Imports");
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   await page.getByRole("button", { name: /Import history \(0\)/ }).click();
   await expect(page.getByText(/No statements imported yet\./)).toBeVisible();
   await page.getByRole("button", { name: "Auto-sync & backups" }).click();
@@ -115,7 +115,7 @@ test("empty database: every page has a useful neutral empty state", async ({ pag
   await expect(page.getByText(/Statement closing balances will be compared here/)).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Tax & Income");
+  await goTab(page, "Tax");
   await expect(page.getByRole("heading", { name: "No family members yet" })).toBeVisible();
   await expect(page.getByText(/This page shows realized gains/)).toBeVisible();
   await page.getByRole("button", { name: "Tax harvesting" }).click();
@@ -158,19 +158,19 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   await expect(page.getByRole("row", { name: new RegExp(ONE_PAN.buyDate) })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Data Health");
-  await expect(page.getByRole("heading", { name: "Data Health" }).first()).toBeVisible();
+  await goTab(page, "Quality");
+  await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Overlap & Risk");
+  await goTab(page, "Look-through");
   await expect(
-    page.getByRole("heading", { name: "Look-through, Overlap & Plan Audit" })
+    page.getByRole("heading", { name: "Look-through", exact: true })
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Nothing to look through yet" })).toHaveCount(0);
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Inbox & Sync");
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await goTab(page, "Imports");
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   await page.getByRole("button", { name: /Import history \(1\)/ }).click();
   await expect(page.getByRole("row", { name: /one-pan\.csv/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
@@ -181,7 +181,7 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   ).toBeVisible();
   expect((await page.locator("main").textContent())?.toLowerCase()).not.toContain("dpc9");
 
-  await goTab(page, "Tax & Income");
+  await goTab(page, "Tax");
   await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible();
   await expect(page.getByText("Select a Family Member (PAN)")).toHaveCount(0);
   await page.getByLabel("Financial Year").selectOption("2025-26");
@@ -214,19 +214,19 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
   await expect(page.getByRole("row").filter({ hasText: /HDFCBANK|HDFC Bank/ }).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Data Health");
-  await expect(page.getByRole("heading", { name: "Data Health" }).first()).toBeVisible();
+  await goTab(page, "Quality");
+  await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Overlap & Risk");
+  await goTab(page, "Look-through");
   await expect(
-    page.getByRole("heading", { name: "Look-through, Overlap & Plan Audit" })
+    page.getByRole("heading", { name: "Look-through", exact: true })
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Nothing to look through yet" })).toHaveCount(0);
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Inbox & Sync");
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await goTab(page, "Imports");
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   await page.getByRole("button", { name: /Import history \(/ }).click();
   await expect(page.getByRole("row", { name: /cams_kfintech_family_cas\.pdf/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
@@ -238,7 +238,7 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
   await expect(page.getByText("Nothing checked yet")).toHaveCount(0);
   await expectNoTechnicalTerms(page);
 
-  await goTab(page, "Tax & Income");
+  await goTab(page, "Tax");
   await expect(page.getByRole("heading", { name: "Select a Family Member (PAN)" })).toBeVisible();
   const pickerButtons = page.locator("main button").filter({ hasText: /View FY .* tax worksheet/ });
   await expect(pickerButtons).toHaveCount(2);
@@ -281,13 +281,13 @@ test("sample mode is separate, labelled on every page, opens in two tabs and lea
 
   const pages: Array<[string, RegExp]> = [
     ["Holdings", /Positions \(/],
-    ["Data Health", /Data Health/],
-    ["Overlap & Risk", /Look-through, Overlap & Plan Audit/],
-    ["Inbox & Sync", /Inbox & Sync/],
+    ["Quality", /Quality/],
+    ["Look-through", /Look-through/],
+    ["Imports", /Imports/],
     ["Reconcile", /Reconcile statements vs computed ledger/],
-    ["Tax & Income", /Tax & Income|Tax & Schedule 112A/],
+    ["Tax", /Tax|Tax & Schedule 112A/],
     ["Settings", /Family & PANs/],
-    ["Overview", /Invested Capital/],
+    ["Summary", /Invested Capital/],
   ];
   for (const [button, text] of pages) {
     await goTab(page, button);

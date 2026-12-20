@@ -52,13 +52,13 @@ export const HoldingDetailDangerZone: React.FC<{
                 <button
                   type="button"
                   onClick={() => setRemoveConfirmOpen(true)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-loss)] text-[var(--cv-loss)] text-[12px] font-semibold hover:bg-[var(--cv-loss-soft)]"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-loss)] text-[var(--cv-loss)] text-[12px] font-semibold hover:bg-[var(--cv-loss-soft)]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Remove holding &amp; all transactions</span>
                 </button>
               ) : (
-                <div className="p-2.5 rounded-[6px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[12px]">
+                <div className="p-2.5 rounded-[2px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] space-y-2 text-[12px]">
                   <div className="font-semibold flex items-center gap-1.5 text-[var(--cv-loss)]">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>
@@ -108,14 +108,14 @@ export const HoldingDetailDangerZone: React.FC<{
                           setMutBusy(false);
                         }
                       }}
-                      className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
                     >
                       {mutBusy ? "Removing…" : `Remove all ${detail.events.length}`}
                     </button>
                     <button
                       type="button"
                       onClick={() => setRemoveConfirmOpen(false)}
-                      className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                      className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
                     >
                       Cancel
                     </button>

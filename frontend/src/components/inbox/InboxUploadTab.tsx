@@ -102,7 +102,7 @@ export const InboxUploadTab: React.FC<{
                 }
               }}
               onClick={() => fileInputRef.current?.click()}
-              className={`w-full p-6 rounded-[8px] border border-dashed cursor-pointer text-center transition-colors ${
+              className={`w-full p-6 rounded-[2px] border border-dashed cursor-pointer text-center transition-colors ${
                 dragActive
                   ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)]"
                   : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] hover:border-[var(--cv-accent)]"
@@ -130,7 +130,7 @@ export const InboxUploadTab: React.FC<{
             </button>
 
             {files.length > 0 && (
-              <div className="border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-2.5 space-y-2">
+              <div className="border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-[var(--cv-ink-muted)] px-1">
                   <span>Queued files ({files.length}, sorted by filename)</span>
                   <button
@@ -147,7 +147,7 @@ export const InboxUploadTab: React.FC<{
                     return (
                       <span
                         key={id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]"
                       >
                         <span className="font-semibold max-w-[220px] truncate">{maskPanText(f.name)}</span>
                         <span className="text-[11px] text-[var(--cv-ink-muted)]">
@@ -178,7 +178,7 @@ export const InboxUploadTab: React.FC<{
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Leave blank to try saved CAS passwords from Settings"
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </label>
 
@@ -189,7 +189,7 @@ export const InboxUploadTab: React.FC<{
                 <select
                   value={sourceKind}
                   onChange={(e) => setSourceKind(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 >
                   <option value="">Auto-detect</option>
                   <option value="cas">CAS PDF (CAMS / KFintech / NSDL / CDSL)</option>
@@ -206,7 +206,7 @@ export const InboxUploadTab: React.FC<{
               <button
                 type="submit"
                 disabled={files.length === 0 || previewing || committing}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] text-[13px] font-semibold disabled:opacity-45 transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-[2px] text-[13px] font-semibold disabled:opacity-45 transition-colors ${
                   files.length > 0 && batchItems.length === 0
                     ? "bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)]"
                     : "border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)] hover:border-[var(--cv-accent)]"
@@ -224,7 +224,7 @@ export const InboxUploadTab: React.FC<{
               <button
                 type="button"
                 onClick={downloadCsvTemplate}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download CSV template</span>
@@ -259,7 +259,7 @@ export const InboxUploadTab: React.FC<{
             </button>
             {guideOpen && (
               <div className="px-4 pb-4 pt-2 border-t border-[var(--cv-rule)] grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-                <div className="p-3 rounded-[6px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
+                <div className="p-3 rounded-[2px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
                   <div className="font-semibold text-[var(--cv-ink)]">
                     CAMS / KFintech / MFCentral (Mutual Funds)
                   </div>
@@ -270,7 +270,7 @@ export const InboxUploadTab: React.FC<{
                     Settings → Security &amp; Secrets for automatic unlocking.
                   </p>
                 </div>
-                <div className="p-3 rounded-[6px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
+                <div className="p-3 rounded-[2px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
                   <div className="font-semibold text-[var(--cv-ink)]">
                     Zerodha Console (Stocks &amp; ETFs)
                   </div>
@@ -280,7 +280,7 @@ export const InboxUploadTab: React.FC<{
                     Chavanni sorts and deduplicates automatically.
                   </p>
                 </div>
-                <div className="p-3 rounded-[6px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
+                <div className="p-3 rounded-[2px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
                   <div className="font-semibold text-[var(--cv-ink)]">
                     NSDL / CDSL Demat CAS &amp; CDSL Easi
                   </div>
@@ -292,7 +292,7 @@ export const InboxUploadTab: React.FC<{
                     adding the rows.
                   </p>
                 </div>
-                <div className="p-3 rounded-[6px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
+                <div className="p-3 rounded-[2px] bg-[var(--cv-surface)] border border-[var(--cv-rule)] space-y-1">
                   <div className="font-semibold text-[var(--cv-ink)]">
                     EPF, PPF, NPS &amp; Other Brokers
                   </div>
@@ -313,7 +313,7 @@ export const InboxUploadTab: React.FC<{
               ref={commitResultRef}
               role="status"
               tabIndex={-1}
-              className="p-3 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold outline-none"
+              className="p-3 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold outline-none"
             >
               {commitResult}
             </div>

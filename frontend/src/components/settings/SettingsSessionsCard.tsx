@@ -47,14 +47,14 @@ export const SettingsSessionsCard: React.FC<{
                         setErrMsg(err instanceof Error ? err.message : "Failed to sign out");
                       }
                     }}
-                    className="px-2.5 py-1 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold"
+                    className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                   >
                     Sign out others
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmSignOutOthers(false)}
-                    className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                    className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                   >
                     Cancel
                   </button>
@@ -64,7 +64,7 @@ export const SettingsSessionsCard: React.FC<{
                   type="button"
                   disabled={sessions.filter((x) => !x.current).length === 0}
                   onClick={() => setConfirmSignOutOthers(true)}
-                  className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50 disabled:hover:border-[var(--cv-rule-strong)]"
+                  className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50 disabled:hover:border-[var(--cv-rule-strong)]"
                 >
                   Sign out all other sessions
                 </button>
@@ -74,7 +74,7 @@ export const SettingsSessionsCard: React.FC<{
               Every browser that is signed in to this workbench. Sessions last 7 days. If you do
               not recognise one, sign it out, then create a new recovery key below.
             </p>
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -99,7 +99,7 @@ export const SettingsSessionsCard: React.FC<{
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span>{x.user_agent}</span>
                             {x.current && (
-                              <span className="inline-block whitespace-nowrap px-1.5 py-0.5 text-[11px] rounded-[4px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
+                              <span className="inline-block whitespace-nowrap px-1.5 py-0.5 text-[11px] rounded-[2px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
                                 This device
                               </span>
                             )}

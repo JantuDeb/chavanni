@@ -67,7 +67,7 @@ export const DatabaseBackupCard: React.FC<DatabaseBackupCardProps> = ({
               setBusy(false);
             }
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
           <span>Run backup now</span>
@@ -84,16 +84,16 @@ export const DatabaseBackupCard: React.FC<DatabaseBackupCardProps> = ({
         </div>
       </div>
       {message && (
-        <div className="rounded-[6px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
+        <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-[6px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
+        <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
           {error}
         </div>
       )}
-      <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto max-h-[260px]" tabIndex={0}>
+      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto max-h-[260px]" tabIndex={0}>
         <table className="cv-ledger-table min-w-[300px]">
           <thead>
             <tr>
@@ -163,7 +163,7 @@ export const DatabaseBackupCard: React.FC<DatabaseBackupCardProps> = ({
           <span className="font-mono-code">backups/pre-restore/</span> first and refuses while the
           app or a job is running. Copy a file&apos;s restore command from the table above.
         </p>
-        <p className="rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] px-2.5 py-2">
+        <p className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] px-2.5 py-2">
           <span className="font-semibold text-[var(--cv-ink)]">What each copy leaves out: </span>
           daily, monthly and second-folder copies are database copies only. They do not include
           the master key (so saved CAS passwords do not work from them),{" "}
@@ -184,7 +184,7 @@ export const DatabaseBackupCard: React.FC<DatabaseBackupCardProps> = ({
           never pruned automatically, and pre-restore folders are listed as one entry that restores
           the database, master key, config and statements together.
         </p>
-        <div className="rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1">
+        <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1">
           <div className="font-semibold text-[var(--cv-ink)]">Raw statements</div>
           <p>
             Stored unencrypted (owner-only permissions) under{" "}

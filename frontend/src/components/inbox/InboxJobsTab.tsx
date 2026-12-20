@@ -69,7 +69,7 @@ export const InboxJobsTab: React.FC<{
                           setRunningJob(null);
                         }
                       }}
-                      className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
+                      className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
                     >
                       <Play className="w-3 h-3" />
                       <span>{runningJob === j.name ? "Running…" : "Run now"}</span>
@@ -107,7 +107,7 @@ export const InboxJobsTab: React.FC<{
                       <td className="font-mono-code font-semibold">{r.job_name}</td>
                       <td>
                         <span
-                          className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[4px] border ${
+                          className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] border ${
                             r.status === "ok"
                               ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
                               : r.status === "failed"

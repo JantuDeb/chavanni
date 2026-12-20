@@ -64,13 +64,13 @@ export function HarvestSuggestionCard({
           {(c.section_labels ?? []).map((label) => (
             <span
               key={label}
-              className="font-mono-code px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+              className="font-mono-code px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               {label}
             </span>
           ))}
           <span
-            className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold whitespace-nowrap ${evidencePillClass(
+            className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold whitespace-nowrap ${evidencePillClass(
               rowEvidence(c.rule_evidence),
               false
             )}`}
@@ -91,7 +91,7 @@ export function HarvestSuggestionCard({
           <summary className="cursor-pointer text-[var(--cv-accent)] font-semibold">
             Rules, sections &amp; assumptions
           </summary>
-          <div className="mt-2 p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+          <div className="mt-2 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
             <RuleDetails
               rules={c.rules}
               assumptions={c.assumptions}

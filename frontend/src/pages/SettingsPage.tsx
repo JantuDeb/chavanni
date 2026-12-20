@@ -29,11 +29,11 @@ export interface SettingsPageProps {
   /** Privacy mode: PANs stay masked and cannot be revealed. */
   privacy: boolean;
   dataMode?: "real" | "sample";
-  /** Open a specific tab when arriving from a Data Health fix link. */
+  /** Open a specific tab when arriving from a Quality fix link. */
   initialSubTab?: "family" | "system" | "security" | "mcp";
-  /** Scroll to and focus one account's link choice when arriving from Data Health. */
+  /** Scroll to and focus one account's link choice when arriving from Quality. */
   initialAccountId?: number | null;
-  /** Focus the fund folio selector for this mutual fund when arriving from Data Health. */
+  /** Focus the fund folio selector for this mutual fund when arriving from Quality. */
   initialInstrumentId?: number | null;
   onUpdatePreferences: (
     prefs: Record<string, string>,
@@ -318,7 +318,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
+        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
           {(
             [
               ["family", "Family & PANs", Users],
@@ -340,7 +340,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 setCopiedKey(null);
                 setCopyFailedKey(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[6px] text-[13px] transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === id
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                   : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -354,7 +354,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {dataMode === "sample" && (
-        <div className="rounded-[6px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+        <div className="rounded-[2px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
           You are viewing sample data settings. Family members, preferences, secrets and backups on
           this page belong only to the disposable sample database. Sign-in, passkeys, sessions,
           recovery keys and MCP always use your real installation and are unchanged.
@@ -362,12 +362,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {statusMsg && (
-        <div className="p-2.5 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
+        <div className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
           {statusMsg}
         </div>
       )}
       {errMsg && (
-        <div className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
+        <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
           {errMsg}
         </div>
       )}

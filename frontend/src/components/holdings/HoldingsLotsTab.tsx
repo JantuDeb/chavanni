@@ -90,7 +90,7 @@ export const HoldingsLotsTab: React.FC<{
             </span>
           ) : (
             <span
-              className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[4px] border whitespace-nowrap ${
+              className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] border whitespace-nowrap ${
                 row.original.term_status === "LTCG"
                   ? "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
                   : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"

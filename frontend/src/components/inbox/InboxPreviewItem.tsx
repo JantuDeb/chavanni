@@ -56,14 +56,14 @@ export const InboxPreviewItem: React.FC<{
                           ) : item.mappingOffer ? (
                             <div
                               role="alert"
-                              className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px] space-y-2"
+                              className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px] space-y-2"
                             >
                               <div>{item.error ?? item.mappingOffer.message}</div>
                               {previewWithMapping && item.mappingOffer.can_match_columns !== false && (
                                 <button
                                   type="button"
                                   onClick={() => setMappingOpen((v) => !v)}
-                                  className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
+                                  className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
                                 >
                                   Match the columns yourself
                                 </button>
@@ -71,7 +71,7 @@ export const InboxPreviewItem: React.FC<{
                             </div>
                           ) : (
                             item.error && (
-                              <div className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+                              <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
                                 {item.error}
                               </div>
                             )
@@ -83,7 +83,7 @@ export const InboxPreviewItem: React.FC<{
                                 <button
                                   type="button"
                                   onClick={() => setMappingOpen(true)}
-                                  className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+                                  className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
                                 >
                                   Change the column matching
                                 </button>
@@ -116,7 +116,7 @@ export const InboxPreviewItem: React.FC<{
                           {item.previewNotice && (
                             <div
                               role="status"
-                              className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                              className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                             >
                               {item.previewNotice}
                             </div>
@@ -124,18 +124,18 @@ export const InboxPreviewItem: React.FC<{
                           {item.answerNotice && (
                             <div
                               role="status"
-                              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px]"
+                              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px]"
                             >
                               {item.answerNotice}
                             </div>
                           )}
                           {item.commitError && (
-                            <div className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
                               {item.commitError}
                             </div>
                           )}
                           {prev && prev.warnings.length > 0 && (
-                            <div className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] space-y-1">
+                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] space-y-1">
                               <div className="font-semibold flex items-center gap-1.5">
                                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                                 <span>
@@ -153,7 +153,7 @@ export const InboxPreviewItem: React.FC<{
                           {prev?.already_imported && (
                             <div
                               role="note"
-                              className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1"
+                              className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1"
                             >
                               <div className="font-semibold">This file is already imported.</div>
                               <p className="text-[var(--cv-ink-muted)] leading-snug">
@@ -165,7 +165,7 @@ export const InboxPreviewItem: React.FC<{
                             </div>
                           )}
                           {prev?.reread && (
-                            <div className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-2">
+                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-2">
                               <div className="font-semibold">
                                 Read this file again: undo this import, then import the saved file.
                               </div>
@@ -228,7 +228,7 @@ export const InboxPreviewItem: React.FC<{
                                 </div>
                               )}
                               {prev.reread.lost_edits.length > 0 && (
-                                <div className="p-2 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] space-y-1">
+                                <div className="p-2 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] space-y-1">
                                   <div className="font-semibold">
                                     These changes you made by hand will be lost:
                                   </div>
@@ -244,7 +244,7 @@ export const InboxPreviewItem: React.FC<{
 
                           {prev && (
                             <div className="space-y-2">
-                              <div className="flex max-w-full flex-wrap items-center gap-0.5 border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                              <div className="flex max-w-full flex-wrap items-center gap-0.5 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                                 {(
                                   [
                                     ["all", `All (${prev.diff_events.length})`],
@@ -273,7 +273,7 @@ export const InboxPreviewItem: React.FC<{
                                     onClick={() =>
                                       setDiffFilter((p) => ({ ...p, [item.id]: fid }))
                                     }
-                                    className={`inline-flex items-center justify-center whitespace-nowrap min-h-6 px-2 py-0.5 rounded-[4px] ${
+                                    className={`inline-flex items-center justify-center whitespace-nowrap min-h-6 px-2 py-0.5 rounded-[2px] ${
                                       activeDiffFilter === fid
                                         ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                                         : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -287,7 +287,7 @@ export const InboxPreviewItem: React.FC<{
                               {(prev.depository_groups ?? []).map((g) => (
                                 <div
                                   key={g.group_key}
-                                  className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1.5"
+                                  className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1.5"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
@@ -315,7 +315,7 @@ export const InboxPreviewItem: React.FC<{
                                             depositoryAnswers: { [g.group_key]: e.target.value },
                                           })
                                         }
-                                        className="min-h-6 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
+                                        className="min-h-6 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
                                       >
                                         <option value="">Choose…</option>
                                         <option value="add">
@@ -349,7 +349,7 @@ export const InboxPreviewItem: React.FC<{
                               ))}
 
                               {(prev.settled_depository ?? []).length > 0 && (
-                                <div className="p-2.5 rounded-[6px] border border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[12px] space-y-1">
+                                <div className="p-2.5 rounded-[2px] border border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[12px] space-y-1">
                                   <div className="font-semibold text-[var(--cv-accent)]">
                                     Settles {(prev.settled_depository ?? []).length} depository row
                                     {(prev.settled_depository ?? []).length === 1 ? "" : "s"} already in your
@@ -376,7 +376,7 @@ export const InboxPreviewItem: React.FC<{
                                 </div>
                               )}
 
-                              <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto max-h-[340px]" tabIndex={0}>
+                              <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto max-h-[340px]" tabIndex={0}>
                                 <table className="cv-ledger-table">
                                   <thead>
                                     <tr>
@@ -401,7 +401,7 @@ export const InboxPreviewItem: React.FC<{
                                         <tr key={rowIdx}>
                                           <td>
                                             <span
-                                              className={`px-1.5 py-0.5 text-[11px] rounded-[4px] border font-semibold whitespace-nowrap ${
+                                              className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border font-semibold whitespace-nowrap ${
                                                 alreadyCounted
                                                   ? "border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
                                                   : d.status === "new"
@@ -461,7 +461,7 @@ export const InboxPreviewItem: React.FC<{
                                                     conflictResolutions: { [rowIdx]: e.target.value },
                                                   })
                                                 }
-                                                className="mt-1 min-h-6 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-surface)] text-[11px] text-[var(--cv-ink)]"
+                                                className="mt-1 min-h-6 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface)] text-[11px] text-[var(--cv-ink)]"
                                               >
                                                 <option value="skip">
                                                   {d.skipped_before

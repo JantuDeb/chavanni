@@ -268,7 +268,7 @@ export const ColumnMappingPanel: React.FC<{
 
   if (!plan && loading) {
     return (
-      <div className="mt-3 p-3 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)]">
+      <div className="mt-3 p-3 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)]">
         {slow
           ? "Still reading the columns, or waiting for another file to finish…"
           : "Reading the columns…"}
@@ -277,20 +277,20 @@ export const ColumnMappingPanel: React.FC<{
   }
   if (!plan || !draft) {
     return (
-      <div className="mt-3 p-3 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2">
+      <div className="mt-3 p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2">
         <div role="alert">{error ?? "Could not read the columns of this file."}</div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
-            className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+            className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
           >
             Try again
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]"
+            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]"
           >
             Close
           </button>
@@ -390,7 +390,7 @@ export const ColumnMappingPanel: React.FC<{
       ref={sectionRef}
       tabIndex={-1}
       aria-label="Match the columns yourself"
-      className="mt-3 p-3.5 sm:p-4 rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-5"
+      className="mt-3 p-3.5 sm:p-4 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -402,7 +402,7 @@ export const ColumnMappingPanel: React.FC<{
         <button
           type="button"
           onClick={onClose}
-          className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]"
+          className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]"
         >
           Close
         </button>
@@ -423,7 +423,7 @@ export const ColumnMappingPanel: React.FC<{
               sheetRef.current = next;
               queuePlan(next, null);
             }}
-            className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[13px]"
+            className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[13px]"
           >
             <option value="">Choose a sheet…</option>
             {plan.sheets.map((s) => (
@@ -439,7 +439,7 @@ export const ColumnMappingPanel: React.FC<{
       {plan.hidden_sheet_notice && (
         <div
           role="note"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
         >
           {plan.hidden_sheet_notice}
         </div>
@@ -447,7 +447,7 @@ export const ColumnMappingPanel: React.FC<{
       {plan.formula_notice && (
         <div
           role="note"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
         >
           {plan.formula_notice}
         </div>
@@ -455,7 +455,7 @@ export const ColumnMappingPanel: React.FC<{
       {plan.nps_notice && (
         <div
           role="note"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
         >
           {plan.nps_notice}
         </div>
@@ -475,7 +475,7 @@ export const ColumnMappingPanel: React.FC<{
               {plan.columns.map((c) => (
                 <label
                   key={c.index}
-                  className="block p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  className="block p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                 >
                   <span className="block text-[12px] font-semibold break-words">
                     {c.name}
@@ -487,7 +487,7 @@ export const ColumnMappingPanel: React.FC<{
                                         aria-label={`Meaning for ${c.name}`}
                     value={draft.fields[c.index] ?? "ignore"}
                     onChange={(e) => setField(c.index, e.target.value)}
-                    className="mt-2 w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+                    className="mt-2 w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
                   >
                     {FIELD_OPTIONS.map(([value, label]) => (
                       <option key={value} value={value}>
@@ -517,7 +517,7 @@ export const ColumnMappingPanel: React.FC<{
                   }
                   refresh({ ...current, kind: next, instruments });
                 }}
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
+                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               >
                 <option value="">Choose…</option>
                 <option value="shares_etf">Shares or ETFs</option>
@@ -536,7 +536,7 @@ export const ColumnMappingPanel: React.FC<{
                   refresh({ ...(draftRef.current ?? draft), account_name: e.target.value }, 350)
                 }
                 placeholder="For example Groww, or my folio"
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
+                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               />
             </label>
           </div>
@@ -555,7 +555,7 @@ export const ColumnMappingPanel: React.FC<{
                     amount_basis: e.target.value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
+                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               >
                 <option value="">Choose…</option>
                 <option value="before_charges">Before charges</option>
@@ -608,7 +608,7 @@ export const ColumnMappingPanel: React.FC<{
                     date_order: e.target.value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
+                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               >
                 <option value="">Choose the date order…</option>
                 <option value="dmy">Day / Month / Year (10/04/2026 is 10 Apr 2026)</option>
@@ -636,7 +636,7 @@ export const ColumnMappingPanel: React.FC<{
                     type_source: e.target.value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
+                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               >
                 <option value="">Choose…</option>
                 <option value="quantity_sign">
@@ -657,7 +657,7 @@ export const ColumnMappingPanel: React.FC<{
                 {plan.questions.words.map((w) => (
                   <div
                     key={w.word}
-                    className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-1.5"
+                    className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-1.5"
                   >
                     <label className="block">
                       <span className="block text-[12px] font-semibold">
@@ -675,7 +675,7 @@ export const ColumnMappingPanel: React.FC<{
                           else delete words[w.word];
                           refresh({ ...current, words });
                         }}
-                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
                       >
                         {!w.restricted && <option value="">Choose a meaning…</option>}
                         {w.allowed.includes("buy") && <option value="buy">Buy</option>}
@@ -698,7 +698,7 @@ export const ColumnMappingPanel: React.FC<{
               {statusColumns.map((col) => (
                 <div
                   key={col.column_index}
-                  className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
+                  className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
                 >
                   <div className="text-[12px] font-semibold">{col.column}</div>
                   {col.words.map((w) => (
@@ -713,7 +713,7 @@ export const ColumnMappingPanel: React.FC<{
                         onChange={(e) =>
                           setStatusMeaning(col.column, w.word, e.target.value)
                         }
-                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
                       >
                         <option value="">Choose a meaning…</option>
                         <option value="use">Use these rows</option>
@@ -753,7 +753,7 @@ export const ColumnMappingPanel: React.FC<{
                   return (
                     <div
                       key={q.key}
-                      className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
+                      className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
                     >
                       <div className="text-[12px] font-semibold">
                         Which instrument is “{q.label}”? ({q.count} row
@@ -806,7 +806,7 @@ export const ColumnMappingPanel: React.FC<{
                               }
                               refresh({ ...currentDraft, instruments });
                             }}
-                            className="block mt-2 w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+                            className="block mt-2 w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
                           >
                             <option value="">Choose an instrument…</option>
                             {q.candidates.map((c) => (
@@ -834,7 +834,7 @@ export const ColumnMappingPanel: React.FC<{
                             setInstrumentIsin(q.key, q.label, q.source, e.target.value)
                           }
                           placeholder="For example INF123A01010"
-                          className="block mt-2 w-full max-w-[260px] px-2 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
+                          className="block mt-2 w-full max-w-[260px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
                         />
                       </label>
                     </div>
@@ -865,7 +865,7 @@ export const ColumnMappingPanel: React.FC<{
             tabIndex={0}
             role="region"
             aria-label="First rows as Chavanni reads them (scrollable table)"
-            className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto"
+            className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto"
           >
             <table className="cv-ledger-table">
               <thead>
@@ -900,7 +900,7 @@ export const ColumnMappingPanel: React.FC<{
       {plan.errors.length > 0 && (
         <div
           role="alert"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-1"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-1"
         >
           <div className="font-semibold">
             Fix these before importing ({plan.error_count} error
@@ -922,7 +922,7 @@ export const ColumnMappingPanel: React.FC<{
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)] space-y-1"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)] space-y-1"
         >
           <div className="font-semibold">Still needed</div>
           <ul className="list-disc pl-5 space-y-0.5">
@@ -938,14 +938,14 @@ export const ColumnMappingPanel: React.FC<{
           ref={errorRef}
           tabIndex={-1}
           role="alert"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2"
         >
           <div>{error}</div>
           <button
             type="button"
             disabled={loading}
             onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
-            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)] disabled:opacity-50"
+            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)] disabled:opacity-50"
           >
             Try again
           </button>
@@ -953,13 +953,13 @@ export const ColumnMappingPanel: React.FC<{
       )}
 
       {plan.saved_mapping && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]">
           <span>Saved mapping for these columns is filled in. Change anything you need.</span>
           <button
             type="button"
             disabled={busy || loading || previewBusy}
             onClick={() => void deleteSaved()}
-            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] disabled:opacity-50"
+            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] disabled:opacity-50"
           >
             Delete saved mapping
           </button>
@@ -971,7 +971,7 @@ export const ColumnMappingPanel: React.FC<{
           type="button"
           disabled={!plan.can_preview || busy || loading || previewBusy}
           onClick={() => void continueToPreview()}
-          className="px-4 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50"
+          className="px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50"
         >
           {busy ? "Reading…" : "Continue to preview"}
         </button>

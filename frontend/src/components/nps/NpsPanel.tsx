@@ -101,7 +101,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
         <div className="min-w-0">
           <h2 className="text-[14px] font-semibold flex items-center gap-2">
             NPS (National Pension System)
-            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold text-[var(--cv-ink-muted)]">
+            <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold text-[var(--cv-ink-muted)]">
               {holdings.length} scheme{holdings.length === 1 ? "" : "s"}
             </span>
           </h2>
@@ -109,7 +109,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
           aria-expanded={open}
         >
           {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -130,7 +130,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
 
       {open && (
         <div className="space-y-3 border-t border-[var(--cv-rule)] pt-3">
-          <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[8px] bg-[var(--cv-surface-raised)] p-1 text-[12px] w-fit">
+          <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 text-[12px] w-fit">
             {(
               [
                 ["account", "Add account"],
@@ -144,7 +144,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
                 key={id}
                 type="button"
                 onClick={() => setFormTab(id)}
-                className={`px-2.5 py-1 rounded-[6px] ${
+                className={`px-2.5 py-1 rounded-[2px] ${
                   formTab === id
                     ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                     : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -157,13 +157,13 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
           {error && (
             <div
               role="alert"
-              className="p-2 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
+              className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
             >
               {error}
             </div>
           )}
           {notice && (
-            <div className="p-2 rounded-[6px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[12px]">
+            <div className="p-2 rounded-[2px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[12px]">
               {notice}
             </div>
           )}

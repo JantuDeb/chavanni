@@ -15,7 +15,7 @@ export const TaxPanPicker: React.FC<{
 }> = ({ pans, selectedFy, taxLabels, onSelectPan }) => (
     <div className="cv-card p-6 max-w-2xl space-y-4">
       <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-[8px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] flex items-center justify-center shrink-0">
+        <div className="w-9 h-9 rounded-[2px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] flex items-center justify-center shrink-0">
           <Users className="w-4 h-4" />
         </div>
         <div className="space-y-1">
@@ -38,14 +38,14 @@ export const TaxPanPicker: React.FC<{
             key={p.pan_id}
             type="button"
             onClick={() => onSelectPan(p.pan_id)}
-            className="p-3.5 rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] hover:border-[var(--cv-accent)] hover:bg-[var(--cv-accent-soft)]/30 text-left transition-colors group"
+            className="p-3.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] hover:border-[var(--cv-accent)] hover:bg-[var(--cv-accent-soft)]/30 text-left transition-colors group"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-[14px] text-[var(--cv-ink)]">
                 {maskPanText(p.label)}
               </span>
               {p.is_primary && (
-                <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[10px] font-semibold">
+                <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[10px] font-semibold">
                   Primary
                 </span>
               )}

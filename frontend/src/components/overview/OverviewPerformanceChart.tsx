@@ -34,7 +34,7 @@ export const OverviewPerformanceChart: React.FC<{
             headerExtra={
               <div className="flex flex-wrap items-center gap-2">
                 <div
-                  className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]"
+                  className="inline-flex items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]"
                   role="group"
                   aria-label="Chart period"
                 >
@@ -44,7 +44,7 @@ export const OverviewPerformanceChart: React.FC<{
                       type="button"
                       aria-pressed={selectedPeriod === p}
                       onClick={() => onSelectPeriod(p)}
-                      className={`px-2 py-0.5 rounded-[4px] transition-colors ${
+                      className={`px-2 py-0.5 rounded-[2px] transition-colors ${
                         selectedPeriod === p
                           ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                           : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -55,12 +55,12 @@ export const OverviewPerformanceChart: React.FC<{
                   ))}
                 </div>
 
-                <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                   <button
                     type="button"
                     aria-pressed={perfMode === "twr"}
                     onClick={() => setPerfMode("twr")}
-                    className={`px-2 py-0.5 rounded-[4px] ${
+                    className={`px-2 py-0.5 rounded-[2px] ${
                       perfMode === "twr"
                         ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                         : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -72,7 +72,7 @@ export const OverviewPerformanceChart: React.FC<{
                     type="button"
                     aria-pressed={perfMode === "wealth"}
                     onClick={() => setPerfMode("wealth")}
-                    className={`px-2 py-0.5 rounded-[4px] ${
+                    className={`px-2 py-0.5 rounded-[2px] ${
                       perfMode === "wealth"
                         ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                         : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"

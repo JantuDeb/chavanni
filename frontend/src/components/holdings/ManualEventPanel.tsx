@@ -264,11 +264,11 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                 setManualShortfall(null);
               }}
               placeholder="Type stock, MF, ISIN, or ticker…"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
             />
           </div>
           {dropdownOpen && searchResults.length > 0 && (
-            <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
+            <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
               {searchResults.map((item) => (
                 <button
                   key={item.id}
@@ -332,7 +332,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         {sharedFolio && (
           <div
             role="alert"
-            className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
+            className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
           >
             <div className="font-semibold text-[var(--cv-warning)]">{sharedFolio}</div>
             <div className="flex items-center gap-2">
@@ -342,7 +342,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                 onClick={() =>
                   sendManual({ ...buildManualPayload(), confirm_shared_folio: true })
                 }
-                className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
+                className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
               >
                 {busy ? "Saving…" : "Save in the joint folio"}
               </button>
@@ -350,7 +350,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => setSharedFolio(null)}
-                className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
               >
                 Cancel
               </button>
@@ -359,7 +359,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         )}
 
         {formErr && (
-          <div className="p-2 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
+          <div className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
             {formErr}
           </div>
         )}
@@ -367,7 +367,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-2 px-3 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold transition-colors"
+          className="w-full py-2 px-3 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold transition-colors"
         >
           {busy ? "Saving…" : "Save transaction"}
         </button>

@@ -81,7 +81,7 @@ export const TaxIncompleteSection: React.FC<{
                       )}
                     </div>
                     {r.unsupported && r.status !== "work_this_out_by_hand" && (
-                      <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] whitespace-nowrap">
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] whitespace-nowrap">
                         {r.status === "nps_tax_unsupported"
                           ? r.unsupported_note || "NPS tax isn't supported yet"
                           : `Unsupported${r.upper_limit ? " · upper limit" : ""}`}
@@ -105,7 +105,7 @@ export const TaxIncompleteSection: React.FC<{
                           <button
                             type="button"
                             onClick={() => qualityUi.navigate?.(`/holdings?instrument=${r.instrument_id}`)}
-                            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[12px] font-semibold whitespace-nowrap"
+                            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[12px] font-semibold whitespace-nowrap"
                           >
                             Enter SGB details
                           </button>
@@ -115,7 +115,7 @@ export const TaxIncompleteSection: React.FC<{
                             type="button"
                             onClick={() => setCostEntryKey(open ? null : key)}
                             aria-expanded={open}
-                            className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[12px] font-semibold whitespace-nowrap"
+                            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[12px] font-semibold whitespace-nowrap"
                           >
                             Enter cost &amp; date
                           </button>
@@ -158,7 +158,7 @@ export const TaxIncompleteSection: React.FC<{
                     <summary className="cursor-pointer text-[var(--cv-accent)] font-semibold">
                       Rules, cost source &amp; assumptions
                     </summary>
-                    <div className="mt-2 p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+                    <div className="mt-2 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
                       <RuleDetails
                         rules={r.rules}
                         assumptions={r.assumptions}

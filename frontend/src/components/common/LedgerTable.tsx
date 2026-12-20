@@ -102,7 +102,7 @@ export function LedgerTable<T>({
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={searchPlaceholder}
-            className="w-full pl-8 pr-8 py-1.5 text-[13px] rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] placeholder:text-[var(--cv-ink-muted)] focus:border-[var(--cv-accent)] transition-colors"
+            className="w-full pl-8 pr-8 py-1.5 text-[13px] rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] placeholder:text-[var(--cv-ink-muted)] focus:border-[var(--cv-accent)] transition-colors"
           />
           {globalFilter ? (
             <button

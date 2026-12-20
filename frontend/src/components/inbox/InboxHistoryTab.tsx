@@ -60,7 +60,7 @@ export const InboxHistoryTab: React.FC<{
       {undoResult && (
         <div
           role="status"
-          className="p-3 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[13px] space-y-2"
+          className="p-3 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[13px] space-y-2"
         >
           <p className="font-semibold">
             The import was undone: {undoResult.reversed_events} event
@@ -93,7 +93,7 @@ export const InboxHistoryTab: React.FC<{
           <button
             type="button"
             onClick={() => setUndoResult(null)}
-            className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[12px]"
+            className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px]"
           >
             Dismiss
           </button>
@@ -130,7 +130,7 @@ export const InboxHistoryTab: React.FC<{
                   <td className="num">{imp.event_count}</td>
                   <td>
                     <span
-                      className={`px-1.5 py-0.5 text-[11px] rounded-[4px] border font-semibold ${
+                      className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border font-semibold ${
                         imp.status === "committed"
                           ? "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
                           : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
@@ -160,14 +160,14 @@ export const InboxHistoryTab: React.FC<{
                                     setConfirmReverseId(null);
                                   }
                                 }}
-                                className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-loss)] text-[var(--cv-loss-ink)] font-semibold"
+                                className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-[var(--cv-loss-ink)] font-semibold"
                               >
                                 Reverse import
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmReverseId(null)}
-                                className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                                className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                               >
                                 Cancel
                               </button>
@@ -176,7 +176,7 @@ export const InboxHistoryTab: React.FC<{
                             <button
                               type="button"
                               onClick={() => setConfirmReverseId(imp.id)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-loss)] hover:text-[var(--cv-loss)]"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-loss)] hover:text-[var(--cv-loss)]"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Reverse</span>
@@ -186,13 +186,13 @@ export const InboxHistoryTab: React.FC<{
                           type="button"
                           disabled={rereadBusy}
                           onClick={() => void doReread(imp.id)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-accent)] hover:text-[var(--cv-accent)] disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-accent)] hover:text-[var(--cv-accent)] disabled:opacity-50"
                         >
                           Read this file again
                         </button>
                       </div>
                       {rereadPromptId === imp.id && (
-                        <div className="p-2 rounded-[4px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[11px] space-y-1">
+                        <div className="p-2 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[11px] space-y-1">
                           <div>This PDF is locked. Enter its password to read it again.</div>
                           <div className="flex items-center gap-1.5">
                             <input
@@ -200,13 +200,13 @@ export const InboxHistoryTab: React.FC<{
                               aria-label={`PDF password for ${maskPanText(imp.filename)}`}
                               value={rereadPassword}
                               onChange={(e) => setRereadPassword(e.target.value)}
-                              className="w-36 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                              className="w-36 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
                             />
                             <button
                               type="button"
                               disabled={rereadBusy}
                               onClick={() => void doReread(imp.id, rereadPassword)}
-                              className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                              className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                             >
                               Read with password
                             </button>
@@ -216,7 +216,7 @@ export const InboxHistoryTab: React.FC<{
                                 setRereadPromptId(null);
                                 setRereadPassword("");
                               }}
-                              className="px-2 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                              className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                             >
                               Cancel
                             </button>

@@ -61,14 +61,14 @@ export const SettingsRecoveryKeyCard: React.FC<{
                       );
                     }
                   }}
-                  className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold"
+                  className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold"
                 >
                   {recoveryKeyStatus?.active ? "Replace key" : "Create key"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmRecoveryKey(false)}
-                  className="px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)]"
+                  className="px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)]"
                 >
                   Cancel
                 </button>
@@ -77,7 +77,7 @@ export const SettingsRecoveryKeyCard: React.FC<{
               <button
                 type="button"
                 onClick={() => setConfirmRecoveryKey(true)}
-                className="px-3.5 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
+                className="px-3.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
               >
                 {recoveryKeyStatus?.active ? "Create a new recovery key" : "Create a recovery key"}
               </button>

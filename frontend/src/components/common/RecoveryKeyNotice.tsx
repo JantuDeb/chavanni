@@ -62,7 +62,7 @@ export const RecoveryKeyNotice: React.FC<RecoveryKeyNoticeProps> = ({
   return (
     <section
       aria-label="Recovery key"
-      className={`p-4 rounded-[8px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] space-y-3 ${className}`.trim()}
+      className={`p-4 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] space-y-3 ${className}`.trim()}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
@@ -78,21 +78,21 @@ export const RecoveryKeyNotice: React.FC<RecoveryKeyNoticeProps> = ({
           <button
             type="button"
             onClick={onDismiss}
-            className="shrink-0 px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)]"
+            className="shrink-0 px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)]"
           >
             {dismissLabel}
           </button>
         )}
       </div>
       <div className="flex flex-col sm:flex-row sm:items-stretch gap-2">
-        <div className="min-w-0 flex-1 font-mono-code text-[14px] p-2.5 rounded-[5px] bg-[var(--cv-surface-raised)] border border-[var(--cv-rule)] select-all break-all text-center sm:text-left">
+        <div className="min-w-0 flex-1 font-mono-code text-[14px] p-2.5 rounded-[2px] bg-[var(--cv-surface-raised)] border border-[var(--cv-rule)] select-all break-all text-center sm:text-left">
           {recoveryKey}
         </div>
         <button
           type="button"
           aria-label={copied ? "Copied recovery key" : "Copy recovery key"}
           onClick={handleCopy}
-          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)]"
+          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)]"
         >
           {copied ? (
             <>

@@ -240,41 +240,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] bg-[var(--cv-surface)] text-[var(--cv-ink)]">
       {/* Left Brand Showcase Vault */}
-      <section className="relative overflow-hidden bg-[#0c2721] text-[#f4f1ea] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
+      <section className="relative overflow-hidden bg-[#17223f] text-[#f4ecdc] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
         {/* Subtle guilloche radial coin motif */}
         <svg
           aria-hidden="true"
           viewBox="0 0 600 600"
           className="pointer-events-none absolute -right-28 -bottom-28 w-[520px] h-[520px] opacity-[0.09]"
         >
-          <circle cx="300" cy="300" r="270" stroke="#dfa74b" strokeWidth="1.5" fill="none" />
+          <circle cx="300" cy="300" r="270" stroke="#c08a2a" strokeWidth="1.5" fill="none" />
           <circle
             cx="300"
             cy="300"
             r="230"
-            stroke="#dfa74b"
+            stroke="#c08a2a"
             strokeWidth="1"
             strokeDasharray="6 6"
             fill="none"
           />
-          <circle cx="300" cy="300" r="190" stroke="#f4f1ea" strokeWidth="1" fill="none" />
+          <circle cx="300" cy="300" r="190" stroke="#f4ecdc" strokeWidth="1" fill="none" />
           <circle
             cx="300"
             cy="300"
             r="145"
-            stroke="#dfa74b"
+            stroke="#c08a2a"
             strokeWidth="1.2"
             strokeDasharray="3 5"
             fill="none"
           />
-          <circle cx="300" cy="300" r="100" stroke="#f4f1ea" strokeWidth="1" fill="none" />
+          <circle cx="300" cy="300" r="100" stroke="#f4ecdc" strokeWidth="1" fill="none" />
         </svg>
 
         <div className="relative z-10 flex items-center gap-3">
           <BrandMark size={38} />
           <div>
             <div className="text-[18px] font-semibold tracking-tight text-white">Chavanni</div>
-            <div className="text-[10px] uppercase tracking-[0.14em] text-[#b4c8c0]">
+            <div className="text-[10px] uppercase tracking-[0.14em] text-[#c3bca8]">
               Indian Family Wealth Ledger
             </div>
           </div>
@@ -282,18 +282,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <div className="relative z-10 my-10 lg:my-0 max-w-md space-y-6">
           <h1 className="font-serif-display text-[30px] sm:text-[36px] leading-[1.18] text-white">
-            Your household&apos;s wealth, accounted on your own ledger.
+            Your family&apos;s money, accounted on your own ledger.
           </h1>
-          <p className="text-[14px] leading-relaxed text-[#c6d6cf]">
-            Track Indian mutual funds, direct stocks, ETFs, SGBs, EPF, and PPF across every family
-            PAN — with zero cloud lock-in and deterministic tax worksheets.
+          <p className="text-[14px] leading-relaxed text-[#cfc7b4]">
+            Mutual funds, stocks, ETFs, SGBs, EPF and PPF across every family PAN. Stored on your
+            computer, with tax worksheets you can check.
           </p>
 
-          <ul className="space-y-3 pt-2 text-[13px] text-[#dde8e3]">
+          <ul className="space-y-3 pt-2 text-[13px] text-[#e6dfcf]">
             <li className="flex items-start gap-2.5">
               <Database className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Private ledger on your computer:</strong>{" "}
+                <strong className="font-semibold text-white">Private ledger:</strong>{" "}
                 every transaction is kept in a dated history you can review, edit or reverse, with
                 exact statement reconciliation.
               </span>
@@ -301,22 +301,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <li className="flex items-start gap-2.5">
               <FileSpreadsheet className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Multi-PAN Indian Tax Engine:</strong>{" "}
-                Schedule 112A, grandfathering, harvesting &amp; dividend tracking across financial years.
+                <strong className="font-semibold text-white">Multi-PAN tax:</strong>{" "}
+                Schedule 112A, grandfathering, harvesting and dividends across years.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
               <Lock className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Private &amp; Local-First:</strong>{" "}
-                zero paid APIs, bulk AMFI/NSE feeds, and read-only MCP access for AI tools.
+                <strong className="font-semibold text-white">Local-first:</strong>{" "}
+                bulk AMFI/NSE feeds, no paid APIs, read-only MCP for AI tools.
               </span>
             </li>
           </ul>
         </div>
 
-        <div className="relative z-10 text-[12px] text-[#9eb6ad]">
-          Self-hosted · Zero telemetry · Passkey protected
+        <div className="relative z-10 text-[12px] text-[#a7a08f]">
+          Self-hosted · No telemetry · Passkey protected
         </div>
       </section>
 
@@ -328,7 +328,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onClick={onCycleTheme}
             title={`Theme: ${themeMode}`}
             aria-label={`Switch theme, currently ${themeMode}`}
-            className="self-end sm:absolute sm:top-5 sm:right-5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+            className="self-end sm:absolute sm:top-5 sm:right-5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
           >
             <ThemeIcon className="w-3.5 h-3.5" />
             <span className="capitalize">{themeMode}</span>
@@ -339,7 +339,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {dataMode === "sample" && (
             <div
               role="status"
-              className="p-3 rounded-[6px] border border-[var(--cv-gold)]/60 bg-[var(--cv-gold-soft)] text-[12.5px] leading-relaxed"
+              className="p-3 rounded-[2px] border border-[var(--cv-gold)]/60 bg-[var(--cv-gold-soft)] text-[12.5px] leading-relaxed"
             >
               <strong>Sample data is active.</strong> Sign in to explore the made-up sample
               portfolio or leave sample data from the banner inside the app.
@@ -348,7 +348,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {webauthnError && (
             <div
               role="alert"
-              className="p-3.5 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12.5px] leading-relaxed font-medium"
+              className="p-3.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12.5px] leading-relaxed font-medium"
             >
               {webauthnError}
             </div>
@@ -365,7 +365,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </p>
 
               <div className="space-y-2">
-                <div className="font-mono-code text-[15px] p-3.5 rounded-[8px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-center tracking-wider select-all break-all">
+                <div className="font-mono-code text-[15px] p-3.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-center tracking-wider select-all break-all">
                   {issuedRecoveryKey}
                 </div>
                 <button
@@ -376,7 +376,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setTimeout(() => setCopiedRecovery(false), 1800);
                     })
                   }
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
                 >
                   {copiedRecovery ? (
                     <>
@@ -392,7 +392,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </button>
               </div>
 
-              <label className="flex items-start gap-2.5 p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] cursor-pointer">
+              <label className="flex items-start gap-2.5 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={recoveryConfirmed}
@@ -406,7 +406,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 type="button"
                 disabled={!recoveryConfirmed}
                 onClick={onAuthenticated}
-                className="w-full py-2.5 px-4 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-45 transition-colors"
+                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-45 transition-colors"
               >
                 Continue to Ledger Workbench
               </button>
@@ -424,7 +424,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 type="button"
                 disabled={busy || Boolean(webauthnError)}
                 onClick={handlePasskeyLogin}
-                className="w-full py-2.5 px-4 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
               >
                 <KeyRound className="w-4 h-4" />
                 <span>{busy ? "Waiting for passkey…" : "Sign in with passkey"}</span>
@@ -465,7 +465,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={recoveryKey}
                   onChange={(e) => setRecoveryKey(e.target.value)}
                   placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"
-                  className="mt-1.5 w-full px-3 py-2 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                  className="mt-1.5 w-full px-3 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                   required
                 />
               </label>
@@ -473,7 +473,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] transition-colors"
+                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] transition-colors"
               >
                 {busy ? "Verifying…" : "Verify recovery key"}
               </button>
@@ -515,11 +515,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cv-ink-muted)]">
                       Step 1 · Generate token
                     </span>
-                    <div className="inline-flex rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] p-0.5 text-[11px]">
+                    <div className="inline-flex rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] p-0.5 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setCliTab("local")}
-                        className={`px-2 py-0.5 rounded-[3px] ${
+                        className={`px-2 py-0.5 rounded-[2px] ${
                           cliTab === "local"
                             ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                             : "text-[var(--cv-ink-muted)]"
@@ -530,7 +530,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => setCliTab("docker")}
-                        className={`px-2 py-0.5 rounded-[3px] ${
+                        className={`px-2 py-0.5 rounded-[2px] ${
                           cliTab === "docker"
                             ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                             : "text-[var(--cv-ink-muted)]"
@@ -540,7 +540,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]">
                     <code className="font-mono-code text-[11.5px] text-[var(--cv-ink)] truncate">
                       {cliCommand}
                     </code>
@@ -553,7 +553,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           setTimeout(() => setCopiedCli(false), 1600);
                         })
                       }
-                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold hover:border-[var(--cv-accent)]"
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold hover:border-[var(--cv-accent)]"
                     >
                       {copiedCli ? (
                         <Check className="w-3 h-3 text-[var(--cv-gain)]" />
@@ -576,7 +576,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     value={bootstrapToken}
                     onChange={(e) => setBootstrapToken(e.target.value)}
                     placeholder="Paste token from terminal…"
-                    className="mt-1.5 w-full px-3 py-2 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
+                    className="mt-1.5 w-full px-3 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                     required
                   />
                 </label>
@@ -585,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="submit"
                 disabled={busy || Boolean(webauthnError)}
-                className="w-full py-2.5 px-4 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-60 transition-colors"
+                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-60 transition-colors"
               >
                 {busy ? "Creating passkey…" : "Register passkey"}
               </button>
@@ -611,7 +611,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-[6px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
+              className="p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
             >
               {error}
             </div>

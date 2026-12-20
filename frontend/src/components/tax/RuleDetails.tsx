@@ -26,7 +26,7 @@ export const SaleExpandButton: React.FC<{
       aria-controls={`sale-details-${rowKey}`}
       aria-label={`${open ? "Hide" : "Show"} rules, cost source and assumptions for ${instrumentName} sold ${sellDate}`}
       onClick={() => toggle(rowKey)}
-      className="p-0.5 rounded-[4px] border border-transparent hover:border-[var(--cv-accent)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
+      className="p-0.5 rounded-[2px] border border-transparent hover:border-[var(--cv-accent)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
     >
       {open ? (
         <ChevronDown className="w-3.5 h-3.5" aria-hidden />
@@ -77,7 +77,7 @@ export const RuleDetails: React.FC<{
         )}
       </div>
       {unsupported && (
-        <div className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-ink)]">
+        <div className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-ink)]">
           <strong>Unsupported{lowerOrUpper(upperLimit)}:</strong>{" "}
           {unsupportedNote || "The app does not compute this rule."}
         </div>
@@ -102,12 +102,12 @@ export const RuleDetails: React.FC<{
               <li key={rule.id} className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {rule.section_label && (
-                    <span className="font-mono-code text-[11px] px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
+                    <span className="font-mono-code text-[11px] px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
                       {rule.section_label}
                     </span>
                   )}
                   <span
-                    className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border whitespace-nowrap ${evidencePillClass(
+                    className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border whitespace-nowrap ${evidencePillClass(
                       rule.evidence,
                       rule.unsupported
                     )}`}

@@ -20,7 +20,7 @@ export const HoldingDetailLots: React.FC<{
               <h4 className="font-semibold text-[13px]">Open FIFO lots ({detail.lots.length})</h4>
             </div>
 
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table cv-ledger-table-compact">
                 <thead>
                   <tr>
@@ -86,7 +86,7 @@ export const HoldingDetailLots: React.FC<{
                         <div className="flex flex-wrap items-center gap-1">
                           {l.term_status ? (
                             <span
-                              className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[3px] ${
+                              className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] ${
                                 l.term_status === "LTCG"
                                   ? "bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
                                   : "bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"

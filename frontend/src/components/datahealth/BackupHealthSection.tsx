@@ -29,14 +29,14 @@ export const BackupHealthSection: React.FC<BackupHealthSectionProps> = ({
   return (
     <section className="cv-card p-4 sm:p-5 space-y-3">
       <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">Last good backup</h2>
-      <div className="rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] px-2.5 py-2 text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
+      <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] px-2.5 py-2 text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
         Daily, monthly and second-folder copies are database copies only: they leave out the master
         key (saved CAS passwords), <span className="font-mono-code">config.toml</span> and the raw
         statements. Use an encrypted full backup in Settings to include them.
       </div>
       {backup.last_good_date ? (
         <div
-          className={`rounded-[8px] border p-3.5 space-y-1 ${
+          className={`rounded-[2px] border p-3.5 space-y-1 ${
             backup.stale
               ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60"
               : "border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]"
@@ -47,7 +47,7 @@ export const BackupHealthSection: React.FC<BackupHealthSectionProps> = ({
               {formatDayMonth(backup.last_good_date)}
             </div>
             {backup.stale && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
                 <AlertTriangle className="w-3 h-3" />
                 <span>Old</span>
               </span>
@@ -64,23 +64,23 @@ export const BackupHealthSection: React.FC<BackupHealthSectionProps> = ({
           </div>
         </div>
       ) : (
-        <div className="rounded-[8px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60 p-3.5 space-y-2 text-[12px] text-[var(--cv-ink)]">
+        <div className="rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60 p-3.5 space-y-2 text-[12px] text-[var(--cv-ink)]">
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-3.5 h-3.5 text-[var(--cv-warning)] shrink-0 mt-0.5" />
-            <span>No good backup yet. Run one in Settings so the database can be restored.</span>
+            <span>No backup yet.</span>
           </div>
           <LinkButton path={backupLink} label="Open backup settings" onNavigate={onNavigate} />
         </div>
       )}
       {damaged.length > 0 && (
-        <div className="rounded-[8px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-3 py-2 text-[11.5px] text-[var(--cv-error)] leading-relaxed break-words">
+        <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-3 py-2 text-[11.5px] text-[var(--cv-error)] leading-relaxed break-words">
           <span className="font-semibold">Damaged backup files skipped: </span>
           {damaged.map((f) => f.name).join(", ")}
         </div>
       )}
       {second && second.status !== "not_configured" && second.configured_path && (
         <div
-          className={`rounded-[8px] border p-3.5 space-y-1 ${
+          className={`rounded-[2px] border p-3.5 space-y-1 ${
             second.status === "failed" || second.status === "unavailable"
               ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60"
               : "border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]"
@@ -106,8 +106,7 @@ export const BackupHealthSection: React.FC<BackupHealthSectionProps> = ({
           )}
           {second.same_device && (
             <div className="text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
-              This folder is on the same disk/drive as the data folder, so one disk failure would
-              lose both copies.
+              Same disk as the data folder. One disk failure loses both copies.
             </div>
           )}
           {second.error && (
@@ -136,7 +135,7 @@ export const BackupHealthSection: React.FC<BackupHealthSectionProps> = ({
             )}
           </div>
           {backup.last_error && (
-            <div className="rounded-[6px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-error)] break-words leading-relaxed">
+            <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-error)] break-words leading-relaxed">
               {maskText(backup.last_error, privacy)}
             </div>
           )}

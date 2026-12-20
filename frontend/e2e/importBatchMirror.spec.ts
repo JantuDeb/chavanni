@@ -26,7 +26,7 @@ test.afterAll(async () => {
 async function openInbox(page: Page): Promise<void> {
   await signInWithCreateSession(server, page.context());
   await page.goto(`${server.url}/inbox`);
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
 }
 
 test("a broker and demat file in one batch re-reads the later file and waits for Commit again", async ({
@@ -93,7 +93,7 @@ test("a broker and demat file in one batch re-reads the later file and waits for
 
   await page
     .getByRole("navigation", { name: "Primary" })
-    .getByRole("button", { name: "Inbox & Sync" })
+    .getByRole("button", { name: "Imports" })
     .click();
   await page.getByRole("button", { name: /Import history/ }).click();
   await expect(page.getByRole("row", { name: /a_zerodha_sep\.csv/ })).toContainText("committed");

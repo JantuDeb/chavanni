@@ -74,7 +74,7 @@ export const HoldingDetailTransactions: React.FC<{
             {mutErr && (
               <div
                 role="alert"
-                className="p-2 rounded-[5px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
+                className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
               >
                 {mutErr}
               </div>
@@ -119,7 +119,7 @@ export const HoldingDetailTransactions: React.FC<{
             />
 
 
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-auto max-h-[300px]" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-auto max-h-[300px]" tabIndex={0}>
               <table className="cv-ledger-table cv-ledger-table-compact cv-transactions-table w-full text-[10.5px] sm:text-[12px]">
                 <thead>
                   <tr>
@@ -264,14 +264,14 @@ export const HoldingDetailTransactions: React.FC<{
                                     setMutBusy(false);
                                   }
                                 }}
-                                className="px-2 py-1 rounded-[4px] bg-[var(--cv-error)] text-white font-semibold"
+                                className="px-2 py-1 rounded-[2px] bg-[var(--cv-error)] text-white font-semibold"
                               >
                                 Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteEvId(null)}
-                                className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                                className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                               >
                                 Cancel
                               </button>

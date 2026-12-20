@@ -70,7 +70,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         onSyncAll={onSyncAll}
       />
       <OverviewFreshness data={data} onNavigate={onNavigate} />
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_296px] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_264px] gap-7 items-start">
         <div className="space-y-5 min-w-0">
           <OverviewPerformanceChart
             series={data.twr_series}

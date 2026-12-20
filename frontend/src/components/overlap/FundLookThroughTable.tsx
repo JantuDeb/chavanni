@@ -54,7 +54,7 @@ export const FundLookThroughTable: React.FC<{ data: LookThroughResponse; privacy
         cell: ({ row }) => (
           <div className="space-y-0.5">
             <span
-              className={`inline-flex px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-semibold ${statusClass(
+              className={`inline-flex px-1.5 py-0.5 rounded-[2px] border text-[10.5px] font-semibold ${statusClass(
                 row.original.status
               )}`}
             >

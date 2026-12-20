@@ -72,7 +72,7 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
           Chavanni writes a small marker with this installation&apos;s id once, so a drive that is
           not mounted is never silently replaced by a folder on the same disk. A missing marker is
           always a failure; to mark a new drive, save this setting again and confirm. The local
-          backup still succeeds if this folder is unavailable, full or read-only, and Data Health
+          backup still succeeds if this folder is unavailable, full or read-only, and Quality
           shows the warning and the last good copy here.
         </p>
       </div>
@@ -87,7 +87,7 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
               setNeedsConfirm(false);
             }}
             placeholder="/media/you/backup-drive/chavanni"
-            className="w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
+            className="w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -95,7 +95,7 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
             type="button"
             disabled={busy || draft.trim() === saved}
             onClick={() => save(draft, false)}
-            className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
+            className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
           >
             Save folder
           </button>
@@ -104,7 +104,7 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
               type="button"
               disabled={busy}
               onClick={() => save(draft, true)}
-              className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-accent)]"
+              className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-accent)]"
             >
               Use this folder for this installation
             </button>
@@ -114,7 +114,7 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
               type="button"
               disabled={busy}
               onClick={() => save("")}
-              className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
+              className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
             >
               Clear
             </button>
@@ -122,23 +122,23 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
         </div>
       </div>
       {message && (
-        <div className="rounded-[6px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
+        <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-[6px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
+        <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
           {error}
         </div>
       )}
       {warning && (
-        <div className="rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[12px] text-[var(--cv-warning)] break-words">
+        <div className="rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[12px] text-[var(--cv-warning)] break-words">
           {warning}
         </div>
       )}
       {status && status.status !== "not_configured" && (
         <div
-          className={`rounded-[8px] border p-3 space-y-1.5 ${
+          className={`rounded-[2px] border p-3 space-y-1.5 ${
             hasProblem
               ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60"
               : "border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]"
@@ -149,17 +149,17 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
               {status.configured_path}
             </span>
             {hasProblem ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
                 <AlertTriangle className="w-3 h-3" />
                 <span>{status.status === "unavailable" ? "Unavailable" : "Backup failed"}</span>
               </span>
             ) : status.status === "ok" ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
                 <CheckCircle2 className="w-3 h-3" />
                 <span>Healthy</span>
               </span>
             ) : (
-              <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+              <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
                 {status.status === "old"
                   ? "Last copy is old"
                   : status.status === "failed"
@@ -190,13 +190,12 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
             </div>
           )}
           {status.same_device && (
-            <div className="rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
-              This folder is on the same disk/drive as the data folder, so one disk failure would
-              lose both copies. A separate mounted drive is safer.
+            <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
+              Same disk as the data folder. One disk failure loses both copies. A separate mounted drive is safer.
             </div>
           )}
           {status.error && (
-            <div className="rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] break-words leading-relaxed">
+            <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] break-words leading-relaxed">
               {status.error}
             </div>
           )}

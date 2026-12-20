@@ -28,9 +28,9 @@ type PreviewResponse = components["schemas"]["CorporateActionPreviewResponse"];
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const FIELD =
-  "px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] font-mono-code text-center";
+  "px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] font-mono-code text-center";
 const TEXT_FIELD =
-  "w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]";
+  "w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]";
 
 const KIND_OPTIONS: Array<{ value: CorporateActionKind; label: string }> = [
   { value: "BONUS", label: "Bonus" },
@@ -136,7 +136,7 @@ export const PreviewTable: React.FC<{
       <div
         key={w}
         role="note"
-        className="flex gap-1.5 p-2 rounded-[5px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[12px]"
+        className="flex gap-1.5 p-2 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[12px]"
       >
         <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--cv-warning)]" aria-hidden />
         <span>{w}</span>
@@ -147,7 +147,7 @@ export const PreviewTable: React.FC<{
         {(preview.companies ?? []).map((c) => (
           <div
             key={`${c.role}-${c.name}`}
-            className="p-2 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] space-y-1"
+            className="p-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] space-y-1"
           >
             <div className="font-semibold">
               {actionKind === "ISIN_CHANGE"
@@ -180,7 +180,7 @@ export const PreviewTable: React.FC<{
       </div>
     )}
     {preview.accounts.length > 0 && (
-      <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
         <table className="cv-ledger-table cv-ledger-table-compact">
           <thead>
             <tr>
@@ -355,13 +355,13 @@ const ActionForm: React.FC<FormProps> = ({
     <form
       onSubmit={save}
       aria-label={editing ? "Edit corporate action" : "Add corporate action"}
-      className="p-3 rounded-[6px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-3 text-[12.5px]"
+      className="p-3 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-3 text-[12.5px]"
     >
       <div className="font-semibold text-[13px]">{editing ? "Edit corporate action" : "Add a corporate action"}</div>
       {saveError && (
         <div
           role="alert"
-          className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+          className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
         >
           {saveError}
         </div>
@@ -377,7 +377,7 @@ const ActionForm: React.FC<FormProps> = ({
               kind === "SPLIT" ? "5" : kind === "ISIN_CHANGE" ? "1" : "1";
             set({ kind, received, held: "1" });
           }}
-          className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+          className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
         >
           {KIND_OPTIONS.map((k) => (
             <option key={k.value} value={k.value}>
@@ -543,7 +543,7 @@ const ActionForm: React.FC<FormProps> = ({
             min={EARLIEST_ACTION_DATE}
             max={today}
             onChange={(e) => set({ exDate: e.target.value })}
-            className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+            className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
           />
         </label>
         {bonus && (
@@ -558,7 +558,7 @@ const ActionForm: React.FC<FormProps> = ({
               min={EARLIEST_ACTION_DATE}
               max={maxAllotment}
               onChange={(e) => set({ recordDate: e.target.value })}
-              className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
             />
           </label>
         )}
@@ -571,7 +571,7 @@ const ActionForm: React.FC<FormProps> = ({
               min={form.exDate || EARLIEST_ACTION_DATE}
               max={maxAllotment}
               onChange={(e) => set({ allotmentDate: e.target.value })}
-              className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
             />
           </label>
         )}
@@ -592,7 +592,7 @@ const ActionForm: React.FC<FormProps> = ({
       {previewError && (
         <div
           role="alert"
-          className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+          className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
         >
           {previewError}
         </div>
@@ -609,7 +609,7 @@ const ActionForm: React.FC<FormProps> = ({
       {previewing && !preview && <p className="text-[11.5px] text-[var(--cv-ink-muted)]">Working out the effect…</p>}
 
       {needsTick && preview && (
-        <label className="flex items-start gap-2 p-2 rounded-[5px] border border-[var(--cv-warning)]/60 text-[12px]">
+        <label className="flex items-start gap-2 p-2 rounded-[2px] border border-[var(--cv-warning)]/60 text-[12px]">
           <input
             type="checkbox"
             checked={confirmed}
@@ -626,11 +626,11 @@ const ActionForm: React.FC<FormProps> = ({
         <button
           type="submit"
           disabled={!canSave}
-          className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+          className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
         >
           {saving ? "Saving…" : editing ? "Save changes" : "Save corporate action"}
         </button>
-        <button type="button" onClick={onCancel} className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]">
+        <button type="button" onClick={onCancel} className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]">
           Cancel
         </button>
       </div>
@@ -647,7 +647,7 @@ const SavedAction: React.FC<{
 }> = ({ action, busy, wholeUnits, onEdit, onDelete }) => {
   const today = todayIst();
   return (
-    <li className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-1.5 text-[12px]">
+    <li className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-1.5 text-[12px]">
       <div className="flex items-start justify-between gap-2">
         <div className="font-semibold text-[13px]">{action.description}</div>
         <div className="flex items-center gap-1 shrink-0">
@@ -657,7 +657,7 @@ const SavedAction: React.FC<{
               disabled={busy}
               onClick={onEdit}
               aria-label={`Edit ${action.description}`}
-              className="inline-flex items-center justify-center p-1.5 min-w-6 min-h-6 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] disabled:opacity-50"
+              className="inline-flex items-center justify-center p-1.5 min-w-6 min-h-6 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] disabled:opacity-50"
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -667,7 +667,7 @@ const SavedAction: React.FC<{
             disabled={busy}
             onClick={onDelete}
             aria-label={`Delete ${action.description}`}
-            className="inline-flex items-center justify-center p-1.5 min-w-6 min-h-6 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-error)] disabled:opacity-50"
+            className="inline-flex items-center justify-center p-1.5 min-w-6 min-h-6 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-error)] disabled:opacity-50"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -755,7 +755,7 @@ const HistoryList: React.FC<{ instrumentId: number; selectedPan?: string; versio
       {[...rows]
         .sort((a, b) => (b.retired_at ?? "").localeCompare(a.retired_at ?? ""))
         .map((r) => (
-          <li key={r.id} className="p-2 rounded-[5px] border border-dashed border-[var(--cv-rule)]">
+          <li key={r.id} className="p-2 rounded-[2px] border border-dashed border-[var(--cv-rule)]">
             <span className="font-semibold">{r.status === "deleted" ? "Deleted" : "Changed"}</span>{" "}
             {r.retired_at ? formatIstDate(r.retired_at) : ""}: {r.description}, ex-date{" "}
             <span className="font-mono-code">{r.ex_date}</span>
@@ -877,7 +877,7 @@ export const CorporateActions: React.FC<CorporateActionsProps> = ({
       {(bonusCreditPrefills.length > 0 || bonusCreditNotes.length > 0) && formFor === null && (
         <div
           role="note"
-          className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] space-y-1.5"
+          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] space-y-1.5"
         >
           <div className="font-semibold text-[var(--cv-warning)]">
             Statement bonus credit
@@ -913,7 +913,7 @@ export const CorporateActions: React.FC<CorporateActionsProps> = ({
                     setPrefill(p);
                     setFormFor("new");
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[11.5px] font-semibold"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[11.5px] font-semibold"
                 >
                   Save bonus with record date
                 </button>
@@ -967,7 +967,7 @@ export const CorporateActions: React.FC<CorporateActionsProps> = ({
               <li
                 role="group"
                 aria-label="Confirm delete"
-                className="p-2.5 rounded-[6px] border border-[var(--cv-error)]/60 bg-[var(--cv-surface)] space-y-2 text-[12px]"
+                className="p-2.5 rounded-[2px] border border-[var(--cv-error)]/60 bg-[var(--cv-surface)] space-y-2 text-[12px]"
               >
                 <div className="font-semibold">Delete this {actionKindWord(a.action_kind)}?</div>
                 {deleteError && (
@@ -995,14 +995,14 @@ export const CorporateActions: React.FC<CorporateActionsProps> = ({
                     type="button"
                     onClick={() => void confirmDelete()}
                     disabled={deleteBusy || deletePreview === null}
-                    className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-error)] text-[var(--cv-error-ink)] font-semibold disabled:opacity-50"
+                    className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-error)] text-[var(--cv-error-ink)] font-semibold disabled:opacity-50"
                   >
                     {deleteBusy ? "Deleting…" : "Delete"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeleting(null)}
-                    className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
+                    className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                   >
                     Keep it
                   </button>

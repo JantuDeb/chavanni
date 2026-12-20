@@ -665,7 +665,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadAuth()}
-              className="inline-flex items-center justify-center px-4 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+              className="inline-flex items-center justify-center px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
             >
               Try again
             </button>
@@ -900,7 +900,7 @@ export const App: React.FC = () => {
       {bannerError && (
         <div
           role="alert"
-          className="mb-4 p-3 rounded-[8px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
+          className="mb-4 p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
         >
           {bannerError}
         </div>
@@ -922,7 +922,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void refreshData()}
-                  className="inline-flex items-center justify-center px-4 py-2 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
+                  className="inline-flex items-center justify-center px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
                 >
                   Try again
                 </button>
@@ -935,7 +935,7 @@ export const App: React.FC = () => {
           {tabError && (
             <div
               role="alert"
-              className="mb-4 p-3 rounded-[8px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px] flex flex-wrap items-center justify-between gap-3"
+              className="mb-4 p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px] flex flex-wrap items-center justify-between gap-3"
             >
               <div>
                 <div className="font-semibold">
@@ -952,7 +952,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void refreshData()}
-                className="inline-flex items-center justify-center px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
+                className="inline-flex items-center justify-center px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
               >
                 Try again
               </button>

@@ -102,13 +102,13 @@ test("import preview and commit update Holdings and Overview without reloading",
   // Load Holdings before the import so the test notices a missing refresh after commit.
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   await expectHoldingRow(page, HOLDING.initialUnits);
-  await primaryNav(page).getByRole("button", { name: "Overview" }).click();
+  await primaryNav(page).getByRole("button", { name: "Summary" }).click();
   await expect(metricCard(page, "Invested Capital")).toContainText(
     inr(holdingCost(HOLDING.initialUnits))
   );
 
-  await primaryNav(page).getByRole("button", { name: "Inbox & Sync" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { __chavanniSamePage?: string }).__chavanniSamePage = "kept";
   });
@@ -123,7 +123,7 @@ test("import preview and commit update Holdings and Overview without reloading",
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   await expectHoldingRow(page, newUnits);
 
-  await primaryNav(page).getByRole("button", { name: "Overview" }).click();
+  await primaryNav(page).getByRole("button", { name: "Summary" }).click();
   await expectOverview(page, newUnits);
   expect(
     await page.evaluate(
@@ -143,8 +143,8 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   let holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Inbox & Sync" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   await uploadCsv(page, "chavanni-e2e-add.csv", ADD_BUY_CSV);
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
@@ -152,7 +152,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   const newUnits = HOLDING.initialUnits + HOLDING.addUnits;
   await expect(holdingRow).toContainText(unitsLabel(newUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Inbox & Sync" }).click();
+  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
   await page.getByRole("button", { name: /Import history/ }).click();
   const importRow = page.getByRole("row", { name: /chavanni-e2e-add\.csv/ });
   await expect(importRow).toContainText("committed");
@@ -176,8 +176,8 @@ test("a skipped conflict is remembered and shown as skipped before", async ({
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Inbox & Sync" }).click();
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
 
   const header = "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees";
   const conflictRow = `${HOLDING.account},${HOLDING.pan},equity,,${HOLDING.ticker},${HOLDING.name},BUY,${HOLDING.buyDate},${HOLDING.initialUnits},105.00,${(
@@ -218,7 +218,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Inbox & Sync" }).click();
+  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
 
   const name = "read-again.csv";
   const csv = [
@@ -274,9 +274,9 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   const nav = primaryNav(page);
-  await nav.getByRole("button", { name: "Inbox & Sync" }).focus();
+  await nav.getByRole("button", { name: "Imports" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
 
   const name = "mapped-e2e.csv";
   const csv = [
@@ -358,7 +358,7 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await expect(page.getByRole("row", { name: /2026-06-07/ })).toBeVisible();
 
   // Undo the mapped import from Import history, by keyboard.
-  await nav.getByRole("button", { name: "Inbox & Sync" }).focus();
+  await nav.getByRole("button", { name: "Imports" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /Import history/ }).focus();
   await page.keyboard.press("Enter");
@@ -614,7 +614,7 @@ test("loads pages and ECharts only when needed", async ({ page, appServer }) => 
   const echartsResponse = page.waitForResponse(
     (res) => res.url().includes("/assets/echarts-") && res.status() === 200
   );
-  await primaryNav(page).getByRole("button", { name: "Overview" }).click();
+  await primaryNav(page).getByRole("button", { name: "Summary" }).click();
   await echartsResponse;
   await expect(page.getByText("Invested Capital")).toBeVisible();
   expect(requested.some((path) => path.includes("/OverviewPage-"))).toBe(true);
@@ -628,13 +628,13 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
   const nav = primaryNav(page);
   const pages: Array<[string, string]> = [
     ["Holdings", "Positions ("],
-    ["Data Health", "Data Health"],
-    ["Inbox & Sync", "Inbox & Sync"],
-    ["Tax & Income", "Tax & Schedule 112A"],
+    ["Quality", "Quality"],
+    ["Imports", "Imports"],
+    ["Tax", "Tax & Schedule 112A"],
     ["Reconcile", "Reconcile statements vs computed ledger"],
-    ["Overlap & Risk", "Look-through, Overlap & Plan Audit"],
+    ["Look-through", "Look-through"],
     ["Settings", "Family & PANs"],
-    ["Overview", "Invested Capital"],
+    ["Summary", "Invested Capital"],
   ];
   for (const [button, text] of pages) {
     await nav.getByRole("button", { name: button }).click();

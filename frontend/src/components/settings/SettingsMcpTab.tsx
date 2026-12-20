@@ -67,7 +67,7 @@ export const SettingsMcpTab: React.FC<{
               <div>
                 <h2 className="text-[16px] font-semibold flex flex-wrap items-center gap-2">
                   <span>Connect AI assistants (read-only)</span>
-                  <span className="px-2 py-0.5 text-[11px] rounded-[4px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]">
+                  <span className="px-2 py-0.5 text-[11px] rounded-[2px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]">
                     Read-only access enforced
                   </span>
                 </h2>
@@ -135,7 +135,7 @@ export const SettingsMcpTab: React.FC<{
                 value={tokenLabel}
                 onChange={(e) => setTokenLabel(e.target.value)}
                 placeholder="Client name (e.g. Laptop Claude Code)"
-                className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                className="flex-1 min-w-[220px] px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
               />
               <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--cv-ink-muted)]">
                 <span>Expires</span>
@@ -143,7 +143,7 @@ export const SettingsMcpTab: React.FC<{
                   value={tokenExpiry}
                   onChange={(e) => setTokenExpiry(e.target.value)}
                   aria-label="Token expiry"
-                  className="px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px] text-[var(--cv-ink)]"
+                  className="px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px] text-[var(--cv-ink)]"
                 >
                   <option value="30">in 30 days</option>
                   <option value="90">in 90 days</option>
@@ -153,7 +153,7 @@ export const SettingsMcpTab: React.FC<{
               </label>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create token</span>
@@ -198,7 +198,7 @@ export const SettingsMcpTab: React.FC<{
             </fieldset>
 
             {createdToken && (
-              <div className="p-3.5 rounded-[6px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] space-y-2">
+              <div className="p-3.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--cv-gain)]">
                   <span className="flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4" />
@@ -207,7 +207,7 @@ export const SettingsMcpTab: React.FC<{
                   <button
                     type="button"
                     onClick={() => copyText("tok", createdToken.token)}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[4px] border border-[var(--cv-gain)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)]"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)]"
                   >
                     {copiedKey === "tok" ? (
                       <Check className="w-3 h-3 text-[var(--cv-gain)]" aria-hidden="true" />
@@ -222,7 +222,7 @@ export const SettingsMcpTab: React.FC<{
                     Couldn&apos;t copy automatically — select the token and copy it by hand.
                   </p>
                 )}
-                <div className="font-mono-code text-[13px] p-2.5 rounded-[5px] bg-[var(--cv-surface-raised)] border border-[var(--cv-rule)] select-all break-all">
+                <div className="font-mono-code text-[13px] p-2.5 rounded-[2px] bg-[var(--cv-surface-raised)] border border-[var(--cv-rule)] select-all break-all">
                   {createdToken.token}
                 </div>
                 <div className="text-[12px] text-[var(--cv-ink-muted)]">
@@ -236,7 +236,7 @@ export const SettingsMcpTab: React.FC<{
               </div>
             )}
 
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -303,14 +303,14 @@ export const SettingsMcpTab: React.FC<{
                                       );
                                     }
                                   }}
-                                  className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold"
+                                  className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                                 >
                                   Revoke
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmRevokeId(null)}
-                                  className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                                  className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                                 >
                                   Cancel
                                 </button>

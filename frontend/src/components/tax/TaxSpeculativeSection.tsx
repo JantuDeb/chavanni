@@ -24,7 +24,7 @@ export const TaxSpeculativeSection: React.FC<{
                   : ""}
                 )
               </span>
-              <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
+              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
                 Not verified
               </span>
               <InfoTip term="INTRADAY_SPECULATIVE" />
@@ -113,7 +113,7 @@ export const TaxSpeculativeSection: React.FC<{
                             aria-controls={`spec-details-${specKey}`}
                             aria-label={`${open ? "Hide" : "Show"} tax rules, cost source and assumptions for ${r.instrument_name} on ${r.sell_date}`}
                             onClick={() => setExpandedSpecKey(open ? null : specKey)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[11px] font-semibold"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[11px] font-semibold"
                           >
                             {open ? <ChevronDown className="w-3 h-3" aria-hidden /> : <ChevronRight className="w-3 h-3" aria-hidden />}
                             Rules

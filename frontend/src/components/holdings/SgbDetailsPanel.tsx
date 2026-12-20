@@ -36,11 +36,11 @@ export const SgbDetailsPanel: React.FC<{
     </div>
   );
   return (
-    <div className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2 text-[12px]">
+    <div className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2 text-[12px]">
       <div className="flex items-center justify-between gap-2">
         <h4 className="font-semibold text-[13px]">SGB details</h4>
         <span
-          className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border ${
+          className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border ${
             details.from_builtin_table
               ? "border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
               : "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-ink-muted)]"
@@ -120,7 +120,7 @@ export const SgbDetailsPanel: React.FC<{
                 type="date"
                 value={issueDate}
                 onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
             </label>
             <label className="space-y-0.5">
@@ -129,7 +129,7 @@ export const SgbDetailsPanel: React.FC<{
                 type="date"
                 value={maturityDate}
                 onChange={(e) => setMaturityDate(e.target.value)}
-                className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
             </label>
             <label className="space-y-0.5">
@@ -141,7 +141,7 @@ export const SgbDetailsPanel: React.FC<{
                 inputMode="decimal"
                 value={faceValue}
                 onChange={(e) => setFaceValue(e.target.value)}
-                className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
             </label>
             <label className="space-y-0.5">
@@ -151,14 +151,14 @@ export const SgbDetailsPanel: React.FC<{
                 inputMode="decimal"
                 value={couponPct}
                 onChange={(e) => setCouponPct(e.target.value)}
-                className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
             </label>
           </div>
           {err && (
             <div
               role="alert"
-              className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+              className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
             >
               {err}
             </div>
@@ -166,7 +166,7 @@ export const SgbDetailsPanel: React.FC<{
           <button
             type="submit"
             disabled={busy}
-            className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+            className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
           >
             {busy ? "Saving…" : "Save SGB details"}
           </button>

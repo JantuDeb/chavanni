@@ -42,7 +42,7 @@ export const HoldingDetailSummary: React.FC<{
   ownerByAccount = new Map(),
 }) => (
   <>
-          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-[8px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
+          <div className="grid grid-cols-2 gap-3 p-3.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]">
             <div className="space-y-0.5 min-w-0">
               <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
                 Market value
@@ -129,7 +129,7 @@ export const HoldingDetailSummary: React.FC<{
           {detail.holding.quality_note && (
             <div
               role="note"
-              className="p-2.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[12px] text-[var(--cv-ink-muted)] leading-snug"
+              className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[12px] text-[var(--cv-ink-muted)] leading-snug"
             >
               {detail.holding.quality_note}
             </div>
@@ -148,7 +148,7 @@ export const HoldingDetailSummary: React.FC<{
           {Number(detail.holding.bonus_stripping_adjustment ?? "0") > 0 && (
             <div
               role="note"
-              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
+              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
             >
               <div className="font-semibold text-[var(--cv-warning)]">
                 Bonus-stripping adjustment{" "}
@@ -174,7 +174,7 @@ export const HoldingDetailSummary: React.FC<{
           {detail.pending_bonus.length > 0 && (
             <div
               role="note"
-              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
+              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
             >
               <div className="font-semibold text-[var(--cv-warning)]">
                 {detail.holding.pending_bonus_note || "Bonus shares not credited yet"}
@@ -209,7 +209,7 @@ export const HoldingDetailSummary: React.FC<{
           {unmatchedSales.length > 0 && (
             <div
               role="note"
-              className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
+              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-ink)] space-y-1"
             >
               <div className="font-semibold text-[var(--cv-warning)] flex flex-wrap items-center gap-2">
                 <span>
@@ -237,7 +237,7 @@ export const HoldingDetailSummary: React.FC<{
           <button
             type="button"
             onClick={() => onQuickAddTransaction(detail.holding)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[6px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[12px] font-semibold hover:bg-[var(--cv-accent)] hover:text-[var(--cv-accent-ink)] transition-colors"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[12px] font-semibold hover:bg-[var(--cv-accent)] hover:text-[var(--cv-accent-ink)] transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Record transaction for this holding</span>

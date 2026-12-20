@@ -17,7 +17,7 @@ export const InboxStaleBanner: React.FC<{
   return (
         <div
           role="status"
-          className="p-3.5 rounded-[8px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-2"
+          className="p-3.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-2"
         >
           <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cv-warning)]">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -62,7 +62,7 @@ export const InboxStaleBanner: React.FC<{
                           setRunningJob(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)] disabled:opacity-50"
                     >
                       <Play className="w-3 h-3" />
                       <span>{runningJob === chip.source_kind ? "Syncing…" : "Sync now"}</span>

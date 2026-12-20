@@ -38,7 +38,7 @@ async function waitForPageReady(page: Page, path: string): Promise<void> {
     await expect(page.getByRole("button", { name: /Open lots \(\d+\)/ })).toBeVisible();
   } else if (path === "/overlap") {
     await expect(
-      page.getByRole("heading", { name: "Look-through, Overlap & Plan Audit" })
+      page.getByRole("heading", { name: "Look-through", exact: true })
     ).toBeVisible();
     await expect(page.getByText("Look-through coverage", { exact: true })).toBeVisible();
     await expect(page.getByText("Covered Value", { exact: true })).toBeVisible();
@@ -162,7 +162,7 @@ test("Commit is inactive while typing a PAN re-previews, then commits on a click
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   let previewCalls = 0;
   await page.route("**/api/imports/preview", async (route) => {
     previewCalls += 1;
@@ -219,7 +219,7 @@ test("Uncovered holdings fit at 390 px as cards, with the reason readable", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "/overlap");
   await expect(
-    page.getByRole("heading", { name: "Look-through, Overlap & Plan Audit" })
+    page.getByRole("heading", { name: "Look-through", exact: true })
   ).toBeVisible();
   const section = page.locator("section").filter({ hasText: /Uncovered holdings \(/ }).first();
   await expect(section).toBeVisible();

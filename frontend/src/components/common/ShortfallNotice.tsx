@@ -24,7 +24,7 @@ export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
 }) => (
   <div
     role="alert"
-    className="p-2.5 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
+    className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
   >
     <div className="font-semibold text-[var(--cv-warning)]">
       {message || "This would leave sales with no matching purchase on record."}
@@ -43,7 +43,7 @@ export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
         type="button"
         disabled={busy}
         onClick={onConfirm}
-        className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
+        className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
       >
         {busy ? "Saving…" : confirmLabel}
       </button>
@@ -51,7 +51,7 @@ export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
         type="button"
         disabled={busy}
         onClick={onCancel}
-        className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+        className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
       >
         Cancel
       </button>

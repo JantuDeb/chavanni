@@ -17,7 +17,7 @@ export const SettingsMcpConfig: React.FC<{
                 <button
                   type="button"
                   onClick={() => copyText("http_cfg", httpConfigSnippet)}
-                  className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
+                  className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
                 >
                   {copiedKey === "http_cfg" ? (
                     <Check className="w-3 h-3 text-[var(--cv-gain)]" aria-hidden="true" />
@@ -43,7 +43,7 @@ export const SettingsMcpConfig: React.FC<{
                 <button
                   type="button"
                   onClick={() => copyText("stdio_cfg", stdioConfigSnippet)}
-                  className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
+                  className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
                 >
                   {copiedKey === "stdio_cfg" ? (
                     <Check className="w-3 h-3 text-[var(--cv-gain)]" aria-hidden="true" />

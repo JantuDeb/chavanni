@@ -82,23 +82,23 @@ const NAV_GROUPS: Array<{
   {
     title: "Portfolio",
     items: [
-      { id: "overview", label: "Overview", shortLabel: "Overview", icon: LayoutDashboard },
+      { id: "overview", label: "Summary", shortLabel: "Summary", icon: LayoutDashboard },
       { id: "holdings", label: "Holdings", shortLabel: "Holdings", icon: Layers },
-      { id: "health", label: "Data Health", shortLabel: "Health", icon: Activity },
-      { id: "overlap", label: "Overlap & Risk", shortLabel: "Overlap", icon: PieChart },
+      { id: "health", label: "Quality", shortLabel: "Quality", icon: Activity },
+      { id: "overlap", label: "Look-through", shortLabel: "Look", icon: PieChart },
     ],
   },
   {
     title: "Operations",
     items: [
-      { id: "inbox", label: "Inbox & Sync", shortLabel: "Inbox", icon: Inbox },
+      { id: "inbox", label: "Imports", shortLabel: "Imports", icon: Inbox },
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
     ],
   },
   {
     title: "Tax & System",
     items: [
-      { id: "tax", label: "Tax & Income", shortLabel: "Tax", icon: FileSpreadsheet },
+      { id: "tax", label: "Tax", shortLabel: "Tax", icon: FileSpreadsheet },
       { id: "settings", label: "Settings", shortLabel: "Settings", icon: Settings },
     ],
   },
@@ -178,78 +178,85 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="min-h-screen flex bg-[var(--cv-surface)] text-[var(--cv-ink)]">
-      {/* Desktop & Tablet Left Rail: 216px >=1280px, 60px 768..1279px */}
-      <aside aria-label="Left navigation rail" className="hidden md:flex md:flex-col md:w-[60px] xl:w-[216px] shrink-0 border-r border-[var(--cv-rule)] bg-[var(--cv-rail)] sticky top-0 h-screen">
+      {/* Desktop & Tablet Left Rail: contents spine at xl, 60px at md */}
+      <aside aria-label="Left navigation rail" className="hidden md:flex md:flex-col md:w-[60px] xl:w-[188px] shrink-0 border-r border-[var(--cv-rule)] bg-[var(--cv-rail)] sticky top-0 h-screen">
         <div className="h-[52px] px-3.5 flex items-center gap-2.5 border-b border-[var(--cv-rule)]">
-          <BrandMark size={28} />
+          <BrandMark size={30} />
           <div className="hidden xl:block min-w-0">
-            <div className="font-semibold text-[15px] leading-none tracking-tight text-[var(--cv-ink)]">
+            <div className="font-serif-display text-[20px] font-semibold leading-none tracking-tight text-[var(--cv-ink)]">
               Chavanni
             </div>
-            <div className="text-[9px] uppercase tracking-[0.12em] font-semibold text-[var(--cv-ink-muted)] mt-1">
-              Wealth Ledger
+            <div className="text-[7px] uppercase tracking-[0.18em] font-semibold text-[var(--cv-ink-muted)] mt-1.5 font-mono-code">
+              Wealth passbook
             </div>
           </div>
         </div>
 
-        <nav className="flex-1 py-3 px-2 space-y-4 overflow-y-auto" aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-0.5">
-              <div className="hidden xl:block px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--cv-ink-muted)]">
-                {group.title}
-              </div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                const badge = badges[item.id];
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={
-                      badge && badge.count > 0
-                        ? `${item.label} — ${badge.count} item${badge.count === 1 ? "" : "s"} need attention`
-                        : item.label
-                    }
-                    onClick={() => onSelectTab(item.id)}
-                    className={`relative w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] text-[13px] transition-colors ${
-                      active
-                        ? "bg-[var(--cv-surface-raised)] text-[var(--cv-accent)] font-semibold shadow-[var(--cv-shadow-card)]"
-                        : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:bg-[var(--cv-surface-sunken)]"
-                    }`}
-                  >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--cv-accent)]"
-                      />
-                    )}
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="hidden xl:inline truncate">{item.label}</span>
-                      <span className="sr-only xl:hidden">{item.label}</span>
+        <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto" aria-label="Primary">
+          {FLAT_NAV.map((item, index) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            const badge = badges[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={
+                  badge && badge.count > 0
+                    ? `${item.label} — ${badge.count} item${badge.count === 1 ? "" : "s"} need attention`
+                    : item.label
+                }
+                onClick={() => onSelectTab(item.id)}
+                className={`relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-[13px] transition-colors ${
+                  active
+                    ? "text-[var(--cv-ink)] font-semibold"
+                    : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-[var(--cv-accent)]"
+                  />
+                )}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="hidden xl:inline font-mono-code text-[9px] text-[var(--cv-ink-muted)] w-4 shrink-0" aria-hidden="true">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <Icon className="w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
+                  <span className="hidden xl:inline truncate font-serif-display text-[14px]">
+                    {item.label}
+                  </span>
+                  <span className="sr-only xl:hidden">{item.label}</span>
+                </span>
+                {badge && badge.count > 0 && (
+                  <>
+                    <span
+                      className={`hidden xl:inline font-mono-code text-[10px] shrink-0 ${
+                        badge.tone === "warning"
+                          ? "text-[var(--cv-warning)]"
+                          : "text-[var(--cv-accent)]"
+                      }`}
+                    >
+                      {badge.count > 99 ? "99+" : badge.count}
                     </span>
-                    {badge && badge.count > 0 && (
-                      <>
-                        <span
-                          className={`absolute top-0.5 right-0.5 xl:static inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-semibold ${
-                            badge.tone === "warning"
-                              ? "bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] border border-[var(--cv-warning)]/40"
-                              : "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)]"
-                          }`}
-                        >
-                          {badge.count > 99 ? "99+" : badge.count}
-                        </span>
-                        <span className="sr-only">
-                          {" "}item{badge.count === 1 ? "" : "s"} need attention
-                        </span>
-                      </>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+                    <span
+                      className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-[2px] text-[9px] font-semibold ${
+                        badge.tone === "warning"
+                          ? "bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
+                          : "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)]"
+                      }`}
+                    >
+                      {badge.count > 99 ? "99+" : badge.count}
+                    </span>
+                    <span className="sr-only">
+                      {" "}item{badge.count === 1 ? "" : "s"} need attention
+                    </span>
+                  </>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="p-2.5 border-t border-[var(--cv-rule)] space-y-1.5 hidden xl:block">
@@ -257,7 +264,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={onOpenCommandPalette}
-              className="flex-1 flex items-center justify-between px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
+              className="flex-1 flex items-center justify-between px-2 py-1 border border-[var(--cv-rule)] bg-transparent text-[11px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Search className="w-3 h-3" />
@@ -270,14 +277,13 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onOpenShortcuts}
               title="Keyboard shortcuts (?)"
               aria-label="Keyboard shortcuts"
-              className="p-1.5 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              className="p-1.5 border border-[var(--cv-rule)] bg-transparent text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <Keyboard className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex items-center gap-1.5 px-1 text-[11px] text-[var(--cv-ink-muted)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--cv-gain)] shrink-0" />
-            <span>Local-first · saved on this computer</span>
+          <div className="px-1 font-mono-code text-[9px] tracking-[0.03em] text-[var(--cv-ink-muted)]">
+            Saved here · 20 Dec
           </div>
         </div>
       </aside>
@@ -285,7 +291,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Column + Optional Push Right Panel */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Contextual Top Bar + permanent sample strip */}
-        <header className="sticky top-0 z-30 bg-[var(--cv-surface-raised)] border-b border-[var(--cv-rule)]">
+        <header className="sticky top-0 z-30 bg-[var(--cv-surface)] border-b border-[var(--cv-rule-strong)]">
         <div className="h-[52px] px-3 sm:px-6 relative flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden shrink-0">
@@ -294,14 +300,14 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             {showScopeBar ? (
               <>
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] hidden lg:inline">
+                <span className="font-mono-code text-[9px] uppercase tracking-[0.14em] font-semibold text-[var(--cv-ink-muted)] hidden lg:inline">
                   Scope
                 </span>
                 <select
                   aria-label="PAN scope"
                   value={selectedPan}
                   onChange={(e) => onSelectPan(e.target.value)}
-                  className="text-[13px] font-medium px-2.5 py-1 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink)] max-w-[170px] sm:max-w-none truncate"
+                  className="text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)] max-w-[170px] sm:max-w-none truncate"
                 >
                   <option value="">Family (All PANs)</option>
                   {pans.map((p) => (
@@ -312,7 +318,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </select>
 
                 <div
-                  className="hidden sm:inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface)] p-0.5 shrink-0"
+                  className="hidden sm:inline-flex items-center gap-3 shrink-0"
                   role="group"
                   aria-label="Asset type"
                 >
@@ -322,10 +328,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                       type="button"
                       aria-pressed={selectedBucket === b.id}
                       onClick={() => onSelectBucket(b.id)}
-                      className={`px-2.5 py-1 text-[12px] rounded-[4px] whitespace-nowrap transition-colors ${
+                      className={`px-0 py-0.5 text-[12px] whitespace-nowrap transition-colors border-b-2 ${
                         selectedBucket === b.id
-                          ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                          : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                          ? "border-[var(--cv-accent)] text-[var(--cv-ink)] font-semibold"
+                          : "border-transparent text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                       }`}
                     >
                       {b.label}
@@ -350,7 +356,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <span
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--cv-accent)]/40 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border border-[var(--cv-accent)]/40 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold"
               >
                 <RefreshCw className="w-3 h-3 animate-spin" />
                 <span className="hidden sm:inline">Updating…</span>
@@ -362,7 +368,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onOpenCommandPalette}
               title="Quick jump & search (Ctrl/⌘K)"
               aria-label="Search ⌘K, open quick jump command palette"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)]"
+              className="inline-flex items-center gap-1.5 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Search…</span>
@@ -374,7 +380,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onTogglePrivacy}
               title="Toggle privacy masking (shortcut: P)"
               aria-pressed={privacy}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border text-[12px] transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[12px] transition-colors ${
                 privacy
                   ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
                   : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -389,7 +395,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onCycleTheme}
               title={`Theme: ${themeMode} (click to switch)`}
               aria-label={`Theme: ${themeMode}`}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <ThemeIcon className="w-3.5 h-3.5" />
               <span className="hidden sm:inline capitalize">{themeMode}</span>
@@ -400,7 +406,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onLogout}
               title="Sign out"
               aria-label="Sign out"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]/50"
+              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -419,23 +425,22 @@ export const AppShell: React.FC<AppShellProps> = ({
             aria-label="Sample data"
             className="px-3 sm:px-6 py-1.5 border-t border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] text-[12px] text-[var(--cv-ink)] flex items-center justify-between gap-2"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full bg-[var(--cv-gold)] text-[var(--cv-surface)] text-[10.5px] font-semibold uppercase tracking-wider">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="inline-flex shrink-0 items-center font-mono-code text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--cv-gold)]">
                 Sample data
               </span>
-              <span className="hidden sm:inline text-[var(--cv-ink-muted)]">
-                Made-up numbers in a separate database. Your real ledger is unchanged; feeds and
-                scheduled jobs do not run.
+              <span className="hidden sm:inline text-[12px] text-[var(--cv-ink-muted)]">
+                Made-up numbers. Your ledger is unchanged; feeds do not run.
               </span>
               <span className="sm:hidden truncate text-[11.5px] text-[var(--cv-ink-muted)]">
-                Made-up numbers · your real ledger is unchanged
+                Made-up numbers · your ledger is unchanged
               </span>
             </div>
             <button
               type="button"
               title="Leave sample data and delete the sample database"
               onClick={() => void onLeaveSample?.()}
-              className="shrink-0 px-2.5 py-0.5 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+              className="shrink-0 px-2 py-0.5 border border-[var(--cv-rule-strong)] bg-transparent text-[12px] font-semibold hover:border-[var(--cv-accent)]"
             >
               Leave
             </button>
@@ -460,7 +465,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   aria-pressed={selectedBucket === b.id}
                   onClick={() => onSelectBucket(b.id)}
-                  className={`px-2.5 py-1 text-[12px] rounded-[5px] whitespace-nowrap ${
+                  className={`px-2 py-1 text-[12px] whitespace-nowrap ${
                     selectedBucket === b.id
                       ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                       : "border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
@@ -552,7 +557,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               ref={moreMenuRef}
               role="menu"
               aria-label="More screens"
-              className="absolute bottom-14 right-0 w-48 rounded-[10px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] p-1.5"
+              className="absolute bottom-14 right-0 w-48 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] p-1.5"
             >
               {mobileMoreTabs.map((tabId) => {
                 const item = FLAT_NAV.find((n) => n.id === tabId)!;
@@ -567,7 +572,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       onSelectTab(item.id);
                       setMoreOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-[13px] rounded-[6px] ${
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-[13px] rounded-[2px] ${
                       active
                         ? "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
                         : "hover:bg-[var(--cv-surface-sunken)]"

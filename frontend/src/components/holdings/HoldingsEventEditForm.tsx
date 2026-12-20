@@ -113,7 +113,7 @@ export const HoldingsEventEditForm: React.FC<{
                   <select
                     value={editDraft.event_type}
                     onChange={(e) => setEditDraft({ ...editDraft, event_type: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   >
                     {editEventTypesForKind(
                       editingEv.instrument_kind,
@@ -134,7 +134,7 @@ export const HoldingsEventEditForm: React.FC<{
                     required
                     value={editDraft.trade_date}
                     onChange={(e) => setEditDraft({ ...editDraft, trade_date: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -145,7 +145,7 @@ export const HoldingsEventEditForm: React.FC<{
                     placeholder="Units"
                     value={editDraft.quantity}
                     onChange={(e) => setEditDraft({ ...editDraft, quantity: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -156,7 +156,7 @@ export const HoldingsEventEditForm: React.FC<{
                     placeholder="Price"
                     value={editDraft.price}
                     onChange={(e) => setEditDraft({ ...editDraft, price: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -167,7 +167,7 @@ export const HoldingsEventEditForm: React.FC<{
                     placeholder="Amount"
                     value={editDraft.amount}
                     onChange={(e) => setEditDraft({ ...editDraft, amount: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
                 <label className="block space-y-0.5">
@@ -178,7 +178,7 @@ export const HoldingsEventEditForm: React.FC<{
                     placeholder="Fees"
                     value={editDraft.fees}
                     onChange={(e) => setEditDraft({ ...editDraft, fees: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
                 {editingEv.instrument_kind === "epf" && editDraft.event_type === "CONTRIBUTION" && (
@@ -195,7 +195,7 @@ export const HoldingsEventEditForm: React.FC<{
                         onChange={(e) =>
                           setEditDraft({ ...editDraft, employee_amount: e.target.value })
                         }
-                        className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                        className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                       />
                     </label>
                     <label className="block space-y-0.5">
@@ -210,7 +210,7 @@ export const HoldingsEventEditForm: React.FC<{
                         onChange={(e) =>
                           setEditDraft({ ...editDraft, employer_amount: e.target.value })
                         }
-                        className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                        className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                       />
                     </label>
                     <p className="col-span-2 text-[11px] text-[var(--cv-ink-muted)]">
@@ -233,7 +233,7 @@ export const HoldingsEventEditForm: React.FC<{
                         onChange={(e) =>
                           setEditDraft({ ...editDraft, taxable_corpus: e.target.value })
                         }
-                        className="w-full px-2 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
+                        className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                       />
                     </label>
                     <p className="col-span-2 text-[11px] text-[var(--cv-ink-muted)]">
@@ -291,7 +291,7 @@ export const HoldingsEventEditForm: React.FC<{
                 <button
                   type="submit"
                   disabled={actionBusy}
-                  className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
                 >
                   {actionBusy ? "Saving…" : "Save changes"}
                 </button>
@@ -302,7 +302,7 @@ export const HoldingsEventEditForm: React.FC<{
                     setActionErr(null);
                     setEditShortfall(null);
                   }}
-                  className="px-3 py-1.5 rounded-[6px] border border-[var(--cv-rule)] text-[12px]"
+                  className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px]"
                 >
                   Cancel
                 </button>

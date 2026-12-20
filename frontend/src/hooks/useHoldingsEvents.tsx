@@ -135,7 +135,7 @@ export function useHoldingsEvents({
             Number(ev.quantity) === 0;
           if (alreadyCounted) {
             return (
-              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[4px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]">
+              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]">
                 Already counted
               </span>
             );
@@ -143,7 +143,7 @@ export function useHoldingsEvents({
           return (
             <span className="inline-flex flex-wrap items-center gap-1">
               <span
-                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[4px] border whitespace-nowrap ${eventTypePillClass(
+                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap ${eventTypePillClass(
                   ev.event_type
                 )}`}
               >
@@ -152,7 +152,7 @@ export function useHoldingsEvents({
               {ev.nps_scheme_change && (
                 <span
                   title={`Part of NPS scheme change${ev.nps_change_id ? ` ${ev.nps_change_id}` : ""}`}
-                  className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[4px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
+                  className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
                 >
                   NPS scheme change
                 </span>
@@ -256,7 +256,7 @@ export function useHoldingsEvents({
                   setEditingEv(ev);
                   setEditDraft(eventFormValues(ev));
                 }}
-                className="p-1 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:border-[var(--cv-accent)] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="p-1 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:border-[var(--cv-accent)] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -270,7 +270,7 @@ export function useHoldingsEvents({
                   setActionMsg(null);
                   setConfirmDeleteEvId(ev.id);
                 }}
-                className="p-1 rounded-[4px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]"
+                className="p-1 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]"
               >
                 <Trash2 className="w-3 h-3" />
               </button>

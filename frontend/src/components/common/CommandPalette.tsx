@@ -60,13 +60,13 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["/"], label: "Focus filter input in active ledger table" },
   { keys: ["?"], label: "Show or hide keyboard shortcuts" },
   { keys: ["Esc"], label: "Close active drawer or dialog" },
-  { keys: ["g", "o"], label: "Go to Overview" },
+  { keys: ["g", "o"], label: "Go to Summary" },
   { keys: ["g", "h"], label: "Go to Holdings" },
-  { keys: ["g", "d"], label: "Go to Data Health" },
-  { keys: ["g", "t"], label: "Go to Tax & Income" },
-  { keys: ["g", "i"], label: "Go to Inbox & Sync" },
+  { keys: ["g", "d"], label: "Go to Quality" },
+  { keys: ["g", "t"], label: "Go to Tax" },
+  { keys: ["g", "i"], label: "Go to Imports" },
   { keys: ["g", "r"], label: "Go to Reconcile" },
-  { keys: ["g", "l"], label: "Go to Overlap & Risk" },
+  { keys: ["g", "l"], label: "Go to Look-through" },
   { keys: ["g", "s"], label: "Go to Settings" },
 ];
 
@@ -133,7 +133,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "nav-overview",
         section: "Navigate",
-        label: "Overview",
+        label: "Summary",
         sub: "Net worth, returns & margin notes",
         shortcut: "g o",
         icon: LayoutDashboard,
@@ -151,7 +151,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "nav-health",
         section: "Navigate",
-        label: "Data Health",
+        label: "Quality",
         sub: "Completeness, what to fix first, sources, feeds & backups",
         shortcut: "g d",
         icon: Activity,
@@ -160,7 +160,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "nav-tax",
         section: "Navigate",
-        label: "Tax & Income",
+        label: "Tax",
         sub: "Schedule 112A, harvesting, dividends & interest",
         shortcut: "g t",
         icon: FileSpreadsheet,
@@ -169,7 +169,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "nav-inbox",
         section: "Navigate",
-        label: "Inbox & Sync",
+        label: "Imports",
         sub: "Upload CAS PDFs, Zerodha, CDSL & sync jobs",
         shortcut: "g i",
         icon: Inbox,
@@ -187,8 +187,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "nav-overlap",
         section: "Navigate",
-        label: "Overlap & Risk",
-        sub: "Look-through exposure, SEBI overlap & TER audit",
+        label: "Look-through",
+        sub: "Exposure, SEBI overlap & plan audit",
         shortcut: "g l",
         icon: PieChart,
         onSelect: () => onNavigate("overlap"),
@@ -344,7 +344,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           aria-label="Keyboard shortcuts"
           tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-[12px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
+          className="w-full max-w-md rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
         >
           <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cv-rule)]">
             <div className="flex items-center gap-2 font-semibold text-[14px]">
@@ -355,7 +355,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               type="button"
               onClick={onCloseShortcuts}
               aria-label="Close shortcuts"
-              className="p-1 rounded-[4px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              className="p-1 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -393,7 +393,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         aria-label="Command palette"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-[12px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
+        className="w-full max-w-xl rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
       >
         <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[var(--cv-rule)]">
           <Search className="w-4 h-4 text-[var(--cv-ink-muted)] shrink-0" />
@@ -433,7 +433,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       item.onSelect();
                       onClose();
                     }}
-                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[6px] text-left transition-colors ${
+                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[2px] text-left transition-colors ${
                       isActive
                         ? "bg-[var(--cv-accent-soft)] text-[var(--cv-ink)]"
                         : "hover:bg-[var(--cv-surface-sunken)]"

@@ -42,7 +42,7 @@ export const OverviewMovers: React.FC<{
                         key={h.instrument_id}
                         type="button"
                         onClick={() => onNavigate("holdings", { instrumentId: h.instrument_id })}
-                        className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--cv-surface-sunken)] rounded-[5px] px-1.5 -mx-1.5 transition-colors"
+                        className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--cv-surface-sunken)] rounded-[2px] px-1.5 -mx-1.5 transition-colors"
                       >
                         <div className="min-w-0">
                           <div className="text-[12.5px] font-semibold truncate">{h.name}</div>
@@ -86,7 +86,7 @@ export const OverviewMovers: React.FC<{
                         key={h.instrument_id}
                         type="button"
                         onClick={() => onNavigate("holdings", { instrumentId: h.instrument_id })}
-                        className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--cv-surface-sunken)] rounded-[5px] px-1.5 -mx-1.5 transition-colors"
+                        className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--cv-surface-sunken)] rounded-[2px] px-1.5 -mx-1.5 transition-colors"
                       >
                         <div className="min-w-0">
                           <div className="text-[12.5px] font-semibold truncate">{h.name}</div>
@@ -125,14 +125,14 @@ export const OverviewMovers: React.FC<{
                     <button
                       type="button"
                       onClick={() => onNavigate("tax")}
-                      className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                      className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
                     >
                       Tax harvesting →
                     </button>
                     <button
                       type="button"
                       onClick={() => onNavigate("overlap")}
-                      className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                      className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
                     >
                       Overlap &amp; risk →
                     </button>

@@ -51,7 +51,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
           setErr(ex instanceof Error ? ex.message : "Failed to save cost and date");
         }
       }}
-      className="p-2.5 rounded-[6px] border border-[var(--cv-warning)]/60 bg-[var(--cv-surface)] space-y-2 text-[12px]"
+      className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-surface)] space-y-2 text-[12px]"
     >
       <div className="font-semibold">Enter cost &amp; purchase date</div>
       <p className="text-[11.5px] text-[var(--cv-ink-muted)] leading-snug">
@@ -62,7 +62,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
       {err && (
         <div
           role="alert"
-          className="p-2 rounded-[4px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
+          className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
         >
           {err}
         </div>
@@ -75,7 +75,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
               type="date"
               value={acquiredOn}
               onChange={(e) => setAcquiredOn(e.target.value)}
-              className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
             />
           </label>
         )}
@@ -87,7 +87,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
             placeholder="e.g. 15000.00"
             value={cost}
             onChange={(e) => setCost(e.target.value)}
-            className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+            className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
           />
         </label>
         <label className="space-y-0.5">
@@ -97,7 +97,7 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
             inputMode="decimal"
             value={charges}
             onChange={(e) => setCharges(e.target.value)}
-            className="w-full px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+            className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
           />
         </label>
       </div>
@@ -110,11 +110,11 @@ export const CostEntryForm: React.FC<CostEntryFormProps> = ({ event, busy, onSub
         <button
           type="submit"
           disabled={busy}
-          className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
+          className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save cost & date"}
         </button>
-        <button type="button" onClick={onCancel} className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]">
+        <button type="button" onClick={onCancel} className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]">
           Cancel
         </button>
       </div>

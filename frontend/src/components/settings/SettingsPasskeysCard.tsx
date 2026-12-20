@@ -40,19 +40,19 @@ export const SettingsPasskeysCard: React.FC<{
                 value={passkeyLabel}
                 onChange={(e) => setPasskeyLabel(e.target.value)}
                 placeholder="Passkey label"
-                className="flex-1 px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
+                className="flex-1 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleRegisterExtraPasskey}
-                className="px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className="px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
               >
                 Register new passkey
               </button>
             </div>
 
-            <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -126,14 +126,14 @@ export const SettingsPasskeysCard: React.FC<{
                                       );
                                     }
                                   }}
-                                  className="px-2 py-0.5 rounded-[4px] bg-[var(--cv-loss)] text-white font-semibold"
+                                  className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                                 >
                                   Remove
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmPasskeyId(null)}
-                                  className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)]"
+                                  className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                                 >
                                   Cancel
                                 </button>

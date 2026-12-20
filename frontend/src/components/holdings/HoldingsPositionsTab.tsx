@@ -8,7 +8,6 @@ import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { components } from "../../api/schema";
 import { holdingTotals } from "../../lib/holdingsTotals";
-import { qualitySummaryText } from "../../lib/quality";
 import { unmatchedBadgeLabel, unmatchedSectionTitle, unmatchedUnitVerb } from "../../lib/unmatched";
 import { accountNameWithOwner } from "../../lib/pan";
 
@@ -80,12 +79,12 @@ export const HoldingsPositionsTab: React.FC<{
               <div className="font-semibold text-[var(--cv-ink)] flex items-center gap-1.5">
                 <span className="truncate max-w-[215px]">{h.name}</span>
                 {h.nps_details?.locked && (
-                  <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0">
                     Locked
                   </span>
                 )}
                 {h.plan_type === "regular" && (
-                  <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0">
                     Regular
                   </span>
                 )}
@@ -97,7 +96,7 @@ export const HoldingsPositionsTab: React.FC<{
                           `${s.units} units ${unmatchedUnitVerb([s])} on ${s.sell_date} (${accountName(s)}) — ${s.cause}`
                       )
                       .join("\n")}
-                    className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0"
+                    className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] shrink-0"
                   >
                     {unmatchedBadgeLabel(unmatchedSales)}
                   </span>
@@ -275,13 +274,7 @@ export const HoldingsPositionsTab: React.FC<{
     return (
       <EmptyState title="No holdings yet">
         <p>
-          Holdings you import or add will appear here with units, average cost, latest price,
-          market value, unrealized gain and XIRR.
-        </p>
-        <p className="mt-2">
-          Use <strong>Import CAS / Excel</strong> for a statement, or{" "}
-          <strong>Add transaction / asset</strong> for your first holding. You can also explore the
-          app with sample data from the Overview first screen.
+          Import a statement or add a transaction to see units, cost, value and returns here.
         </p>
       </EmptyState>
     );
@@ -349,22 +342,12 @@ export const HoldingsPositionsTab: React.FC<{
               </div>
             </div>
           </div>
-          {summary &&
-            [summary.invested_quality, summary.market_value_quality, summary.gain_quality]
-              .filter((q) => q.state !== "exact" && (q.reasons?.length ?? 0) > 0)
-              .map((q, idx) => (
-                <div
-                  key={`${q.state}-${idx}`}
-                  className="text-[11.5px] text-[var(--cv-warning)] leading-relaxed border-t border-[var(--cv-rule)] pt-2"
-                >
-                  {qualitySummaryText(q, privacy)}
-                </div>
-              ))}
+
         </div>
       )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex flex-wrap items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-0.5 text-[12px] max-w-full">
+          <div className="inline-flex flex-wrap items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-0.5 text-[12px] max-w-full">
             {(
               [
                 ["all", "All"],
@@ -377,7 +360,7 @@ export const HoldingsPositionsTab: React.FC<{
                 key={id}
                 type="button"
                 onClick={() => onPosFilter(id)}
-                className={`px-2.5 py-1 rounded-[4px] transition-colors ${
+                className={`px-2.5 py-1 rounded-[2px] transition-colors ${
                   posFilter === id
                     ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                     : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -394,7 +377,7 @@ export const HoldingsPositionsTab: React.FC<{
           columns={posColumns}
           emptyMessage={
             holdings.length === 0
-              ? "No holdings yet. Import a statement or add a transaction to see positions here, with units, cost, value and returns."
+              ? "No holdings yet. Import a statement or add a transaction."
               : "No holdings match this filter."
           }
           getRowId={(r) => r.instrument_id}
@@ -486,7 +469,7 @@ export const HoldingsPositionsTab: React.FC<{
                         const [id, dir] = value.split(":");
                         table.setSorting([{ id, desc: dir === "desc" }]);
                       }}
-                      className="min-h-7 px-2 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] text-[var(--cv-ink)]"
+                      className="min-h-7 px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] text-[var(--cv-ink)]"
                     >
                       {sortOptions.map(([value, label]) => (
                         <option key={value} value={value}>
@@ -545,7 +528,7 @@ export const HoldingsPositionsTab: React.FC<{
                 {rows.length === 0 ? (
                   <div className="cv-card p-4 text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
                     {holdings.length === 0
-                      ? "No holdings yet. Import a statement or add a transaction to see positions here, with units, cost, value and returns."
+                      ? "No holdings yet. Import a statement or add a transaction."
                       : "No holdings match this filter."}
                   </div>
                 ) : (
@@ -572,12 +555,12 @@ export const HoldingsPositionsTab: React.FC<{
                           </div>
                           <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
                             {h.nps_details?.locked && (
-                              <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0 whitespace-nowrap">
+                              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] shrink-0 whitespace-nowrap">
                                 Locked
                               </span>
                             )}
                             {h.plan_type === "regular" && (
-                              <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
+                              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
                                 Regular
                               </span>
                             )}
@@ -680,7 +663,7 @@ export const HoldingsPositionsTab: React.FC<{
               out of positions, totals and allocation until the earlier purchase is added.
             </p>
           </div>
-          <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto" tabIndex={0}>
+          <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
             <table className="cv-ledger-table cv-ledger-table-compact">
               <thead>
                 <tr>

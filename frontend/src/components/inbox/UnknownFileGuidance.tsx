@@ -9,7 +9,7 @@ export const UnknownFileGuidance: React.FC<{
   return (
     <div
       role="alert"
-      className="p-3 rounded-[6px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
+      className="p-3 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
     >
       <div className="font-semibold text-[var(--cv-warning)]">
         {info.brand
@@ -28,7 +28,7 @@ export const UnknownFileGuidance: React.FC<{
             {info.columns.map((col, idx) => (
               <span
                 key={`${col}-${idx}`}
-                className="px-1.5 py-0.5 rounded-[4px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[11px]"
+                className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[11px]"
               >
                 {col}
               </span>
@@ -60,7 +60,7 @@ export const UnknownFileGuidance: React.FC<{
           <button
             type="button"
             onClick={onMatchColumns}
-            className="px-3 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
+            className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
           >
             Match the columns yourself
           </button>

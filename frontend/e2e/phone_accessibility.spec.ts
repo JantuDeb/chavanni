@@ -44,13 +44,13 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
   } else if (path === "/holdings") {
     await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
   } else if (path === "/health") {
-    await expect(page.getByRole("heading", { name: "Data Health" }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible();
   } else if (path === "/overlap") {
     await expect(
-      page.getByRole("heading", { name: "Look-through, Overlap & Plan Audit" })
+      page.getByRole("heading", { name: "Look-through", exact: true })
     ).toBeVisible();
   } else if (path === "/inbox") {
-    await expect(page.getByRole("heading", { name: "Inbox & Sync" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
   } else if (path === "/reconcile") {
     await expect(
       page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
@@ -93,7 +93,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
   const taxPrep = (page: Page) => prepareTax(page, taxPerson);
   const base = server.url;
   return [
-    { base, path: "/overview", tabId: "overview", label: "Overview", tabs: [{ label: "Overview" }] },
+    { base, path: "/overview", tabId: "overview", label: "Summary", tabs: [{ label: "Summary" }] },
     {
       base,
       path: "/holdings",
@@ -105,8 +105,8 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "ledger events", button: /^Ledger events \(/ },
       ],
     },
-    { base, path: "/health", tabId: "health", label: "Data Health", tabs: [{ label: "Data Health" }] },
-    { base, path: "/overlap", tabId: "overlap", label: "Overlap & Risk", tabs: [{ label: "Overlap & Risk" }] },
+    { base, path: "/health", tabId: "health", label: "Quality", tabs: [{ label: "Quality" }] },
+    { base, path: "/overlap", tabId: "overlap", label: "Look-through", tabs: [{ label: "Look-through" }] },
     {
       base,
       path: "/inbox",
@@ -168,21 +168,21 @@ async function visitGroup(
 
 type NavTabId = "overview" | "holdings" | "health" | "overlap" | "inbox" | "reconcile" | "tax" | "settings";
 const NAV_LABELS: Record<NavTabId, string> = {
-  overview: "Overview",
+  overview: "Summary",
   holdings: "Holdings",
-  health: "Data Health",
-  overlap: "Overlap & Risk",
-  inbox: "Inbox & Sync",
+  health: "Quality",
+  overlap: "Look-through",
+  inbox: "Imports",
   reconcile: "Reconcile",
-  tax: "Tax & Income",
+  tax: "Tax",
   settings: "Settings",
 };
 const MOBILE_LABELS: Record<NavTabId, string> = {
-  overview: "Overview",
+  overview: "Summary",
   holdings: "Holdings",
-  health: "Health",
-  overlap: "Overlap",
-  inbox: "Inbox",
+  health: "Quality",
+  overlap: "Look",
+  inbox: "Imports",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",

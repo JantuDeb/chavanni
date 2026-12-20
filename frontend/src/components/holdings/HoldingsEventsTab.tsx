@@ -109,14 +109,14 @@ export const HoldingsEventsTab: React.FC<{
                       setActionBusy(false);
                     }
                   }}
-                  className="px-2 py-1 rounded-[4px] bg-[var(--cv-error)] text-white font-semibold disabled:opacity-50"
+                  className="px-2 py-1 rounded-[2px] bg-[var(--cv-error)] text-white font-semibold disabled:opacity-50"
                 >
                   {actionBusy ? "Deleting…" : "Confirm"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteEvId(null)}
-                  className="px-2 py-1 rounded-[4px] border border-[var(--cv-rule)]"
+                  className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                 >
                   Cancel
                 </button>
@@ -124,7 +124,7 @@ export const HoldingsEventsTab: React.FC<{
             )}
             renderToolbar={(filtered) => (
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[6px] bg-[var(--cv-surface-raised)] p-0.5">
+                <div className="inline-flex items-center border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-0.5">
                   {(
                     [
                       ["all", "All"],
@@ -138,7 +138,7 @@ export const HoldingsEventsTab: React.FC<{
                       key={id}
                       type="button"
                       onClick={() => setEvFilter(id)}
-                      className={`px-2 py-0.5 rounded-[4px] ${
+                      className={`px-2 py-0.5 rounded-[2px] ${
                         evFilter === id
                           ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                           : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -156,7 +156,7 @@ export const HoldingsEventsTab: React.FC<{
                       setConfirmBulkDelete(false);
                       setSelectedEventIds(new Set(filtered.map((r) => r.id)));
                     }}
-                    className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
+                    className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)]"
                   >
                     Select visible ({filtered.length})
                   </button>
@@ -169,7 +169,7 @@ export const HoldingsEventsTab: React.FC<{
                         setConfirmBulkDelete(false);
                         setSelectedEventIds(new Set());
                       }}
-                      className="px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                      className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                     >
                       Clear
                     </button>
@@ -177,7 +177,7 @@ export const HoldingsEventsTab: React.FC<{
                       <button
                         type="button"
                         onClick={() => setConfirmBulkDelete(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] text-[var(--cv-loss)] font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] border border-[var(--cv-loss)] bg-[var(--cv-loss-soft)] text-[var(--cv-loss)] font-semibold"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete selected ({selectedEventIds.size})</span>
@@ -229,14 +229,14 @@ export const HoldingsEventsTab: React.FC<{
                               setActionBusy(false);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-[5px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold disabled:opacity-50"
                         >
                           {actionBusy ? "Deleting…" : `Confirm delete (${selectedEventIds.size})`}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmBulkDelete(false)}
-                          className="px-2 py-1 rounded-[5px] border border-[var(--cv-rule)]"
+                          className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                         >
                           Cancel
                         </button>

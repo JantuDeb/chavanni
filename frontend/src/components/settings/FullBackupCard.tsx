@@ -95,7 +95,7 @@ export const FullBackupCard: React.FC<FullBackupCardProps> = ({ summary }) => {
             value={passphrase}
             autoComplete="new-password"
             onChange={(e) => setPassphrase(e.target.value)}
-            className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+            className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
           />
         </label>
         <label className="block">
@@ -105,14 +105,14 @@ export const FullBackupCard: React.FC<FullBackupCardProps> = ({ summary }) => {
             value={confirm}
             autoComplete="new-password"
             onChange={(e) => setConfirm(e.target.value)}
-            className="mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+            className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
           />
         </label>
         <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{busy ? "Encrypting…" : "Download encrypted full backup"}</span>
@@ -124,16 +124,16 @@ export const FullBackupCard: React.FC<FullBackupCardProps> = ({ summary }) => {
         </div>
       </form>
       {message && (
-        <div className="rounded-[6px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
+        <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
           {message}
         </div>
       )}
       {error && (
-        <div className="rounded-[6px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
+        <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
           {error}
         </div>
       )}
-      <div className="rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1 text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
+      <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1 text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
         <div className="flex items-start gap-1.5 text-[var(--cv-ink)] font-semibold">
           <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span>Restoring on a new machine</span>

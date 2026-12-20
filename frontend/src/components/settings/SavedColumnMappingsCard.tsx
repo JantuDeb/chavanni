@@ -58,7 +58,7 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
           {error}
         </div>
       )}
-      <div className="border border-[var(--cv-rule)] rounded-[6px] overflow-x-auto">
+      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto">
         <table className="cv-ledger-table">
           <thead>
             <tr>
@@ -103,7 +103,7 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
                       disabled={busyId === item.id}
                       onClick={() => void remove(item.id)}
                       aria-label={`Delete saved mapping for ${item.columns.join(", ")}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[5px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-error)] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-error)] disabled:opacity-50"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>{busyId === item.id ? "Deleting…" : "Delete"}</span>

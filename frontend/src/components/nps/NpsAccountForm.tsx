@@ -74,7 +74,7 @@ export const NpsAccountForm: React.FC<NpsAccountFormProps> = ({
       <button
         type="submit"
         disabled={busy}
-        className="px-3 py-2 rounded-[6px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+        className="px-3 py-2 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
       >
         <Plus className="w-3.5 h-3.5" /> Save NPS account
       </button>

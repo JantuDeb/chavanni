@@ -54,7 +54,7 @@ export const OverviewTopHoldings: React.FC<{
                     type="button"
                     aria-pressed={topHoldingsShowTable}
                     onClick={() => setTopHoldingsShowTable((v) => !v)}
-                    className="text-[11px] font-semibold px-2 py-0.5 rounded-[5px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
                   >
                     {topHoldingsShowTable ? "Bars" : "Table"}
                   </button>
@@ -62,7 +62,7 @@ export const OverviewTopHoldings: React.FC<{
               </div>
 
               {topHoldingsShowTable ? (
-                <div className="overflow-auto max-h-[240px] border border-[var(--cv-rule)] rounded-[6px]" tabIndex={0}>
+                <div className="overflow-auto max-h-[240px] border border-[var(--cv-rule)] rounded-[2px]" tabIndex={0}>
                   <table className="cv-ledger-table cv-ledger-table-compact">
                     <thead>
                       <tr>
@@ -115,7 +115,7 @@ export const OverviewTopHoldings: React.FC<{
                         key={h.instrument_id}
                         type="button"
                         onClick={() => onNavigate("holdings", { instrumentId: h.instrument_id })}
-                        className="w-full text-left p-1.5 -mx-1.5 rounded-[6px] hover:bg-[var(--cv-surface-sunken)] transition-colors space-y-1"
+                        className="w-full text-left p-1.5 -mx-1.5 rounded-[2px] hover:bg-[var(--cv-surface-sunken)] transition-colors space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2 text-[12px]">
                           <span className="font-semibold truncate text-[var(--cv-ink)]">
