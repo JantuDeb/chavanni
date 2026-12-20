@@ -202,9 +202,9 @@ export const App: React.FC = () => {
     const hashQuery = window.location.hash.includes("?")
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
+    if (search.get("job") || hashQuery?.get("job")) return "jobs";
     const tab = search.get("tab") ?? hashQuery?.get("tab");
     if (tab === "upload" || tab === "history" || tab === "jobs") return tab;
-    if (search.get("job") || hashQuery?.get("job")) return "jobs";
     return "upload";
   });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
@@ -336,14 +336,20 @@ export const App: React.FC = () => {
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
     const base = `#${tab}`;
-    // Keep a deep-linked instrument or focused sync job in the hash across reloads.
+    // Keep a deep-linked instrument, inbox sub-tab or focused sync job in the hash across reloads.
     const params: string[] = [];
     if (selectedInstrumentId) params.push(`instrument=${selectedInstrumentId}`);
-    if (tab === "inbox" && inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
+    if (tab === "inbox") {
+      params.push(`tab=${inboxSubTab}`);
+      if (inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
+    }
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
-    // Never carry a stale `pan=`/`pan_id=` query forward on a tab change; keep other parameters.
+    // Never carry a stale `pan=`/`pan_id=` query forward; migrate `tab` into the hash too.
     const { search } = splitPanFromSearch(window.location.search);
-    const nextUrl = buildSameOriginUrl(window.location.pathname, search, nextHash);
+    const cleanSearch = new URLSearchParams(search);
+    cleanSearch.delete("tab");
+    const searchText = cleanSearch.toString() ? `?${cleanSearch.toString()}` : "";
+    const nextUrl = buildSameOriginUrl(window.location.pathname, searchText, nextHash);
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (current !== nextUrl) {
       try {
@@ -352,7 +358,7 @@ export const App: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-  }, [tab, selectedInstrumentId, inboxJob]);
+  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -378,8 +384,12 @@ export const App: React.FC = () => {
       const hashQuery = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
       if (nextTab === "inbox") {
         const hashJob = hashQuery?.get("job") ?? null;
+        const hashTab = hashQuery?.get("tab");
         setInboxJob(hashJob);
         if (hashJob) setInboxSubTab("jobs");
+        else if (hashTab === "upload" || hashTab === "history" || hashTab === "jobs") {
+          setInboxSubTab(hashTab);
+        }
       }
       if (
         ["overview", "holdings", "health", "tax", "inbox", "reconcile", "overlap", "settings"].includes(nextTab)
@@ -549,10 +559,12 @@ export const App: React.FC = () => {
     if (pid && hasPan(pid)) setSelectedPan(pid);
     const tabParam = params.get("tab");
     if (target === "inbox") {
-      if (tabParam === "upload" || tabParam === "history" || tabParam === "jobs") {
+      const jobParam = params.get("job");
+      if (jobParam) setInboxSubTab("jobs");
+      else if (tabParam === "upload" || tabParam === "history" || tabParam === "jobs") {
         setInboxSubTab(tabParam);
       }
-      setInboxJob(params.get("job"));
+      setInboxJob(jobParam);
     } else {
       setInboxJob(null);
     }

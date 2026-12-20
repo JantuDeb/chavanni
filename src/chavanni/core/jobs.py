@@ -292,7 +292,11 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         )
     except Exception as exc:
         log.warning("Could not check MF disclosure freshness: %s", exc)
-        need_mf_sync = bool(held_lookthrough_rows(conn))
+        try:
+            need_mf_sync = bool(held_lookthrough_rows(conn))
+        except Exception:
+            log.warning("Could not list held funds for the MF sync check", exc_info=True)
+            need_mf_sync = False
     if need_mf_sync:
         try:
             out["sync_mf_portfolios"] = _call_part(

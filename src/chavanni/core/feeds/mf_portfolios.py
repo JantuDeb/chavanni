@@ -395,6 +395,10 @@ def last_mf_sync_finished(conn: sqlite3.Connection) -> datetime | None:
         """
         SELECT job_name, finished_at, summary FROM job_runs
         WHERE job_name IN ('sync-mf-portfolios', 'sync-all') AND status = 'ok'
+          AND (
+              job_name = 'sync-mf-portfolios'
+              OR summary LIKE '%"sync_mf_portfolios"%'
+          )
         ORDER BY id DESC
         LIMIT 50
         """
