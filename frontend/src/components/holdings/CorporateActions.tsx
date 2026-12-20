@@ -103,7 +103,7 @@ const CostChange: React.FC<{
     ) : after === null ? (
       unknown
     ) : (
-      <Money value={after} privacy={privacy} decimals={2} className="font-semibold" />
+      <span className="font-semibold"><Money value={after} privacy={privacy} decimals={2} /></span>
     );
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-x-1">

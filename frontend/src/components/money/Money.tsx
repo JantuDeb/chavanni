@@ -102,9 +102,10 @@ export const Money: React.FC<MoneyProps> = ({
   const arrow = showArrow ? (isPos ? "▲ " : isNeg ? "▼ " : "") : "";
 
   if (privacy) {
+    const privacyClass = wrapPct ? "font-mono-code" : "inline-block font-mono-code";
     return (
       <span
-        className={`${wrapPct ? "" : "inline-block "}font-mono-code ${lineClass} ${toneClass} ${className}`}
+        className={`${privacyClass} ${lineClass} ${toneClass} ${className}`}
         aria-label="amount hidden"
       >
         {join(`${arrow}${symbol} •••••`)}

@@ -118,7 +118,7 @@ export const TaxRealizedTab: React.FC<{
                 </span>
                 <QualityBadge quality={r.quality} subject={`Sale of ${r.instrument_name} on ${r.sell_date}`} compact />
                 {r.scheme_basis_source === "user" && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[10px] font-semibold">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] text-[10px] font-semibold">
                     Class set by you
                   </span>
                 )}
@@ -146,14 +146,14 @@ export const TaxRealizedTab: React.FC<{
                   </span>
                 )}
                 {r.grandfathered && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-[2px] border border-[var(--cv-gold)]/45 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)] text-[10px] font-semibold">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gold)]/45 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)] text-[10px] font-semibold">
                     2018 Grandfathered
                     <InfoTip term="GRANDFATHERING" />
                   </span>
                 )}
                 {(r.fmv_2018_source === "user" ||
                   (r.rule_note ?? "").toLowerCase().includes("entered by you")) && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-[2px] border border-[var(--cv-gold)]/45 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)] text-[10px] font-semibold">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gold)]/45 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)] text-[10px] font-semibold">
                     2018 value entered by you
                   </span>
                 )}
