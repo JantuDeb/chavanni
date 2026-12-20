@@ -34,6 +34,10 @@ from chavanni.core.ingest.depository import (
     depository_event_identity,
     group_question_kind,
     group_reason,
+    load_accounts,
+    own_demat_credit_sources,
+    own_demat_held_units,
+    own_demat_question_reason,
     qty_text,
     snapshot_without_rows,
     trade_text,
@@ -508,6 +512,7 @@ def preview_statement(
     """
     confirmations = clean_confirmations(pan_confirmations)
     warnings = list(parsed.warnings)
+    last_event_id = int(conn.execute("SELECT COALESCE(MAX(id), 0) FROM ledger_events").fetchone()[0])
     parsed = _normalise_file_kinds(conn, parsed, warnings)
 
     existing_file = conn.execute(
@@ -1204,6 +1209,7 @@ def preview_statement(
         for st in settled_depository
     ]
     return ImportPreview(
+        last_event_id=last_event_id,
         file_sha256=file_sha,
         filename=filename,
         source_kind=parsed.source_kind,
@@ -1404,6 +1410,7 @@ def _preview_depository_groups(
         if pan:
             dry_confirmations[acc.account_key] = str(pan).upper()
 
+    own_sources = own_demat_credit_sources(incoming_rows, load_accounts(conn))
     started = not conn.in_transaction
     if started:
         conn.execute("BEGIN IMMEDIATE")
@@ -1531,11 +1538,42 @@ def _preview_depository_groups(
                 else all_indices
             )
             dep_rows = [r for r in incoming_rows if r.row_index in set(all_indices)]
+            suggested_answer: str | None = None
             if needs_question:
                 dropped = [r for r in dep_rows if r.row_index not in set(skip_ids)]
                 qkind = group_question_kind(dep_rows, dropped)
                 base_reason = group_reason(ginfo.instrument_name, qkind, add_change - skip_change)
                 reason = f"{base_reason} {_change_sentence(add_change, skip_change)}"
+                if qkind == QUESTION_CREDIT and own_sources and before_ledger is not None:
+                    own_rows = [r for r in (dropped or dep_rows) if r.row_index in own_sources]
+                    # Only when the file says nothing else about this share, such as a bonus.
+                    if own_rows and len(own_rows) == len(dep_rows):
+                        own_accounts = {
+                            own_sources[r.row_index].id: own_sources[r.row_index]
+                            for r in own_rows
+                        }
+                        if own_demat_held_units(
+                            before_ledger,
+                            [
+                                (
+                                    own_sources[r.row_index].id,
+                                    r.event.trade_date,
+                                    abs(r.event.quantity),
+                                )
+                                for r in own_rows
+                            ],
+                            ginfo.instrument_id,
+                        ):
+                            suggested_answer = "skip"
+                            labels = [
+                                format_account_label(a.institution, a.external_id, a.kind)
+                                for a in own_accounts.values()
+                            ]
+                            reason = own_demat_question_reason(
+                                ginfo.instrument_name,
+                                add_change - skip_change,
+                                ", ".join(labels),
+                            )
             else:
                 qkind = None
                 # A group without a question always stores all its rows.
@@ -1562,6 +1600,7 @@ def _preview_depository_groups(
                 has_broker_trades=ginfo.has_broker_trades,
                 add_snapshot=add_snap,
                 skip_snapshot=skip_snap,
+                suggested_answer=suggested_answer,
             )
             for ridx in all_indices:
                 row_group[ridx] = gkey

@@ -29,14 +29,17 @@ from chavanni.core.ledger.models import (
     Ledger,
     LedgerEvent,
 )
-from chavanni.core.ledger.quality import is_bonus_credit
+from chavanni.core.ledger.quality import is_bonus_credit, normalize_demat_id
 from chavanni.core.ledger.settlement import (
     DEPOSITORY_ACCOUNT_KINDS,
     DEPOSITORY_TXN_KEY,
+    KIND_MARKET,
+    KIND_OFF_MARKET,
     USER_ADDED_KEY,
     Allocation,
     BrokerTrade,
     RowMatch,
+    classify_narration,
     depository_event_identity,
     depository_order_key,
     depository_row_of,
@@ -184,6 +187,120 @@ def group_reason(instrument_name: str, question_kind: str, added: Decimal) -> st
     else:
         tail = "record them or skip them."
     return f"{head}: {tail}"
+
+
+def _is_demat_account(acc: Account) -> bool:
+    return (
+        acc.kind == "demat"
+        and (acc.institution or "").strip().upper() in ("CDSL", "NSDL")
+        and acc.status == "active"
+        and acc.superseded_by is None
+    )
+
+
+def own_demat_credit_sources(
+    incoming_rows: Sequence[IncomingRow], accounts: Mapping[int, Account]
+) -> dict[int, Account]:
+    """Incoming off-market credits whose counter-party BO id is the same person's own demat."""
+    by_bo: dict[tuple[str, str], Account] = {}
+    for acc in accounts.values():
+        if not acc.owner_pan or not _is_demat_account(acc):
+            continue
+        number = normalize_demat_id(acc.external_id)
+        if number:
+            by_bo.setdefault((acc.owner_pan.strip().upper(), number), acc)
+    out: dict[int, Account] = {}
+    for row in incoming_rows:
+        ev = row.event
+        if ev.event_type != "TRANSFER_IN" or not row.pan:
+            continue
+        detail = ev.detail if isinstance(ev.detail, dict) else {}
+        if is_bonus_credit(detail) or classify_narration(detail) != KIND_OFF_MARKET:
+            continue
+        raw = str(detail.get("counter_bo_id") or "").strip()
+        if not raw:
+            continue
+        counter = normalize_demat_id(raw)
+        if not counter or counter == normalize_demat_id(row.account_identity[2]):
+            continue
+        source = by_bo.get((row.pan.strip().upper(), counter))
+        if source is not None:
+            out[row.row_index] = source
+    return out
+
+
+def _leaves_by_transfer(ev: LedgerEvent) -> bool:
+    """A transfer out that isn't the delivery of a sale."""
+    if ev.event_type != "TRANSFER_OUT":
+        return False
+    return not is_depository_row(ev) or classify_narration(ev.detail) != KIND_MARKET
+
+
+def own_demat_held_units(
+    ledger: Ledger | None,
+    credits: Sequence[tuple[int, date, Decimal]],
+    instrument_id: int,
+) -> bool:
+    """Whether the records plainly hold the credited units at the own demats that sent them.
+
+    `credits` are (source account, transfer date, units). Only the plain case counts: each source
+    demat with its linked brokers held at least what it sent by then, and nothing of this share
+    happened to the person since the first transfer day. After a later trade, split or bonus the
+    records can't tell whether the credited units are still the ones held, so nothing is suggested.
+    Nor when units already left by a transfer: it may be the other side of this one, taken off the
+    records before.
+    """
+    if ledger is None or not credits:
+        return False
+    from chavanni.core.ledger.account_links import account_links, account_role
+    from chavanni.core.ledger.engine import replay_checkpoints
+
+    first_day = min(day for _source, day, _units in credits)
+    owners = {ledger.accounts[source].owner_pan for source, _day, _units in credits}
+    if any(
+        ca.ex_date >= first_day or (ca.allotment_date is not None and ca.allotment_date >= first_day)
+        for actions in ledger.corporate_actions.values()
+        for ca in actions
+    ) or any(
+        ledger.accounts[ev.account_id].owner_pan in owners
+        and (ev.trade_date >= first_day or _leaves_by_transfer(ev))
+        for ev in ledger.events
+        if ev.account_id in ledger.accounts
+    ):
+        return False
+    links = account_links(ledger)
+    places: dict[int, set[int]] = {source: {source} for source, _day, _units in credits}
+    for aid, acc in ledger.accounts.items():
+        if acc.status == "active" and acc.superseded_by is None and account_role(acc) == "broker":
+            demat = links.demat_of(aid)
+            if demat in places:
+                places[demat].add(int(aid))
+    states = replay_checkpoints(ledger, [first_day])
+    for source, accounts in places.items():
+        held = sum(
+            (
+                states[(aid, instrument_id)][0][0]
+                for aid in accounts
+                if (aid, instrument_id) in states
+            ),
+            ZERO,
+        )
+        if held < sum((units for s, _day, units in credits if s == source), ZERO):
+            return False
+    return True
+
+
+def own_demat_question_reason(
+    instrument_name: str, added: Decimal, source_label: str
+) -> str:
+    if added >= ZERO:
+        head = f"This file adds {qty_text(abs(added))} units of {instrument_name} from your demat {source_label}."
+    else:
+        head = f"This file removes {qty_text(abs(added))} units of {instrument_name} from your demat {source_label}."
+    return (
+        f"{head} Skip keeps the units with their cost; Add would count them twice "
+        "if they are already in the records."
+    )
 
 
 # --------------------------------------------------------------------------------------
