@@ -230,7 +230,7 @@ def _family_scope(ledger: Ledger) -> str:
     return "Selected PANs" if ledger.memo.get(_RESTRICTED_KEY) else "Family"
 
 
-BucketFilter = Literal["all", "mutual_funds", "stocks", "etfs", "equity", "fixed_gold"]
+BucketFilter = Literal["all", "mutual_funds", "stocks", "etfs", "equity", "nps", "fixed_gold"]
 
 
 def _parse_iso_date(raw: str | None, field_name: str) -> date | None:

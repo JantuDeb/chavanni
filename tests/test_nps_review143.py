@@ -496,7 +496,7 @@ def test_scheme_xirr_left_out_with_reason_after_change_but_family_stays(tmp_path
     assert ov["xirr_excluded_count"] == 0
     assert all(r["code"] != "nps_scheme_change" for r in ov["returns_left_out"])
     # Whole NPS bucket too (same as family once only NPS is held).
-    ov_bucket = client.get("/api/overview?bucket=fixed_gold").json()
+    ov_bucket = client.get("/api/overview?bucket=nps").json()
     assert ov_bucket["xirr_pct"] is not None
     assert all(r["code"] != "nps_scheme_change" for r in ov_bucket["returns_left_out"])
 

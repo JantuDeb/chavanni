@@ -111,6 +111,7 @@ const BUCKETS = [
   { id: "mutual_funds", label: "MFs" },
   { id: "stocks", label: "Stocks" },
   { id: "etfs", label: "ETFs" },
+  { id: "nps", label: "NPS" },
   { id: "fixed_gold", label: "Fixed/Gold" },
 ];
 

@@ -26,10 +26,12 @@ const page = (
     lots = [],
     events = [],
     accounts = [],
+    bucket = "all",
   }: {
     lots?: components["schemas"]["LotDto"][];
     events?: components["schemas"]["RecentEventDto"][];
     accounts?: components["schemas"]["AccountDto"][];
+    bucket?: string;
   } = {}
 ) => {
   const done = vi.fn().mockResolvedValue(undefined);
@@ -40,6 +42,7 @@ const page = (
       events={events}
       unmatchedSales={[]}
       accounts={accounts}
+      bucket={bucket}
       privacy={false}
       onSelectInstrument={vi.fn()}
       onOpenManualPanel={vi.fn()}
@@ -53,6 +56,23 @@ const page = (
 };
 
 describe("HoldingsPage positions", () => {
+  it("shows the NPS panel only under the All and NPS asset filters", () => {
+    const { unmount } = page([]);
+    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
+    unmount();
+
+    const mutual = page([], { bucket: "mutual_funds" });
+    expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
+    mutual.unmount();
+
+    const fixed = page([], { bucket: "fixed_gold" });
+    expect(screen.queryByRole("region", { name: "NPS holdings" })).toBeNull();
+    fixed.unmount();
+
+    page([], { bucket: "nps" });
+    expect(screen.getByRole("region", { name: "NPS holdings" })).toBeTruthy();
+  });
+
   it("shows the owner next to same-named accounts in open lots and ledger events", () => {
     const lot = (lotId: number, accountId: number, ownerPan: string) =>
       ({

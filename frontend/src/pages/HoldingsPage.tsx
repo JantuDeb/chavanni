@@ -23,6 +23,7 @@ export interface HoldingsPageProps {
   unmatchedSales: UnmatchedSaleDto[];
   selectedPan?: string;
   selectedInstrumentId?: number | null;
+  bucket?: string;
   privacy: boolean;
   sampleMode?: boolean;
   onSelectInstrument: (id: number | null) => void;
@@ -45,6 +46,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   unmatchedSales,
   selectedPan,
   selectedInstrumentId = null,
+  bucket = "all",
   privacy,
   sampleMode = false,
   onSelectInstrument,
@@ -158,7 +160,9 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           {notice}
         </div>
       )}
-      <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
+      {(bucket === "all" || bucket === "nps") && (
+        <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
+      )}
 
       {actionMsg && (
         <div

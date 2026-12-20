@@ -183,7 +183,15 @@ def test_mcp_readonly_tools(tmp_path: Path) -> None:
 
     for tname in ("get_overview", "get_holdings", "get_lots", "get_reconcile_status"):
         bucket_prop = tools_by_name[tname].input_schema["properties"]["bucket"]
-        assert bucket_prop["enum"] == ["all", "mutual_funds", "stocks", "etfs", "equity", "fixed_gold"]
+        assert bucket_prop["enum"] == [
+            "all",
+            "mutual_funds",
+            "stocks",
+            "etfs",
+            "equity",
+            "nps",
+            "fixed_gold",
+        ]
 
     with pytest.raises(ToolError):
         asyncio.run(mcp.call_tool("get_overview", {"bucket": "mf"}))

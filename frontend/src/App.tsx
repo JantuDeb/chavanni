@@ -1015,6 +1015,7 @@ export const App: React.FC = () => {
               unmatchedSales={unmatchedSales}
               selectedPan={selectedPan}
               selectedInstrumentId={selectedInstrumentId}
+              bucket={selectedBucket}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
               onSelectInstrument={(id) => {

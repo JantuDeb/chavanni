@@ -265,7 +265,7 @@ def test_tier_i_and_tier_ii_accounts_contributions_valuation_allocation_and_priv
     assert h1["cost_basis"] == "2000.00"
     assert h1["latest_price"] == "25.00"
     assert h1["market_value"] == "2500.00"
-    assert h1["bucket"] == "fixed_gold"
+    assert h1["bucket"] == "nps"
     assert h1["nps_details"] == {
         "scheme_code": "SM001003",
         "pension_fund_manager": "SBI Pension Funds",

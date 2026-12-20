@@ -5,7 +5,7 @@ Chavanni is an end-of-day portfolio tracking and tax-worksheet workbench. It kee
 ## Navigation, scope and privacy
 
 - **Left rail:** **Portfolio** (Overview, Holdings, Data Health, Overlap & Risk), **Operations** (Inbox & Sync, Reconcile), and **Tax & System** (Tax & Income, Settings). Warning badges show items needing attention.
-- **Scope bar:** choose **Family** or a specific PAN and an asset bucket (`All`, `MFs`, `Stocks`, `ETFs`, `Fixed/Gold`). The scope stays visible across screens.
+- **Scope bar:** choose **Family** or a specific PAN and an asset bucket (`All`, `MFs`, `Stocks`, `ETFs`, `NPS`, `Fixed/Gold`). The scope stays visible across screens.
 - **Privacy:** press `P` or use the Privacy button to mask every rupee amount across tables and charts with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; each shown PAN has an eye button that reveals that one PAN, while privacy mode hides all of them. Pickers and option lists show only the label and masked PAN. NPS PRANs are masked the same way.
 - **Keyboard:** `Ctrl/Cmd+K` opens the command palette, `/` filters the active table, `?` shows shortcuts, `Esc` closes panels and dialogs, and `g` followed by `o/h/d/t/i/r/l/s` jumps to each screen.
 - **Holding detail:** selecting a row opens a detail panel. From 1500 px it sits beside the table; on narrower screens it becomes a modal slide-over. It shows tax class, valuation history, and open FIFO lots with cost and acquisition date.

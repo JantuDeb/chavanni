@@ -309,10 +309,12 @@ class Instrument:
             return "mutual_funds"
         if ek in ("equity", "etf"):
             return "equity"
+        if ek == "nps":
+            return "nps"
         return "fixed_gold"
 
     def matches_bucket(self, bucket: str | None) -> bool:
-        """Match either fine-grained asset filters (stocks/etfs/mutual_funds) or broad buckets."""
+        """Match either fine-grained asset filters (stocks/etfs/mutual_funds/nps) or broad buckets."""
         if not bucket or bucket == "all":
             return True
         ek = self.effective_kind
@@ -324,8 +326,10 @@ class Instrument:
             return ek == "etf"
         if bucket == "equity":
             return ek in ("equity", "etf")
+        if bucket == "nps":
+            return ek == "nps"
         if bucket == "fixed_gold":
-            return ek not in ("mutual_fund", "equity", "etf")
+            return ek not in ("mutual_fund", "equity", "etf", "nps")
         return self.bucket == bucket
 
 
