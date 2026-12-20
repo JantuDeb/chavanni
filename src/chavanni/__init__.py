@@ -1,3 +1,3 @@
 """Chavanni: local-first Indian stocks and mutual funds portfolio manager."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
