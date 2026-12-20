@@ -109,7 +109,7 @@ export const OverviewHero: React.FC<{
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-transparent text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? "Syncing…" : "Sync Free Feeds"}</span>
+            <span>{syncing ? "Syncing…" : "Sync feeds"}</span>
           </button>
           {sampleMode && (
             <span className="text-[11px] text-[var(--cv-ink-muted)]">

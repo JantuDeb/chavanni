@@ -216,7 +216,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             {
               id: "act-sync",
               section: "Actions",
-              label: "Sync free market feeds",
+              label: "Sync feeds",
               sub: "Refresh AMFI NAVs, NSE Bhavcopy & Nifty 50 TRI",
               icon: RefreshCw,
               onSelect: onSyncAll,

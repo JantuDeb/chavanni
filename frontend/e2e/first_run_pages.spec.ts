@@ -247,7 +247,7 @@ test("sample mode is separate, labelled on every page, opens in two tabs and lea
   await expectSampleBanner(page);
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
-  const syncFeeds = page.getByRole("button", { name: "Sync Free Feeds" });
+  const syncFeeds = page.getByRole("button", { name: "Sync feeds" });
   await expect(syncFeeds).toBeDisabled();
   await expect(syncFeeds).toHaveAttribute("title", "Not available with sample data");
 

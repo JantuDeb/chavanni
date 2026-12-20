@@ -433,7 +433,7 @@ test("new person, lost answer, data refresh, save again adds one purchase", asyn
   await expect(panel.getByText(/may already be saved/)).toBeVisible();
   // Refresh all app data while the form stays open beside the page (non-modal at 1500px).
   await page.keyboard.press("Control+k");
-  await page.getByRole("button", { name: /Sync free market feeds/ }).click();
+  await page.getByRole("button", { name: /Sync feeds/ }).click();
   await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Save transaction" }).click();
