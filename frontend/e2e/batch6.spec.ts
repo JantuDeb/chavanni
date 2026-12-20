@@ -142,6 +142,8 @@ test("B3: typing and choosing in the matching form keeps text and focus", async 
 test("N5: a failed column read hides the old Still needed list until Try again succeeds", async ({ page }) => {
   await openApp(page, "/inbox");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  const uploadTab = page.getByRole("button", { name: /^Upload$/ });
+  if (await uploadTab.count()) await uploadTab.click();
   let failPlan = false;
   await page.route("**/api/imports/mapping/plan", async (route) => {
     if (failPlan) {
@@ -271,6 +273,8 @@ test("B1/B2: preview controls are locked while a two-file answer is pending, and
 test("note 1: closing unchanged matching keeps Commit, and good files commit beside an unreadable one", async ({ page }) => {
   await openApp(page, "/inbox");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  const uploadTab = page.getByRole("button", { name: /^Upload$/ });
+  if (await uploadTab.count()) await uploadTab.click();
 
   // (c) Change a matching field, close without continuing: the earlier matching and Commit stay.
   const mappedName = "n1-mapped.csv";
