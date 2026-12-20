@@ -4,6 +4,11 @@ import type { NavTab } from "../components/shell/AppShell";
 import { apiJson } from "../lib/api";
 import { createLatestOnly, type LatestOnly } from "../lib/dataHealth";
 import { currentFyIst } from "../lib/istDate";
+import type {
+  ExtensionsListResponse,
+  ExtensionDto,
+  ReviewListResponse,
+} from "../lib/extensions";
 
 type AuthStatusResponse = components["schemas"]["AuthStatusResponse"];
 type MetaResponse = components["schemas"]["MetaResponse"];
@@ -73,6 +78,11 @@ export function useLedgerData({
   const [jobs, setJobs] = useState<JobRunDto[]>([]);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummaryResponse | null>(null);
   const [mcpTokens, setMcpTokens] = useState<McpTokenDto[]>([]);
+  const [extensions, setExtensions] = useState<ExtensionDto[]>([]);
+  const [inboxSummary, setInboxSummary] = useState<ReviewListResponse>({
+    items: [],
+    pending_count: 0,
+  });
   const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [recoveryKeyStatus, setRecoveryKeyStatus] = useState<RecoveryKeyStatusDto | null>(null);
@@ -157,6 +167,23 @@ export function useLedgerData({
     },
     [scopeQs]
   );
+
+  useEffect(() => {
+    if (!auth?.authenticated || auth.scope !== "full") return;
+    let stopped = false;
+    const loadReview = async () => {
+      try {
+        const res = await apiJson<ReviewListResponse>("/api/inbox/summary");
+        if (!stopped) setInboxSummary(res);
+      } catch {
+        // The badge is optional context; pages still work when it cannot load.
+      }
+    };
+    void loadReview();
+    return () => {
+      stopped = true;
+    };
+  }, [auth?.authenticated, auth?.scope, dataEpoch]);
 
   useEffect(() => {
     if (!auth?.authenticated || auth.scope !== "full") return;
@@ -364,15 +391,17 @@ export function useLedgerData({
               if (signal?.aborted || !canApply()) return;
               setLookThrough(ltRes);
             } else if (targetTab === "settings") {
-              const [setSum, tokList, pkList, secList, jobList, sessList, recStatus] = await Promise.all([
-                apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
-                apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
-                apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
-                apiJson<string[]>("/api/settings/secrets", reqInit),
-                apiJson<JobRunDto[]>("/api/jobs", reqInit),
-                apiJson<SessionDto[]>("/api/settings/sessions", reqInit),
-                apiJson<RecoveryKeyStatusDto>("/api/settings/recovery-key", reqInit),
-              ]);
+              const [setSum, tokList, pkList, secList, jobList, sessList, recStatus, extList] =
+                await Promise.all([
+                  apiJson<SettingsSummaryResponse>("/api/settings/summary", reqInit),
+                  apiJson<McpTokenDto[]>("/api/settings/mcp-tokens", reqInit),
+                  apiJson<PasskeyDto[]>("/api/settings/passkeys", reqInit),
+                  apiJson<string[]>("/api/settings/secrets", reqInit),
+                  apiJson<JobRunDto[]>("/api/jobs", reqInit),
+                  apiJson<SessionDto[]>("/api/settings/sessions", reqInit),
+                  apiJson<RecoveryKeyStatusDto>("/api/settings/recovery-key", reqInit),
+                  apiJson<ExtensionsListResponse>("/api/settings/extensions", reqInit),
+                ]);
               if (signal?.aborted || !canApply()) return;
               setSessions(sessList);
               setRecoveryKeyStatus(recStatus);
@@ -381,6 +410,7 @@ export function useLedgerData({
               setPasskeys(pkList);
               setSecretNames(secList);
               setJobs(jobList);
+              setExtensions(extList.extensions);
             }
 
             tabKeyRef.current[targetTab] = tabSig;
@@ -505,6 +535,8 @@ export function useLedgerData({
     setJobs([]);
     setSettingsSummary(null);
     setMcpTokens([]);
+    setExtensions([]);
+    setInboxSummary({ items: [], pending_count: 0 });
     setPasskeys([]);
     setSessions([]);
     setRecoveryKeyStatus(null);
@@ -551,6 +583,8 @@ export function useLedgerData({
     jobs,
     settingsSummary,
     mcpTokens,
+    extensions,
+    inboxSummary,
     passkeys,
     sessions,
     recoveryKeyStatus,

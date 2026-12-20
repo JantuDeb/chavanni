@@ -17,6 +17,12 @@ import { panById, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./l
 import { buildSameOriginUrl } from "./lib/url";
 import { currentFyIst } from "./lib/istDate";
 import { apiJson, setApiDataMode } from "./lib/api";
+import {
+  OpenInboxReviewContext,
+  type ExtensionCreatedResponse,
+  type ExtensionDto,
+  type ManifestPreviewResponse,
+} from "./lib/extensions";
 
 // Each page and the holding panels load only when they are first needed. ECharts loads separately
 // when a chart actually renders (see charts/echartsLoader.ts).
@@ -62,7 +68,6 @@ type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateRespons
 
 type ReverseImportDto = components["schemas"]["ReverseImportDto"];
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
-type McpTokenCreatedResponse = components["schemas"]["McpTokenCreatedResponse"];
 type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 const TAB_LOADING_LABELS: Record<NavTab, string> = {
@@ -129,7 +134,7 @@ const NAV_TABS: readonly NavTab[] = [
   "settings",
 ];
 
-type SettingsSubTab = "family" | "system" | "security" | "mcp";
+type SettingsSubTab = "family" | "system" | "security" | "connections";
 
 function settingsPathParts(hash: string): {
   tab: SettingsSubTab | null;
@@ -144,8 +149,10 @@ function settingsPathParts(hash: string): {
   const instrument = search.get("instrument") ?? hashQuery?.get("instrument");
   return {
     tab:
-      tabParam === "family" || tabParam === "system" || tabParam === "security" || tabParam === "mcp"
+      tabParam === "family" || tabParam === "system" || tabParam === "security"
         ? tabParam
+        : tabParam === "connections" || tabParam === "mcp"
+        ? "connections"
         : null,
     account: account && /^\d+$/.test(account) ? Number(account) : null,
     instrument: instrument && /^\d+$/.test(instrument) ? Number(instrument) : null,
@@ -204,7 +211,7 @@ export const App: React.FC = () => {
       : null;
     if (search.get("job") || hashQuery?.get("job")) return "jobs";
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    if (tab === "upload" || tab === "history" || tab === "jobs") return tab;
+    if (tab === "review" || tab === "upload" || tab === "history" || tab === "jobs") return tab;
     return "upload";
   });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
@@ -213,6 +220,16 @@ export const App: React.FC = () => {
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
     return new URLSearchParams(window.location.search).get("job") ?? hashQuery?.get("job") ?? null;
+  });
+  const inboxPickedRef = useRef(false);
+  const [reviewFocusId, setReviewFocusId] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const search = new URLSearchParams(window.location.search);
+    const hashQuery = window.location.hash.includes("?")
+      ? new URLSearchParams(window.location.hash.split("?")[1])
+      : null;
+    const review = search.get("review") ?? hashQuery?.get("review");
+    return review && /^\d+$/.test(review) ? Number(review) : null;
   });
   const [settingsSubTabRequest, setSettingsSubTabRequest] = useState<SettingsSubTab | null>(
     () => settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).tab
@@ -295,7 +312,8 @@ export const App: React.FC = () => {
     imports,
     jobs,
     settingsSummary,
-    mcpTokens,
+    extensions,
+    inboxSummary,
     passkeys,
     sessions,
     recoveryKeyStatus,
@@ -342,6 +360,7 @@ export const App: React.FC = () => {
     if (tab === "inbox") {
       params.push(`tab=${inboxSubTab}`);
       if (inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
+      if (reviewFocusId !== null) params.push(`review=${reviewFocusId}`);
     }
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
     // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox's query state to the hash.
@@ -361,7 +380,7 @@ export const App: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob]);
+  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob, reviewFocusId]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -388,9 +407,16 @@ export const App: React.FC = () => {
       if (nextTab === "inbox") {
         const hashJob = hashQuery?.get("job") ?? null;
         const hashTab = hashQuery?.get("tab");
+        const hashReview = hashQuery?.get("review");
         setInboxJob(hashJob);
+        setReviewFocusId(hashReview && /^\d+$/.test(hashReview) ? Number(hashReview) : null);
         if (hashJob) setInboxSubTab("jobs");
-        else if (hashTab === "upload" || hashTab === "history" || hashTab === "jobs") {
+        else if (
+          hashTab === "review" ||
+          hashTab === "upload" ||
+          hashTab === "history" ||
+          hashTab === "jobs"
+        ) {
           setInboxSubTab(hashTab);
         }
       }
@@ -564,21 +590,31 @@ export const App: React.FC = () => {
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam) setInboxSubTab("jobs");
-      else if (tabParam === "upload" || tabParam === "history" || tabParam === "jobs") {
+      else if (
+        tabParam === "review" ||
+        tabParam === "upload" ||
+        tabParam === "history" ||
+        tabParam === "jobs"
+      ) {
+        inboxPickedRef.current = true;
         setInboxSubTab(tabParam);
       }
       setInboxJob(jobParam);
+      const review = params.get("review");
+      setReviewFocusId(review && /^\d+$/.test(review) ? Number(review) : null);
     } else {
       setInboxJob(null);
+      setReviewFocusId(null);
     }
     if (target === "settings") {
       if (
         tabParam === "family" ||
         tabParam === "system" ||
         tabParam === "security" ||
+        tabParam === "connections" ||
         tabParam === "mcp"
       ) {
-        setSettingsSubTabRequest(tabParam);
+        setSettingsSubTabRequest(tabParam === "mcp" ? "connections" : tabParam);
       } else {
         setSettingsSubTabRequest(null);
       }
@@ -655,10 +691,34 @@ export const App: React.FC = () => {
     }
   }, [setBannerError]);
 
+  const openInboxReview = useCallback(
+    (reviewId?: number | null) => {
+      inboxPickedRef.current = true;
+      setInboxSubTab("review");
+      setReviewFocusId(reviewId ?? null);
+      setInboxJob(null);
+      setTab("inbox");
+      void refreshData();
+    },
+    [refreshData]
+  );
+
+  // When something is waiting, Inbox opens on To review unless the owner picked Upload.
+  useEffect(() => {
+    if (tab !== "inbox") return;
+    if (inboxPickedRef.current) return;
+    if (inboxSummary.pending_count > 0 && inboxSubTab === "upload") {
+      setInboxSubTab("review");
+    }
+  }, [tab, inboxSubTab, inboxSummary.pending_count]);
+
   const navBadges = useMemo<Partial<Record<NavTab, NavBadge>>>(() => {
     const out: Partial<Record<NavTab, NavBadge>> = {};
     const staleCount = overview?.freshness_chips.filter((c) => c.stale).length || 0;
-    if (staleCount > 0) {
+    const reviewCount = inboxSummary.pending_count || 0;
+    if (reviewCount > 0) {
+      out.inbox = { count: reviewCount, tone: "info" };
+    } else if (staleCount > 0) {
       out.inbox = { count: staleCount, tone: "warning" };
     }
     const reconcileMismatches = loadedTabs.reconcile
@@ -674,7 +734,7 @@ export const App: React.FC = () => {
       out.health = { count: healthCount, tone: "warning" };
     }
     return out;
-  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth]);
+  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, inboxSummary.pending_count]);
 
   // Escape closes a panel even while its holding detail is still loading (before the panel's
   // focus trap is mounted). When a trap is mounted it handles Escape itself as the topmost trap.
@@ -860,6 +920,7 @@ export const App: React.FC = () => {
   ) : undefined;
 
   return (
+    <OpenInboxReviewContext.Provider value={openInboxReview}>
     <QualityUiContext.Provider value={qualityUi}>
     <AppShell
       activeTab={tab}
@@ -1135,8 +1196,39 @@ export const App: React.FC = () => {
               activeSubTab={inboxSubTab}
               focusJob={inboxJob}
               onChangeSubTab={(next) => {
+                inboxPickedRef.current = true;
+                if (next !== "review") setReviewFocusId(null);
                 setInboxSubTab(next);
                 setInboxJob(null);
+              }}
+              reviewItems={inboxSummary.items}
+              reviewPendingCount={inboxSummary.pending_count}
+              reviewFocusId={reviewFocusId}
+              onReviewPreview={async (reviewId, fd) => {
+                const body: Record<string, unknown> = {};
+                const pw = fd.get("password");
+                if (typeof pw === "string" && pw) body.password = pw;
+                for (const key of ["pan_confirmations", "account_overrides"]) {
+                  const raw = fd.get(key);
+                  if (typeof raw === "string" && raw) {
+                    try {
+                      body[key] = JSON.parse(raw);
+                    } catch {
+                      // Ignore malformed choices; the preview still loads.
+                    }
+                  }
+                }
+                return apiJson<ImportPreviewResponse>(
+                  `/api/inbox/review/${reviewId}/preview`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body),
+                  }
+                );
+              }}
+              onRefreshInbox={async () => {
+                await refreshData();
               }}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
@@ -1234,7 +1326,8 @@ export const App: React.FC = () => {
           {tab === "settings" && (
             <SettingsPage
               summary={settingsSummary}
-              mcpTokens={mcpTokens}
+              extensions={extensions}
+              pendingReviewCount={inboxSummary.pending_count}
               passkeys={passkeys}
               sessions={sessions}
               recoveryKeyStatus={recoveryKeyStatus}
@@ -1258,21 +1351,79 @@ export const App: React.FC = () => {
                 await refreshData();
                 return res;
               }}
-              onCreateMcpToken={async (label, expiresInDays, panIds) => {
-                const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    label,
-                    expires_in_days: expiresInDays,
-                    pan_ids: panIds,
-                  }),
-                });
+              onPreviewManifest={async (toml) => {
+                const res = await apiJson<ManifestPreviewResponse>(
+                  "/api/settings/extensions/preview-manifest",
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ manifest_toml: toml }),
+                  }
+                );
+                return res;
+              }}
+              onCreateExtension={async (body) => {
+                const res = await apiJson<ExtensionCreatedResponse>(
+                  "/api/settings/extensions",
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body),
+                  }
+                );
                 await refreshData();
                 return res;
               }}
-              onRevokeMcpToken={async (id) => {
-                await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
+              onUpdateExtension={async (id, patch) => {
+                await apiJson<ExtensionDto>(
+                  `/api/settings/extensions/${encodeURIComponent(id)}`,
+                  {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(patch),
+                  }
+                );
+                await refreshData();
+              }}
+              onUpdateExtensionManifest={async (id, toml) => {
+                await apiJson<ExtensionDto>(
+                  `/api/settings/extensions/${encodeURIComponent(id)}/manifest`,
+                  {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ manifest_toml: toml }),
+                  }
+                );
+                await refreshData();
+              }}
+              onResumeExtension={async (id) => {
+                await apiJson(`/api/settings/extensions/${encodeURIComponent(id)}/resume`, {
+                  method: "POST",
+                });
+                await refreshData();
+              }}
+              onRevokeExtension={async (id) => {
+                await apiJson(`/api/settings/extensions/${encodeURIComponent(id)}`, {
+                  method: "DELETE",
+                });
+                await refreshData();
+              }}
+              onRevokeExtensionToken={async (id, tokenId) => {
+                await apiJson(
+                  `/api/settings/extensions/${encodeURIComponent(id)}/tokens/${tokenId}`,
+                  { method: "DELETE" }
+                );
+                await refreshData();
+              }}
+              onInvokeExtensionAction={async (id, actionId) => {
+                await apiJson(
+                  `/api/settings/extensions/${encodeURIComponent(id)}/actions/${encodeURIComponent(actionId)}`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({}),
+                  }
+                );
                 await refreshData();
               }}
               onUpsertPan={async (pan, label, isPrimary) => {
@@ -1380,5 +1531,6 @@ export const App: React.FC = () => {
       </PageLoadErrorBoundary>
     </AppShell>
     </QualityUiContext.Provider>
+    </OpenInboxReviewContext.Provider>
   );
 };
