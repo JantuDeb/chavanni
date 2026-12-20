@@ -263,7 +263,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             />
           </div>
           <div className="text-[11px] text-[var(--cv-ink-muted)]">
-            Companies + each covered fund&apos;s not-in-shares part
+            Direct shares + fund share rows
           </div>
         </div>
 
@@ -315,7 +315,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                 <Money value={data.estimated_annual_commission_drag} privacy={privacy} />
               </div>
               <div className="text-[11px] text-[var(--cv-ink-muted)]">
-                Switch Regular plans to Direct to save
+                Switching to Direct saves this
               </div>
             </>
           ) : (
@@ -324,7 +324,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
                 ₹0 · All Direct ✓
               </div>
               <div className="text-[11px] text-[var(--cv-ink-muted)]">
-                Zero distributor commission drag
+                No plan commission drag
               </div>
             </>
           )}

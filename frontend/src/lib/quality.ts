@@ -35,6 +35,39 @@ export function qualityExplanation(quality: QualityLike, privacy: boolean): stri
     .join("\n");
 }
 
+function compactInr(value: number): string {
+  if (value >= 1e7) return `₹${(value / 1e7).toFixed(2)} Cr`;
+  if (value >= 1e5) return `₹${(value / 1e5).toFixed(2)} L`;
+  if (value >= 1e3) return `₹${(value / 1e3).toFixed(1)}K`;
+  return `₹${value.toFixed(0)}`;
+}
+
+/**
+ * One short line for a banner: how many inputs are affected, their total value where every
+ * reason has one, and the reason labels. Full explanations stay in the badge tooltip.
+ */
+export function qualityBrief(quality: QualityLike, privacy: boolean): string {
+  const reasons = quality.reasons ?? [];
+  if (reasons.length === 0) return maskQualityText(quality.note || "", privacy);
+  let count = 0;
+  let allKnown = true;
+  let total = 0;
+  const labels: string[] = [];
+  for (const r of reasons) {
+    count += r.count ?? 1;
+    if (r.value === undefined || r.value === null || r.value === "" || r.value_unknown) {
+      allKnown = false;
+    } else {
+      total += Number(r.value) || 0;
+    }
+    const label = (r.label || "").trim().toLowerCase();
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  const value = allKnown && total > 0 ? ` · ${privacy ? "₹••••" : compactInr(total)}` : "";
+  const noun = count === 1 ? "item" : "items";
+  return `${count} ${noun}${value}: ${labels.join(", ")}.`;
+}
+
 /** The model's summary sentences, masked in privacy mode. */
 export function qualitySummaryText(quality: QualityLike, privacy: boolean): string {
   return maskQualityText(quality.note || "", privacy);

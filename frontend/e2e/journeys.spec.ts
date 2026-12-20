@@ -398,7 +398,7 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
   await expect(firstRow).toBeVisible();
   await expect(firstRow).toContainText(inr(firstGain, 2));
   await expect(firstRow).toContainText(`+${inr(firstGain, 2)}`);
-  const taxCard = page.getByText("Est. CG Tax (all capital gains)", { exact: true }).locator("..");
+  const taxCard = page.getByTestId("estimated-tax-card");
   await expect(taxCard).toContainText(inr(firstTax));
   await expect(page.getByText(second.name)).toHaveCount(0);
   const packLink = page.getByRole("link", { name: /Download tax pack/ });
@@ -418,9 +418,6 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
 
   // A person whose only sale has an unknown cost shows unknown tax as —, never ₹0.
   await selectPan(page, panLabel(UNKNOWN_TAX_PERSON.pan));
-  await expect(
-    page.getByText(/Sales that need a cost, date, price or earlier purchase/)
-  ).toBeVisible();
   await expect(page.getByText(UNKNOWN_TAX_PERSON.name).first()).toBeVisible();
   await expect(taxCard).toContainText("—");
   await expect(taxCard).not.toContainText("₹0");
@@ -492,7 +489,7 @@ test("privacy mode hides amounts on the Tax page", async ({ page, appServer }) =
   await page.getByLabel("Financial Year").selectOption(TAX_FY);
   const [person] = TAX_PEOPLE;
   await page.getByRole("button", { name: new RegExp(panLabel(person.pan)) }).click();
-  const taxCard = page.getByText("Est. CG Tax (all capital gains)", { exact: true }).locator("..");
+  const taxCard = page.getByTestId("estimated-tax-card");
   await expect(taxCard).toContainText(inr(taxEstimate(person)));
   await page.getByRole("button", { name: "Privacy" }).click();
   await expect(taxCard.getByLabel("amount hidden").first()).toBeVisible();

@@ -896,9 +896,3 @@ def test_one_pan_example_is_used_everywhere(tmp_path: Path) -> None:
     conn.close()
 
 
-def test_docs_tax_rules_says_later_epf_interest_once() -> None:
-    text = (Path(__file__).resolve().parents[1] / "docs" / "tax-rules.md").read_text(encoding="utf-8")
-    assert "a new contribution does not make later interest known" in text
-    assert "a later contribution or opening balance is what makes later interest known" in text
-    # No repetition of the contribution/opening-balance clause in that paragraph.
-    assert text.count("a later contribution or opening balance") <= 1

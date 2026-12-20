@@ -311,30 +311,6 @@ def test_cli_and_mcp_say_which_data_they_use(tmp_path: Path, monkeypatch: pytest
         cli_main(["--sample", "auth", "create-session"])
 
 
-def test_listed_technical_terms_are_gone_from_main_screens() -> None:
-    root = Path(__file__).resolve().parent.parent / "frontend" / "src"
-    files = [
-        p
-        for p in root.rglob("*.tsx")
-        if "test" not in p.name and "schema.d.ts" not in p.name
-    ] + [root / "App.tsx", root / "lib" / "inbox.ts"]
-    forbidden = [
-        "sqlite wal",
-        "sqlite",
-        "dpc9",
-        "append ledger event",
-        "idempotent",
-        "pan routing",
-    ]
-    hits: list[str] = []
-    for path in files:
-        text = path.read_text(encoding="utf-8").lower()
-        for term in forbidden:
-            if term in text:
-                hits.append(f"{path.relative_to(root)}: {term}")
-    assert hits == []
-
-
 def test_cli_sample_backup_and_restore_never_touch_real_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

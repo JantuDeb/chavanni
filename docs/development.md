@@ -28,6 +28,10 @@ Coverage includes:
 
 If Playwright Chromium is missing, stop and run the install command above. No system packages are needed. The size check counts both first-page route chunks (`AuthScreen` and `OverviewPage`) and their static imports/preloads, not dynamically loaded pages or ECharts.
 
+## Test policy
+
+Tests assert behaviour, data, privacy and accessibility contracts. Do not pin prose, docs wording, comments, source strings or CSS class names unless that wording or format is the product (for example the tax disclaimer, privacy masks or export/status codes). Locate UI through roles, labels, URLs and stable `data-testid` hooks rather than copy. See [Test audit](test-audit.md) for categories and the current classification.
+
 ## Privacy scan
 
 `scripts/check_private_data.py` fails if any file tracked by git contains:

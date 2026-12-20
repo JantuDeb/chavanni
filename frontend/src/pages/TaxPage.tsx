@@ -12,7 +12,7 @@ import { TaxPanPicker } from "../components/tax/TaxPanPicker";
 import { TaxRealizedTab } from "../components/tax/TaxRealizedTab";
 import type { EventEditPayload } from "../lib/eventEdit";
 import { maskPanText, panById } from "../lib/pan";
-import { qualitySummaryText } from "../lib/quality";
+import { qualityBrief } from "../lib/quality";
 
 type PanDto = components["schemas"]["PanDto"];
 type GainsResponse = components["schemas"]["GainsResponse"];
@@ -326,13 +326,16 @@ export const TaxPage: React.FC<TaxPageProps> = ({
           role="status"
           className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)]"
         >
-          {qualitySummaryText(gains.tax_quality, privacy)}
+          {qualityBrief(gains.tax_quality, privacy)}{" "}
+          {gains.tax_quality.state === "estimated"
+            ? "Estimated from unverified inputs."
+            : "Left out of this estimate until fixed."}
         </div>
       )}
 
       {/* Exemption Summary Strip (when single PAN & gains/harvest tabs) */}
       {selectedPan && tab !== "income" && gains && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
           <div className="cv-card p-4 space-y-1.5 min-w-0">
             <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
               <span>{taxLabels?.ltcg_112a_label ?? "Equity LTCG"}</span>
@@ -470,9 +473,15 @@ export const TaxPage: React.FC<TaxPageProps> = ({
             </div>
           </div>
 
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
-              Est. CG Tax (all capital gains)
+          <div data-testid="estimated-tax-card" className="cv-card p-4 space-y-1 min-w-0 flex flex-col">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap">
+              <span>Est. CG Tax (all capital gains)</span>
+              {(gains.estimate_leaves_out ?? []).length > 0 && (
+                <InfoTip
+                  label={`What this estimate leaves out (${(gains.estimate_leaves_out ?? []).length})`}
+                  explanation={(gains.estimate_leaves_out ?? []).map((item) => `• ${item}`).join("\n")}
+                />
+              )}
             </div>
             <div className="text-[19px] font-semibold flex flex-wrap items-center gap-1.5">
               <Money
@@ -510,26 +519,13 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               </span>
               <InfoTip label="Loss set-off order" explanation={gains.loss_set_off_note} />
             </div>
-            {(gains.estimate_leaves_out ?? []).length > 0 && (
-              <div className="mt-2 pt-2 border-t border-[var(--cv-rule)] text-[11px] text-[var(--cv-ink-muted)]">
-                <div className="font-semibold text-[var(--cv-ink)] mb-1">
-                  What this estimate leaves out
-                </div>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  {(gains.estimate_leaves_out ?? []).map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         </div>
       )}
 
       {selectedPan && tab !== "income" && rowsFiltered && (
         <p className="text-[12px] text-[var(--cv-ink-muted)]">
-          The asset filter only limits the rows listed below. Totals, the speculative total,
-          estimated tax and tax-free room cover all of this PAN&apos;s assets.
+          Filters only change the rows below; totals cover all this PAN&apos;s assets.
         </p>
       )}
 

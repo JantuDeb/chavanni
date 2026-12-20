@@ -7,52 +7,52 @@ export const GLOSSARY = {
   TWR: {
     term: "TWR (Time-Weighted Return)",
     explanation:
-      "Measures pure investment performance by stripping out the timing and size of your deposits and withdrawals — ideal for comparing directly against Nifty 50 TRI.",
+      "Return ignoring deposit and withdrawal timing. Compare directly with Nifty 50 TRI.",
   },
   XIRR: {
     term: "XIRR (Extended Internal Rate of Return)",
     explanation:
-      "Your money-weighted annualized return, accounting for the exact dates and amounts of every SIP, purchase, dividend, and redemption.",
+      "Annualised return on your money, weighted by the dates and amounts of each cashflow.",
   },
   SEC_112A: {
     term: "Equity LTCG (s.112A / s.198)",
     explanation:
-      "Long-term capital gains on Indian equities and equity mutual funds. The rate and yearly exemption depend on the selected financial year and follow the dated tax rule table.",
+      "Long-term equity gains. Rate and yearly exemption follow the selected financial year.",
   },
   SEC_111A: {
     term: "Equity STCG (s.111A / s.196)",
     explanation:
-      "Short-term capital gains on listed Indian equities and equity-oriented mutual funds. The rate depends on the transfer date and selected financial year and follows the dated tax rule table.",
+      "Short-term equity gains. Rate follows the sale date and financial year.",
   },
   SEC_50AA: {
     term: "Specified funds (s.50AA / s.76)",
     explanation:
-      "Gains on specified mutual funds and other debt assets follow the dated tax rule table for the selected financial year. Specified funds acquired on or after the cutoff are treated as short-term and taxed at your slab rate.",
+      "Debt and specified-fund gains follow the dated tax table. Later purchases are taxed at slab rate.",
   },
   GRANDFATHERING: {
     term: "31 Jan 2018 Grandfathering",
     explanation:
-      "For equity shares and equity MFs bought before 1 Feb 2018, the cost of acquisition is stepped up to the Fair Market Value on 31 Jan 2018 (capped at sale price). It is not applied to shares split after 31 Jan 2018, at a gain or a loss (not verified).",
+      "Equity bought before 1 Feb 2018 may use 31 Jan 2018 FMV as cost (capped at sale price). Not applied to post-split shares or to losses (not verified).",
   },
   EFFECTIVE_STOCKS: {
     term: "Effective Stocks (1 / Σw²)",
     explanation:
-      "Inverse Herfindahl index of your true look-through equity portfolio. Even if you own 80 stocks, if 5 stocks hold 80% of your money, effective stocks may only be ~7–10. Higher means better diversification.",
+      "1 / Σw² of true equity exposure. Five stocks holding 80% score low; higher is more diversified.",
   },
   SEBI_OVERLAP: {
     term: "SEBI Feb-2026 Pairwise Overlap",
     explanation:
-      "Computed as Σ min(wA, wB) across common underlying equity stocks between two mutual fund schemes, excluding hedged equity / arbitrage positions. Above 40% signals redundant holdings.",
+      "Σ min(wA, wB) across shared equity stocks, excluding hedged/arbitrage positions. Above 40% is heavy overlap.",
   },
   INTRADAY_SPECULATIVE: {
     term: "Speculative / intraday (not verified)",
     explanation:
-      "Same-day buys and sells of the same share or ETF in one account are treated as speculative business income, not capital gains (1961 Act s.43(5), s.73; 2025 Act s.66(31), s.113). Matching same-day trades before FIFO is not prescribed by any Act, Rule or circular, so it is not verified. Speculation income is taxed at slab rates and is not included in the capital-gains estimate; a speculation loss can be set off only against speculation profit, so it never reduces capital gains.",
+      "Same-day buy and sell of the same share or ETF in one account is speculative business income, not capital gains (1961 Act s.43(5), s.73; 2025 Act s.66(31), s.113). Matching before FIFO is not prescribed, so this is not verified. Taxed at slab rates and left out of the capital-gains estimate; a speculation loss offsets only speculation profit.",
   },
   IFOS: {
     term: "Income from Other Sources",
     explanation:
-      "Dividends, SGB semi-annual interest, and taxable EPF interest (> ₹2.5 L/yr employee contribution) are taxed at your normal income tax slab under Income from Other Sources. Dividends from Indian companies and funds received before 1 April 2020 follow the rules shown for that year.",
+      "Dividends, SGB interest and taxable EPF interest (> ₹2.5 L/yr employee contribution) are taxed at slab rates under Other Sources. Pre-1 Apr 2020 dividends follow that year's rules.",
   },
 } as const;
 

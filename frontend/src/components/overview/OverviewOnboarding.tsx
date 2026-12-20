@@ -26,7 +26,7 @@ export const OverviewOnboarding: React.FC<{
       </p>
     </div>
 
-    <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
       <section className="cv-card p-5 sm:p-6 space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] flex items-center justify-center shrink-0">
@@ -118,7 +118,7 @@ export const OverviewOnboarding: React.FC<{
         </p>
       </section>
 
-      <section className="cv-card p-5 sm:p-6 space-y-4">
+      <section className="cv-card p-5 sm:p-6 space-y-4 flex flex-col">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-[2px] bg-[var(--cv-gold-soft)] text-[var(--cv-gold)] flex items-center justify-center shrink-0">
             <Database className="w-4 h-4" />
@@ -141,7 +141,7 @@ export const OverviewOnboarding: React.FC<{
         <button
           type="button"
           onClick={() => void onEnterSample()}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[2px] border border-[var(--cv-gold)] bg-[var(--cv-gold-soft)] text-[var(--cv-ink)] text-[13px] font-semibold hover:border-[var(--cv-accent)] transition-colors"
+          className="mt-auto w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[2px] border border-[var(--cv-gold)] bg-[var(--cv-gold-soft)] text-[var(--cv-ink)] text-[13px] font-semibold hover:border-[var(--cv-accent)] transition-colors"
         >
           <Database className="w-3.5 h-3.5" />
           <span>Explore with sample data</span>

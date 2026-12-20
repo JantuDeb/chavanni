@@ -723,33 +723,32 @@ ESTIMATE_OMISSION_ORDER: tuple[str, ...] = (
     "tds_advance_tax",
 )
 ESTIMATE_OMISSION_TEXTS: dict[str, str] = {
-    "surcharge": "Surcharge is not applied to the estimated tax.",
-    "cess": "Health and education cess is not applied to the estimated tax.",
+    "surcharge": "Surcharge not included.",
+    "cess": "Health and education cess not included.",
     "slab_gains": (
-        "Slab-rate gains (including s.50AA/s.76(2) gains, short-term non-equity gains and "
-        "speculation income) are not included in the estimated tax because your slab is unknown."
+        "Slab-rate gains not included (slab unknown): s.50AA/s.76(2), short-term non-equity "
+        "and speculation income."
     ),
     "brought_forward_capital_losses": (
-        "Brought-forward capital losses (carry-forward up to 8 years) are not set off."
+        "Brought-forward capital losses not set off (8-year carry-forward)."
     ),
     "brought_forward_speculation_losses": (
-        "Brought-forward speculation losses (carry-forward up to 4 years) are not set off."
+        "Brought-forward speculation losses not set off (4-year carry-forward)."
     ),
     "basic_exemption": (
-        "The adjustment for an unused basic exemption limit of a resident individual or HUF is "
-        "not applied to equity STCG or LTCG."
+        "Unused basic exemption not adjusted against equity STCG or LTCG."
     ),
     "stt_conditions": (
-        "The STT conditions for s.111A/s.196 and s.112A/s.198 are not checked."
+        "STT conditions for s.111A/s.196 and s.112A/s.198 not checked."
     ),
     "indexation_before_2024": (
-        "Indexation for transfers before 23 July 2024 is not applied; rows that need it are "
-        "marked unsupported and shown at an unindexed upper limit where that is valid."
+        "Indexation before 23 Jul 2024 not applied; affected rows show an unindexed upper "
+        "limit where valid."
     ),
     "s10_38_loss_bar": (
         "Long-term equity losses up to 31 March 2018 cannot be set off or carried forward."
     ),
-    "tds_advance_tax": "TDS and advance tax paid are not netted against the estimate.",
+    "tds_advance_tax": "TDS and advance tax not netted.",
 }
 
 

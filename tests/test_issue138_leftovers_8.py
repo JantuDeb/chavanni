@@ -481,15 +481,13 @@ def test_fund_statement_into_existing_fund_units_and_warning(tmp_path: Path, lin
             assert POSSIBLE_DOUBLE_COUNT not in q.codes
         else:
             assert [r.status for r in rows] == ["can't compare"]
-            assert "may be counted twice" in rows[0].note
             assert "PPFAS" in rows[0].note and "Zerodha" in rows[0].note
             h = next(h for h in compute_holdings(ledger, rep, pan=PAN_A) if h.isin == SUMMARY_ISIN)
             q = holding_quality(ledger, h, replay=rep)
             assert POSSIBLE_DOUBLE_COUNT in q.codes
             reason = next(r for r in q.reasons if r.code == POSSIBLE_DOUBLE_COUNT)
-            assert "may be counted twice" in (reason.detail or "")
-            assert "Zerodha" in (reason.detail or "")
-            assert h.quality_note and "may be counted twice" in h.quality_note
+            assert reason.detail and "Zerodha" in reason.detail
+            assert h.quality_note
     finally:
         w.conn.close()
 

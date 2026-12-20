@@ -614,8 +614,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     COST_UNKNOWN: ReasonSpec(
         COST_UNKNOWN,
         "Cost unknown",
-        "The statement lists the units but not what was paid for them. Gain, return and tax leave "
-        "them out rather than guessing. Enter the cost and purchase date from Holdings.",
+        "Enter the cost and purchase date in Holdings.",
         UNKNOWN,
         "/holdings",
         "Enter cost & date",
@@ -623,8 +622,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     PURCHASE_DATE_UNKNOWN: ReasonSpec(
         PURCHASE_DATE_UNKNOWN,
         "Purchase date unknown",
-        "The statement lists the units but not when they were bought. Holding period, XIRR and tax "
-        "leave them out rather than guessing. Enter the purchase date from Holdings.",
+        "Enter the purchase date in Holdings.",
         UNKNOWN,
         "/holdings",
         "Enter purchase date",
@@ -632,8 +630,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     SALE_PRICE_UNKNOWN: ReasonSpec(
         SALE_PRICE_UNKNOWN,
         "Sale price unknown",
-        "The depository statement shows a sale but no price. Import the broker's tradebook; gain "
-        "and tax stay empty until then.",
+        "No sale price on the depository statement. Import the broker's tradebook.",
         UNKNOWN,
         "/inbox",
         "Import tradebook",
@@ -641,8 +638,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     DISPOSAL_VALUE_UNKNOWN: ReasonSpec(
         DISPOSAL_VALUE_UNKNOWN,
         "Transfer value unknown",
-        "A transfer out has no amount, so the value of the units that left is not known. Edit the "
-        "transfer in the holding's transactions.",
+        "A transfer out has no amount. Edit it in the holding's transactions.",
         UNKNOWN,
         "/holdings",
         "Edit transfer amount",
@@ -650,8 +646,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     PRICE_MISSING: ReasonSpec(
         PRICE_MISSING,
         "Price missing",
-        "No price is stored for these units, so their value and returns cannot be worked out. "
-        "Run the price sync in Inbox; a manual holding needs a price.",
+        "No price stored. Run the price sync, or add a price to a manual holding.",
         UNKNOWN,
         "/inbox?tab=jobs",
         "Open Auto-sync & backups",
@@ -659,9 +654,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     NPS_TAX_UNSUPPORTED: ReasonSpec(
         NPS_TAX_UNSUPPORTED,
         "NPS tax isn't supported yet",
-        "NPS withdrawals, exit and annuity tax and Tier II sales are not computed yet. No tax "
-        "or gain figure is shown for them; check the rules and your NPS statement with a tax "
-        "professional.",
+        "NPS withdrawals and Tier II sales are not computed yet. Check with a tax professional.",
         UNKNOWN,
         None,
         None,
@@ -669,9 +662,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     CUSTOM_ASSET_TAX_UNSUPPORTED: ReasonSpec(
         CUSTOM_ASSET_TAX_UNSUPPORTED,
         "Work this out by hand",
-        "The app has no checked tax rule for custom assets or bonds. Each sale is listed with its "
-        "cost, sale amount and gain where known, but left out of every total and the tax pack; "
-        "work out its tax by hand.",
+        "No checked tax rule for custom assets or bonds. Left out of totals; work out the tax by hand.",
         UNKNOWN,
         None,
         None,
@@ -679,8 +670,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     CUSTOM_PRICE_OLD: ReasonSpec(
         CUSTOM_PRICE_OLD,
         "Price not from today",
-        "The latest price for this custom asset is from an earlier date. Its value is shown at "
-        "that date's price; enter a newer buy, sale or stated value to update it.",
+        "Price is from an earlier date. Enter a newer buy, sale or stated value.",
         ESTIMATED,
         None,
         None,
@@ -688,8 +678,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     NPS_SCHEME_CHANGE: ReasonSpec(
         NPS_SCHEME_CHANGE,
         "Units moved between NPS schemes",
-        "Units moved between NPS schemes, so this scheme's own return is left out. Person, "
-        "family and whole NPS totals still count both sides of the move.",
+        "Units moved between NPS schemes; this scheme's return is left out. Family totals count both sides.",
         UNKNOWN,
         None,
         None,
@@ -697,9 +686,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     UNMATCHED_DISPOSAL: ReasonSpec(
         UNMATCHED_DISPOSAL,
         "No matching purchase",
-        "A sale has no earlier purchase on record — an earlier statement may be missing. Gain and "
-        "tax leave it out instead of guessing; import the earlier statement or add the earlier "
-        "purchase in Holdings.",
+        "No earlier purchase on record. Import an earlier statement or add the purchase in Holdings.",
         INCOMPLETE,
         "/holdings",
         "Add earlier purchase",
@@ -707,9 +694,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     CORPORATE_ACTION_SIDE: ReasonSpec(
         CORPORATE_ACTION_SIDE,
         "Merger or demerger side not counted",
-        "A merger, demerger or ISIN change turns one holding into another company's shares. "
-        "Returns need both sides in the same view; otherwise they are left out rather than "
-        "counting only one side.",
+        "A merger or demerger needs both sides in the same view to work out returns.",
         UNKNOWN,
         None,
         None,
@@ -717,9 +702,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     FMV_2018_MISSING: ReasonSpec(
         FMV_2018_MISSING,
         "31 Jan 2018 value missing",
-        "These units were bought on or before 31 January 2018, but no 31-Jan-2018 fair-market value "
-        "is known, so the grandfathering step-up is left out. Enter the value from Holdings; it is "
-        "kept as entered by you through price syncs, re-imports and undo.",
+        "No 31-Jan-2018 value for these pre-2018 units. Enter the value from Holdings.",
         INCOMPLETE,
         "/holdings?fmv=1",
         "Enter 31 Jan 2018 value",
@@ -727,10 +710,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     POSSIBLE_DOUBLE_COUNT: ReasonSpec(
         POSSIBLE_DOUBLE_COUNT,
         "May be counted twice",
-        "A broker or demat account and a mutual fund folio of the same person both hold this "
-        "fund, and the records cannot prove they are different units. If they are the same units, "
-        "link the broker to the fund folio in Settings; until then these units may be counted "
-        "twice.",
+        "Broker and folio records may be counted twice if they hold the same units. Link the broker to the folio in Settings.",
         INCOMPLETE,
         None,
         None,
@@ -738,8 +718,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     UNITS_MISMATCH: ReasonSpec(
         UNITS_MISMATCH,
         "Units mismatch",
-        "The statement's closing units differ from the ledger's computed units. Open Reconcile and "
-        "inspect the missing trade or opening lot.",
+        "Statement units differ from the ledger. Reconcile the missing trade or opening lot.",
         INCOMPLETE,
         "/reconcile",
         "Inspect in Reconcile",
@@ -747,8 +726,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     PRICE_STALE: ReasonSpec(
         PRICE_STALE,
         "Price is old",
-        "The latest price is older than the limit for this kind of holding. The value is estimated "
-        "from that old price; run the price sync in Inbox to refresh it.",
+        "Price is older than the limit. Run the price sync.",
         ESTIMATED,
         "/inbox?tab=jobs",
         "Open Auto-sync & backups",
@@ -756,8 +734,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     CLASSIFICATION_GUESSED: ReasonSpec(
         CLASSIFICATION_GUESSED,
         "Tax class guessed",
-        "The fund's tax class is a guess because its AMFI category is not known. The tax shown is "
-        "an estimate; sync the fund list or set the tax class yourself.",
+        "Fund tax class is a guess. Sync the fund list or set the class in Holdings.",
         ESTIMATED,
         "/holdings",
         "Set tax class",
@@ -765,9 +742,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     HOLDING_PERIOD_UNVERIFIED: ReasonSpec(
         HOLDING_PERIOD_UNVERIFIED,
         "Tax reading not verified",
-        "The holding period or the 31-Jan-2018 value rests on a reading the docs mark not verified "
-        "(for example split shares, or a share listed on both exchanges). Treat the tax as an "
-        "estimate; the app cannot change this reading.",
+        "Not verified: holding period or 31-Jan-2018 value uses an unsettled reading (split shares, dual-listed shares). Treat tax as an estimate.",
         ESTIMATED,
         None,
         None,
@@ -775,8 +750,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     DEMAT_LINK_UNVERIFIED: ReasonSpec(
         DEMAT_LINK_UNVERIFIED,
         "Demat link not known",
-        "A sale or held lot may have used shares from another demat because the broker's demat "
-        "is not known. Choose the demat of the broker in Settings so the right purchases are used.",
+        "Broker's demat is not known; a sale may have used shares from another demat. Choose it in Settings.",
         ESTIMATED,
         "/settings?tab=family",
         "Choose the demat",
@@ -784,9 +758,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     SGB_MATURITY_UNKNOWN: ReasonSpec(
         SGB_MATURITY_UNKNOWN,
         "SGB issue or maturity date unknown",
-        "This gold bond's maturity date is not recorded, so whether a redemption is exempt for a "
-        "bond held from issue to maturity cannot be worked out. Enter the bond's issue and "
-        "maturity dates on its holding.",
+        "Issue or maturity date is missing, so redemption exemption cannot be checked. Enter the dates on the holding.",
         UNKNOWN,
         "/holdings",
         "Enter SGB details",
@@ -794,9 +766,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     TAX_RULE_UNSUPPORTED: ReasonSpec(
         TAX_RULE_UNSUPPORTED,
         "Tax rule not supported",
-        "The app does not compute this tax rule (for example indexation before 23 July 2024); "
-        "the figure is shown as an unindexed upper limit where that is valid. Treat the tax as "
-        "an estimate and check it with a professional.",
+        "This tax rule isn't computed (for example indexation before 23 Jul 2024). Treat tax as an estimate.",
         ESTIMATED,
         None,
         None,
@@ -804,9 +774,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     NO_DISCLOSURE: ReasonSpec(
         NO_DISCLOSURE,
         "No portfolio disclosure",
-        "No monthly portfolio disclosure is loaded for this fund or ETF, so its holdings cannot "
-        "be looked through. Sync MF monthly holdings from Inbox & Sync; its value stays in the "
-        "look-through base as uncovered.",
+        "No monthly disclosure loaded. Sync MF holdings from Imports; value stays uncovered.",
         INCOMPLETE,
         "/inbox?tab=jobs",
         "Sync MF holdings",
@@ -814,8 +782,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     DISCLOSURE_STALE: ReasonSpec(
         DISCLOSURE_STALE,
         "Disclosure too old",
-        "The latest portfolio disclosure for this fund is older than the freshness limit, so its "
-        "value is left out of look-through coverage. Sync MF monthly holdings from Inbox & Sync.",
+        "Disclosure is older than the limit. Sync MF holdings from Imports.",
         INCOMPLETE,
         "/inbox?tab=jobs",
         "Sync MF holdings",
@@ -823,8 +790,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     DISCLOSURE_INVALID: ReasonSpec(
         DISCLOSURE_INVALID,
         "Disclosure can't be trusted",
-        "The fund's disclosed weights add up to more than 100% (beyond rounding), so its value is "
-        "left out of look-through coverage rather than spread over the wrong stocks.",
+        "Disclosure weights exceed 100%, so its value is left out of coverage.",
         INCOMPLETE,
         None,
         None,
@@ -832,9 +798,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     NOT_EQUITY: ReasonSpec(
         NOT_EQUITY,
         "Not equity",
-        "This holding is not a real company share or a look-through equity fund (for example a "
-        "pure gold or debt fund, a REIT/InvIT unit or a bond), so its value is not counted as "
-        "company equity. It stays in the look-through base as uncovered.",
+        "Not a company share or equity fund (gold, debt, REIT/InvIT or bond); not counted as company equity.",
         INCOMPLETE,
         None,
         None,
@@ -842,9 +806,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     PARTIAL_DISCLOSURE: ReasonSpec(
         PARTIAL_DISCLOSURE,
         "Partial disclosure",
-        "The disclosure lists only part of this fund. The listed part is covered; the unlisted "
-        "part is left out of covered value rather than called cash or debt. Sync MF monthly "
-        "holdings or check the feed file.",
+        "Disclosure covers only part of this fund; the unlisted part is left out of covered value.",
         INCOMPLETE,
         "/inbox?tab=jobs",
         "Sync MF holdings",
@@ -852,8 +814,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     UNKNOWN_CLASS: ReasonSpec(
         UNKNOWN_CLASS,
         "Fund class unknown",
-        "The fund's asset class is not settled by its AMFI category, so it cannot be counted as "
-        "equity. Sync the fund list or set the tax class from Holdings.",
+        "Fund class is unknown, so it isn't counted as equity. Sync the fund list or set the class.",
         INCOMPLETE,
         "/holdings",
         "Set fund class",
@@ -861,10 +822,7 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
     EPF_EMPLOYEE_AMOUNT_MISSING: ReasonSpec(
         EPF_EMPLOYEE_AMOUNT_MISSING,
         "EPF employee amount missing",
-        "This EPF contribution does not say how much was the employee's own contribution, so the "
-        "whole amount is counted as the employee's to avoid understating tax. The taxable interest "
-        "split is an estimate and may be overstated. Edit the contribution to enter its employee "
-        "and employer amounts.",
+        "Employee share unknown; the whole contribution is treated as the employee's. Edit it to enter the split.",
         ESTIMATED,
         "/holdings",
         "Edit EPF contribution",
@@ -1072,22 +1030,22 @@ FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
 }
 
 _FIGURE_LEFTOUT_SENTENCE = {
-    "net_worth": "Net worth includes every holding that has a price; the affected units are left out or valued from a doubtful input.",
-    "market_value": "Market value includes every holding that has a price; the affected units are left out or valued from a doubtful input.",
-    "day_change": "Day change covers every holding with a current and previous price; the affected units are left out.",
-    "allocation": "Allocation follows net worth and leaves the affected units out or values them from a doubtful input.",
-    "invested": "Invested covers holdings that have a price and a known cost; the affected units are left out.",
-    "cost": "Cost covers units whose cost is known; the affected units are left out.",
-    "average_cost": "Average cost covers units whose cost is known; the affected units are left out.",
-    "unrealized_gain": "Unrealized gain covers priced units with a known cost; the affected units are left out.",
-    "xirr": "XIRR leaves out the affected instruments and their cashflows.",
-    "twr": "TWR leaves out the affected instruments and their value history.",
-    "realized_gains": "Realized gains leave out the affected sales.",
-    "tax_totals": "These tax totals leave out the affected sales or units; the tax shown is an estimate until they are resolved.",
-    "harvesting": "Harvesting and the 112A room leave out the affected sales or units.",
-    "ltcg_112a_room": "The 112A room leaves out the affected sales or units.",
-    "look_through": "Look-through coverage leaves the affected holdings out of covered value; they remain in the total base as uncovered.",
-    "income": "These income totals leave out the interest whose taxable part is unknown.",
+    "net_worth": "Affected units are left out or valued from a doubtful input.",
+    "market_value": "Affected units are left out or valued from a doubtful input.",
+    "day_change": "Affected holdings are left out of day change.",
+    "allocation": "Follows net worth; affected units are left out.",
+    "invested": "Left out of cost.",
+    "cost": "Left out of cost.",
+    "average_cost": "Left out of cost.",
+    "unrealized_gain": "Left out of unrealized gain.",
+    "xirr": "Left out of XIRR.",
+    "twr": "Left out of TWR.",
+    "realized_gains": "Left out of realized gains.",
+    "tax_totals": "Left out of tax totals; the estimate stays incomplete until resolved.",
+    "harvesting": "Left out of harvesting and 112A room.",
+    "ltcg_112a_room": "Left out of 112A room.",
+    "look_through": "Left out of covered value; stays in the base as uncovered.",
+    "income": "Left out of income totals.",
 }
 
 
@@ -1275,13 +1233,11 @@ def _figure_note(
             )
         body = f"{body} {sentence}" if body else sentence
     if state == UNKNOWN:
-        if figure_known or not reasons:
-            return f"Unknown — cannot be given. {body}".strip()
-        return f"Unknown — cannot be given. {body}".strip()
+        return f"Not known. {body}".strip()
     if state == INCOMPLETE:
-        return f"Incomplete — leaves something out. {body}".strip()
+        return body or "Incomplete."
     if state == ESTIMATED:
-        return f"Estimated — from a doubtful input. {body}".strip()
+        return body or "Estimated."
     return body or "All inputs are known."
 
 

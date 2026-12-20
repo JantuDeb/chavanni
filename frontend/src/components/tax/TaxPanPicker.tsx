@@ -24,10 +24,8 @@ export const TaxPanPicker: React.FC<{
             <InfoTip term="SEC_112A" explanation={taxLabels?.ltcg_112a_note} />
           </h2>
           <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
-            Indian capital gains exemptions — including the equity LTCG allowance (
-            {taxLabels?.ltcg_112a_exemption_label ?? "unknown"}) — apply independently per PAN.
-            Choose a family member to view realized gains and tax-harvesting headroom for FY{" "}
-            {selectedFy || "unknown"}.
+            Exemptions (including the {taxLabels?.ltcg_112a_exemption_label ?? "LTCG"} allowance)
+            apply per PAN. Choose a person for FY {selectedFy || "this year"}.
           </p>
         </div>
       </div>

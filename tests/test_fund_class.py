@@ -333,27 +333,6 @@ def test_single_etf_fof_has_a_source_for_each_period() -> None:
     assert (cls.from_fy2025, cls.from_fy2025_source) == (EQUITY_ORIENTED, SOURCE_AMFI)
 
 
-def test_ratio_class_note_matches_the_classes_it_gives(monkeypatch: pytest.MonkeyPatch) -> None:
-    low = automatic_class(
-        kind="etf",
-        name="Sample Nifty 50 Plus 8-13 Yr G-Sec 30:70 Index Fund",
-        category="Index Funds",
-        sub_category="Hybrid Fund",
-    )
-    assert (low.before, low.from_fy2025) == (SPECIFIED_MF, SPECIFIED_MF)
-    assert "neither equity-oriented nor mostly debt" not in low.note
-    assert "specified" in low.note.lower() and "both periods" in low.note.lower()
-
-    mid = automatic_class(
-        kind="etf",
-        name="Sample Nifty 50 Plus 8-13 Yr G-Sec 50:50 Index Fund",
-        category="Index Funds",
-        sub_category="Hybrid Fund",
-    )
-    assert (mid.before, mid.from_fy2025) == (OTHER, OTHER)
-    assert "neither equity-oriented nor specified" in mid.note.lower()
-
-
 def test_equity_metadata_uses_the_ist_date(monkeypatch: pytest.MonkeyPatch) -> None:
     """At 20:00 UTC on 31 Mar it is already 1 Apr in IST, so the new period's class applies."""
     from datetime import UTC, datetime

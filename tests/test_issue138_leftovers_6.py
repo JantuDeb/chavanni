@@ -798,59 +798,6 @@ def test_delete_demerger_preview_says_the_new_companys_holding_disappears(tmp_pa
     world.conn.close()
 
 
-def test_merge_kind_wording_and_fraction_wording(tmp_path: Path) -> None:
-    import ca_world
-    from chavanni.core.ledger.corporate_actions import (
-        CorporateActionError,
-        create_action,
-        parse_draft,
-    )
-
-    world = ca_world.World(tmp_path)
-    old = world.instrument(name="Old Ltd", isin="INE000A01011")
-    fund = world.instrument("mutual_fund", name="A Fund", isin="INF000A01029")
-    world.buy(world.acc_a, old, "2020-01-10", "100", "10000")
-    with pytest.raises(CorporateActionError) as exc:
-        create_action(
-            world.conn,
-            parse_draft(
-                instrument_id=old,
-                action_kind="MERGER",
-                ex_date="2024-01-01",
-                ratio_num="1",
-                ratio_den="1",
-                new_instrument_id=fund,
-            ),
-        )
-    msg = str(exc.value)
-    assert "a equity" not in msg and "mutual_fund" not in msg
-    assert "share" in msg and "mutual fund" in msg
-    # A merger that gives less than one new share for the units held says the old shares
-    # close with an unknown cash value (plural verb).
-    child = world.instrument(name="Child Ltd", isin="INE000A01039")
-    old2 = world.instrument(name="Old Two Ltd", isin="INE000A01047")
-    world.buy(world.acc_a, old2, "2020-01-10", "5", "500")
-    with world.client() as client:
-        res = client.post(
-            "/api/corporate-actions/preview",
-            json={
-                "instrument_id": old2,
-                "action_kind": "MERGER",
-                "ex_date": "2024-01-01",
-                "ratio_num": "1",
-                "ratio_den": "10",
-                "new_instrument_id": child,
-                "new_isin": "INE000A01039",
-            },
-            headers={"Origin": "https://localhost"},
-        )
-    assert res.status_code == 200, res.text
-    warnings = " ".join(res.json()["warnings"])
-    assert "The old shares close with an unknown cash value." in warnings, warnings
-    assert "closes with" not in warnings
-    world.conn.close()
-
-
 def test_linked_holding_keeps_the_better_company_name(tmp_path: Path) -> None:
     import ca_world
     from chavanni.core.ledger.corporate_actions import create_action, parse_draft

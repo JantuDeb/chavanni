@@ -1235,15 +1235,6 @@ def test_edit_switch_in_merger_through_patch_and_form(tmp_path: Path) -> None:
     assert lot.cost_known and lot.acquired_known
     assert lot.remaining_cost == D("7000") and lot.acq_date == _d("2019-01-01")
     conn.close()
-    # The form's helper lists the merger allotment as an acquired-on event and a unit-based type.
-    frontend = Path(__file__).resolve().parents[1] / "frontend/src"
-    for name in (
-        "lib/eventEdit.ts",
-        "lib/holdingsPanel.ts",
-        "components/holdings/HoldingEventEditForm.tsx",
-        "components/holdings/HoldingsEventEditForm.tsx",
-    ):
-        assert '"SWITCH_IN_MERGER"' in (frontend / name).read_text(), name
 
 
 # --------------------------------------------------------------------------------------

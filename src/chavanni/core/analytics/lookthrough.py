@@ -72,21 +72,16 @@ TENTH = Decimal("0.1")
 WEIGHT_ROUNDING_TOLERANCE = Decimal("0.5")
 
 BASE_DESCRIPTION = (
-    "Base: all shares, ETFs and mutual funds in this scope at market value. "
-    "SGB, EPF, PPF, bonds and other assets are not in this base."
+    "Base: shares, ETFs and mutual funds at market value. Excludes SGB, EPF, PPF, bonds and "
+    "other assets."
 )
 COVERAGE_DESCRIPTION = (
-    "Covered = direct company shares plus the listed weight of each ETF or mutual fund whose "
-    "disclosure is current and trusted (shares, and listed non-share rows such as debt, cash or "
-    "trust units). The unlisted part of a fund is uncovered (partial disclosure), never called "
-    "cash or debt. Uncovered also includes no disclosure, disclosure too old, untrustworthy "
-    "weights, unknown class, pure gold/debt or other non-equity, and holdings with no price. "
-    "Hybrid funds with a disclosure are opened: share rows count as shares and debt rows as not "
-    "in shares."
+    "Covered: direct shares plus disclosed fund and ETF holdings. Uncovered: partial or missing "
+    "disclosure, old or untrusted weights, gold or debt, or no price."
 )
 STOCK_PCT_BASE = (
-    "look-through company exposure (all real companies held directly or through funds/ETFs; "
-    "listed non-share rows are excluded)"
+    "look-through company exposure (direct companies and fund/ETF holdings; non-share rows "
+    "excluded)"
 )
 
 _BASE_KINDS = frozenset({"equity", "etf", "mutual_fund"})

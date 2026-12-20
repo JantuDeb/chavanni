@@ -3,7 +3,7 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
 import { HarvestLeftOutCard, HarvestSuggestionCard } from "./HarvestCards";
-import { qualitySummaryText } from "../../lib/quality";
+import { qualityBrief } from "../../lib/quality";
 import { formatIndianNumber, Money } from "../money/Money";
 import { plainTaxNote } from "../../lib/tax";
 
@@ -45,7 +45,7 @@ export const TaxHarvestTab: React.FC<{
               <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
                 Once you hold shares, ETFs or mutual funds, this tab will show sales to consider
                 before the end of FY {selectedFy} that could lower estimated tax or use the
-                tax-free long-term limit, with each option&apos;s figures and what it leaves out.
+                tax-free long-term limit, with what each option leaves out.
               </p>
               <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
                 Import a statement or add a holding in Holdings to see harvesting options here.
@@ -102,7 +102,7 @@ export const TaxHarvestTab: React.FC<{
               )}
               {harvest.quality.state !== "exact" && (
                 <p className="mt-1.5 text-[var(--cv-warning)] whitespace-pre-line">
-                  {qualitySummaryText(harvest.quality, privacy)}
+                  {qualityBrief(harvest.quality, privacy)}
                 </p>
               )}
               {harvest.option_note && (

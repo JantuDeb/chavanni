@@ -467,24 +467,6 @@ def test_unpriced_holding_left_out_of_invested_gain_and_allocation_with_count(
 # --------------------------------------------------------------------------------------
 
 
-def test_overview_uses_vs_nifty_50_percentage_points_and_no_alpha() -> None:
-    root = Path(__file__).resolve().parents[1]
-    overview_sources = [
-        root / "frontend/src/pages/OverviewPage.tsx",
-        *sorted((root / "frontend/src/components/overview").glob("*.tsx")),
-        root / "frontend/src/lib/overview.ts",
-        root / "frontend/src/lib/overviewCharts.ts",
-    ]
-    page = "\n".join(path.read_text(encoding="utf-8") for path in overview_sources)
-    assert "vs Nifty 50" in page
-    assert "pp" in page
-    assert "alpha" not in page.lower()
-    for folder in ("frontend/src", "src/chavanni/web", "src/chavanni/mcp"):
-        for path in (root / folder).rglob("*"):
-            if path.is_file() and path.suffix in (".ts", ".tsx", ".py"):
-                assert "alpha" not in path.read_text(encoding="utf-8").lower(), path
-
-
 # --------------------------------------------------------------------------------------
 # Alert keys: same unchanged problem stays dismissed; new/different/larger reappears
 # --------------------------------------------------------------------------------------

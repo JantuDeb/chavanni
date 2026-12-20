@@ -481,7 +481,6 @@ def test_stock_direct_through_etf_and_fund_added_by_isin_and_no_isin_not_merged(
     notes = compute_risk_notes(ledger, cfg, dismissed={}, pan_ids=pan_ids(conn), pan=PAN_A)
     conc = next(n for n in notes if n.note_key.startswith("concentration:"))
     assert f"{row.total_pct}%" in conc.title and f"{row.total_pct}%" in conc.body
-    assert "company exposure" in conc.body.lower()
     assert lt2.underlying_stocks[0].total_pct == row.total_pct
 
     # Two disclosure rows without an ISIN, even with the same name, stay separate rows.

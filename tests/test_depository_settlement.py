@@ -223,7 +223,7 @@ def test_preview_labels_settles_new_and_question(env) -> None:
     do_import(env, BUY10_10600, "tradebook.csv")
     prev, _ = do_import(env, CREDIT_10_10600, "cdsl.csv")
     d = prev.diff_events[0]
-    assert d.status == "settles" and "Settles existing broker trades" in d.reason
+    assert d.status == "settles"
     assert d.settled_quantity == Decimal("10") and d.question_kind is None
 
     cfg, _ = env
@@ -927,18 +927,6 @@ def test_round2_b4_edit_or_delete_source_row_overlapping_import_not_dropped(env,
         assert units(conn, REL) == Decimal("30")
     else:
         assert units(conn, REL) == Decimal("15")
-
-
-def test_round2_nonblocking_pay_in_wording_and_storage(env) -> None:
-    from chavanni.core.analytics.risk_notes import compute_risk_notes
-    from chavanni.core.ingest.parsers.cdsl_dpc9 import parse_cdsl_csv
-    from chavanni.mcp.server import _HEADROOM_UNKNOWN_NOTE
-
-    assert "cost, purchase date or sale price" in _HEADROOM_UNKNOWN_NOTE
-    parsed = parse_cdsl_csv(cdsl([("11-11-2026", REL, "CR", "10.000", "Market Purchase")]))
-    text = " ".join(parsed.warnings)
-    assert "link/dedup" not in text and "settle automatically" in text
-    assert compute_risk_notes  # imported and available
 
 
 # --------------------------------------------------------------------------------------

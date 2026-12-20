@@ -6,7 +6,7 @@ import { InfoTip } from "../common/InfoTip";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
 import { RuleDetails } from "./RuleDetails";
-import { qualitySummaryText } from "../../lib/quality";
+import { qualityBrief } from "../../lib/quality";
 import {
   evidenceLabel,
   evidencePillClass,
@@ -288,7 +288,7 @@ export const TaxIncomeView: React.FC<{
             role="status"
             className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)] flex flex-wrap items-start gap-2"
           >
-            <span className="min-w-0 flex-1">{qualitySummaryText(income.quality, privacy)}</span>
+            <span className="min-w-0 flex-1">{qualityBrief(income.quality, privacy)}</span>
             <QualityBadge quality={income.quality} subject="Income quality" compact />
           </div>
         )}

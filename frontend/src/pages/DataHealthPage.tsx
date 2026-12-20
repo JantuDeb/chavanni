@@ -279,7 +279,7 @@ const HealthFacts: React.FC<{
     ? `/settings?tab=system&pan_id=${data.pan_id}`
     : "/settings?tab=system";
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
       {/* Statement sources */}
       <section className="cv-card p-4 sm:p-5 space-y-3 xl:col-span-2">
         <div className="space-y-0.5">

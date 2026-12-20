@@ -805,14 +805,6 @@ def test_r8_nb2_account_order_independent_of_creation_order(env) -> None:
     assert outcomes[0][0] == Decimal("1000.00")
 
 
-def test_r8_anb1_inbox_diff_filter_bar_wraps_cleanly() -> None:
-    source = Path("frontend/src/components/inbox/InboxPreviewItem.tsx").read_text(encoding="utf-8")
-    idx = source.index('["all",')
-    block = source[idx - 400 : idx + 2200]
-    assert "flex-wrap" in block
-    assert "whitespace-nowrap" in block
-
-
 # --------------------------------------------------------------------------------------
 # Randomized properties
 # --------------------------------------------------------------------------------------

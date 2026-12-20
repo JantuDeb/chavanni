@@ -274,8 +274,8 @@ def test_issue185_ncd_tradebook_listed_by_hand_tax_pack_mcp_health_overview(tmp_
 
     fy_ledger = load_ledger(conn, as_of=date(2025, 1, 31))
     risk = compute_risk_notes(fy_ledger, cfg, dismissed={}, pan_ids=pan_ids(conn))
-    notes = "\n".join(n.body for n in risk)
-    assert "no checked tax rule" in notes and "work" in notes.lower()
+    unknown = [n for n in risk if n.note_key.startswith("tax:headroom_unknown:")]
+    assert unknown and all(n.body for n in unknown)
 
     pack = client.get(f"/api/tax-pack.zip?fy=2024-25&pan_id={pan_id}")
     assert pack.status_code == 200

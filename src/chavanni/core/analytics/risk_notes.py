@@ -128,7 +128,7 @@ def compute_risk_notes(
                 title=f"{len(doubles)} holding{'s' if len(doubles) > 1 else ''} may be counted twice",
                 body=(
                     f"{doubles[0].instrument_name}: {doubles[0].units:.3f} units appear as broker trades "
-                    f"and again as a {doubles[0].depository_noun}. Undo the depository import and import it again."
+                    f"and as a {doubles[0].depository_noun}. Undo the depository import and import again."
                 ),
                 link_path="/reconcile",
                 link_label="Review Reconcile",
@@ -153,25 +153,21 @@ def compute_risk_notes(
         if display_pct is not None and display_pct >= HUNDRED:
             display_pct = Decimal("99.9")
         if total_val is not None and display_pct is not None:
-            lead = (
-                f"Covers {format_inr(covered_val, 2)} of {format_inr(total_val, 2)} "
-                f"({display_pct:.1f}%) for shares, ETFs and mutual funds; "
-                f"{format_inr(uncovered_val, 2)} in {len(uncovered_rows)} uncovered "
-                f"holding{'s' if len(uncovered_rows) != 1 else ''}"
+            n_unc = len(uncovered_rows)
+            body = (
+                f"{format_inr(uncovered_val, 2)} outside shares in {n_unc} uncovered "
+                f"holding{'s' if n_unc != 1 else ''} ({', '.join(reason_parts)}). "
+                f"{format_inr(covered_val, 2)} of {format_inr(total_val, 2)} covered "
+                f"({display_pct:.1f}%)."
             )
             if any(getattr(u, "value", None) is None for u in uncovered_rows):
-                lead += " (some have no price, so their value is unknown)"
-            body = lead + f": {', '.join(reason_parts)}."
+                body = body[:-1] + " Some unpriced."
         else:
+            n_unc = len(uncovered_rows)
             body = (
-                f"No priced shares, ETFs or funds to cover: {len(uncovered_rows)} held "
-                f"holding{'s' if len(uncovered_rows) != 1 else ''} have no price, so their value "
-                f"and coverage are unknown ({', '.join(reason_parts)})."
+                f"No priced shares, ETFs or funds. {n_unc} held holding"
+                f"{'s' if n_unc != 1 else ''} have no price ({', '.join(reason_parts)})."
             )
-        body += (
-            " Base is shares, ETFs and mutual funds at market value; SGB, EPF, PPF, bonds and "
-            "other assets are outside it."
-        )
         scope_key = _safe_pan_id(pan, pan_ids) if pan else "family"
         band = _band(cov_pct, Decimal("5")) if cov_pct is not None else -1
         cov_parts = [
@@ -231,13 +227,13 @@ def compute_risk_notes(
             RiskNote(
                 note_key=f"plan:regular_drag:{len(plan_parts)}:{_fingerprint(plan_parts)}",
                 severity="warning",
-                title="Regular plan funds detected",
+                title="Regular plans",
                 body=(
-                    f"{_fmt_inr_compact(lt.regular_plan_value)} sits in Regular MF plans "
-                    f"(~{_fmt_inr_compact(lt.estimated_annual_commission_drag)}/yr estimated commission drag)."
+                    f"{_fmt_inr_compact(lt.regular_plan_value)} in Regular plans; about "
+                    f"{_fmt_inr_compact(lt.estimated_annual_commission_drag)}/yr extra cost."
                 ),
                 link_path="/overlap",
-                link_label="Inspect plan audit",
+                link_label="See plan audit",
             )
         )
 
@@ -279,22 +275,21 @@ def compute_risk_notes(
             ]
             if work_by_hand and len(work_by_hand) == len(g.incomplete_rows):
                 body = (
-                    f"{n} custom asset or bond sale{'' if n == 1 else 's'} in FY {fy} for "
-                    f"PAN ••••{p[-4:]} {'has' if n == 1 else 'have'} no checked tax rule; "
-                    f"work {'it' if n == 1 else 'them'} out by hand. The {ltcg_section} room "
-                    "left stays unknown until resolved."
+                    f"{n} custom-asset sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
+                    f"ha{'s' if n == 1 else 've'} no checked tax rule; work "
+                    f"{'it' if n == 1 else 'them'} out by hand. {ltcg_section} room stays unknown."
                 )
             else:
                 body = (
                     f"{n} sale{'' if n == 1 else 's'} in FY {fy} for PAN ••••{p[-4:]} "
-                    f"need{'s' if n == 1 else ''} a cost, purchase date or earlier purchase on "
-                    f"record, so the {ltcg_section} room left is unknown until they are resolved."
+                    f"need{'s' if n == 1 else ''} a cost, purchase date or sale price. "
+                    f"{ltcg_section} room stays unknown."
                 )
             notes.append(
                 RiskNote(
                     note_key=f"tax:headroom_unknown:{pid}:{fy}:{n}:{_fingerprint(unknown_parts)}",
                     severity="warning",
-                    title=f"Tax-free LTCG room unknown ({label})",
+                    title=f"LTCG room unknown ({label})",
                     body=body,
                     link_path=f"/tax?pan_id={pid}",
                     link_label="Review sales",
@@ -305,14 +300,14 @@ def compute_risk_notes(
                 RiskNote(
                     note_key=f"tax:headroom:{pid}:{fy}:{g.ltcg_112a_headroom:.2f}",
                     severity="info",
-                    title=f"LTCG harvest headroom ({label})",
+                    title=f"LTCG headroom ({label})",
                     body=(
                         f"About {_fmt_inr_compact(g.ltcg_112a_headroom)} more equity LTCG in {ltcg_section} "
-                        f"can be realized in FY {fy} for PAN ••••{p[-4:]} without adding to the estimated tax."
+                        f"can be realized in FY {fy} for PAN ••••{p[-4:]} without adding tax."
                         + (f" {g.estimate_note}" if g.estimate_note else "")
                     ),
                     link_path=f"/tax?pan_id={pid}",
-                    link_label="View Tax Harvesting",
+                    link_label="Tax harvesting",
                 )
             )
 
@@ -388,8 +383,7 @@ def compute_risk_notes(
         ]
         if covered_val is not None and total_val is not None:
             base_note = (
-                f"Covered value is {format_inr(covered_val, 2)} of the "
-                f"{format_inr(total_val, 2)} look-through base."
+                f"Base: {format_inr(covered_val, 2)} of {format_inr(total_val, 2)}."
             )
         else:
             base_note = ""
@@ -399,10 +393,8 @@ def compute_risk_notes(
                 severity="warning",
                 title=f"Single-stock weight {pct_text}%",
                 body=(
-                    f"Direct and looked-through exposure to {top_s.name} is {pct_text}% of "
-                    "look-through company exposure (all real companies held directly or through "
-                    "funds/ETFs; listed non-share rows are excluded)"
-                    + (f". {base_note}" if base_note else ".")
+                    f"{top_s.name} is {pct_text}% of look-through company exposure."
+                    + (f" {base_note}" if base_note else "")
                 ),
                 link_path="/overlap",
                 link_label="Inspect look-through",
@@ -431,10 +423,10 @@ def compute_risk_notes(
                     # does, and a typed source kind never appears raw in the key.
                     note_key=f"stale:{_fingerprint([f'{src_kind}:{imp_date.isoformat()}:{threshold}'])}",
                     severity="warning",
-                    title=f"Stale statement: {label}",
-                    body=f"Last {label.lower()} import was {age} days ago (threshold {threshold} d).",
+                    title=f"Stale import: {label}",
+                    body=f"Last import {age} days ago · limit {threshold} days.",
                     link_path="/inbox",
-                    link_label="Upload update",
+                    link_label="Update import",
                 )
             )
 

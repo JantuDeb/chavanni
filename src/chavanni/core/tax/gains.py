@@ -731,35 +731,28 @@ def _estimate_note(rows: list[RealizedGainRow], fy: str) -> str | None:
         if demat and not guessed and not split and not dual and not other:
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose broker's demat is "
-                "not known (each sale has its own note). Choose the demat of the broker in Settings; "
-                "another demat can change the gain and term. "
-                "(docs/tax-rules.md#corporate-actions-and-transfers)"
+                "not known. Choose it in Settings; another demat can change the gain and term."
             )
         elif guessed and not split and not other and not dual and not demat:
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose fund class is a guess. "
-                "A gain uses the class with more tax; a loss after 12 months is counted under section "
-                "112. The tax-free room rests on the same reading. (docs/tax-rules.md#fund-classifier)"
+                "At a gain the class with more tax is used; a loss after 12 months uses section 112. "
+                "Tax-free room uses the same reading."
             )
         elif dual and not guessed and not split and not other and not demat:
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose 31-Jan-2018 value uses "
-                "the lower of the NSE and BSE highs (each sale has its own note). With the other "
-                "exchange's value the tax would be the same or lower. "
-                "(docs/tax-rules.md#grandfathering-31-jan-2018)"
+                "the lower of the NSE and BSE highs."
             )
         elif not guessed and not split and not dual and not demat:
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose holding period no "
-                "official source settles (each sale has its own note). With another reading the tax "
-                "could be higher, and any tax-free room smaller."
+                "official source settles. Another reading could raise tax and lower room."
             )
         elif not guessed and not dual and not demat:
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose holding period no "
-                "official source settles (split shares; each sale has its own note). With another "
-                "reading the tax could be higher, and any tax-free room smaller. "
-                "(docs/tax-rules.md#corporate-actions-and-transfers)"
+                "official source settles (split shares). Another reading could raise tax and lower room."
             )
         else:
             bits: list[str] = []
@@ -777,35 +770,29 @@ def _estimate_note(rows: list[RealizedGainRow], fy: str) -> str | None:
                 bits.append(f"{len(other)} whose holding period no official source settles")
             parts.append(
                 f"Not verified: the estimated tax counts {n} {sale_word} whose term, fund class or "
-                f"31-Jan-2018 value no official source settles: {'; '.join(bits)}. A guessed class "
-                "uses the class with more tax at a gain and counts a loss after 12 months under "
-                f"{section_label('112', fy) or 'section 112'}; with another reading the tax could be higher and any tax-free room "
-                "smaller (each sale has its own note). "
-                "(docs/tax-rules.md#fund-classifier, docs/tax-rules.md#corporate-actions-and-transfers, "
-                "docs/tax-rules.md#grandfathering-31-jan-2018)"
+                f"31-Jan-2018 value no official source settles: {'; '.join(bits)}. Another reading "
+                "could raise tax and lower room."
             )
     if bonus_sales:
         m = len(bonus_sales)
         parts.append(
             f"Not verified: the estimated tax counts {m} sale{'' if m == 1 else 's'} affected by "
-            "bonus stripping, whose spreading or transfer treatment no official source settles "
-            "(docs/tax-rules.md#bonus-stripping)."
+            "bonus stripping, whose spreading or transfer treatment no official source settles."
         )
     if pending_bonus_sales:
         m = len(pending_bonus_sales)
         parts.append(
             f"Not verified: the estimated tax counts {m} sale{'' if m == 1 else 's'} where the "
-            "bonus-stripping rule may apply to a bonus credit from a statement with no saved bonus "
-            "action; the loss shown is not settled until the bonus is saved with its record date "
-            "(docs/tax-rules.md#bonus-stripping)."
+            "bonus-stripping rule may apply to a statement bonus credit; the loss is not settled "
+            "until the bonus is saved with its record date."
         )
     unsupported_sales = {r.sell_event_id for r in rows if getattr(r, "unsupported", False)}
     if unsupported_sales:
         m = len(unsupported_sales)
         parts.append(
-            f"Unsupported: the estimated tax counts {m} sale{'' if m == 1 else 's'} that needs "
-            "indexation before 23 July 2024, which the app does not apply; the figure is an "
-            "unindexed upper limit where that is valid (docs/tax-rules.md#section-112-ltcg)."
+            f"Unsupported: the estimated tax counts {m} sale{'' if m == 1 else 's'} needing "
+            "indexation before 23 Jul 2024, which is not applied; the figure is an unindexed "
+            "upper limit where valid."
         )
     same_day_sales = {
         r.sell_event_id
@@ -816,7 +803,7 @@ def _estimate_note(rows: list[RealizedGainRow], fy: str) -> str | None:
         m = len(same_day_sales)
         parts.append(
             f"Not verified: the estimated tax counts {m} sale{'' if m == 1 else 's'} whose lots "
-            "depend on same-day buy and sell matching (docs/tax-rules.md#intraday-speculative)."
+            "depend on same-day buy and sell matching."
         )
     undated_sales = {
         r.sell_event_id
@@ -827,8 +814,7 @@ def _estimate_note(rows: list[RealizedGainRow], fy: str) -> str | None:
         m = len(undated_sales)
         parts.append(
             f"Not verified: the estimated tax counts {m} sale{'' if m == 1 else 's'} whose units "
-            "depend on the order of older units with a missing purchase date "
-            "(docs/tax-rules.md#corporate-actions-and-transfers)."
+            "depend on older units with a missing purchase date."
         )
     return " ".join(parts) if parts else None
 

@@ -29,8 +29,7 @@ export const TaxIncompleteSection: React.FC<{
   return (
         <section className="space-y-2" aria-labelledby="needs-cost-heading">
           <h3 id="needs-cost-heading" className="text-[14px] font-semibold">
-            Sales that need a cost, date, price or earlier purchase, or working out by hand (
-            {incompleteRows.length})
+            Sales needing details ({incompleteRows.length})
           </h3>
           <ul className="cv-card divide-y divide-[var(--cv-rule)]">
             {incompleteRows.map((r: IncompleteGainRowDto, index) => {

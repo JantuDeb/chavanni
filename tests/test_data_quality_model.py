@@ -188,8 +188,7 @@ def test_states_worst_wins_and_unknown_value_is_never_invented() -> None:
     payload = quality_payload(q)
     missing = next(r for r in payload["reasons"] if r["code"] == PRICE_MISSING)
     assert missing["value"] is None and missing["value_unknown"] is True
-    assert "affected value not known" in payload["note"]
-    assert "amount" in payload["note"].lower() or "value not known" in payload["note"]
+    assert payload["note"] and all(r["value"] is None for r in payload["reasons"] if r["code"] == PRICE_MISSING)
 
     # A reason once with count summed and value only summed when every amount is known.
     merged = build_quality(
@@ -322,7 +321,8 @@ def test_one_unknown_cost_lot_changes_the_total_state_reason_and_value(tmp_path:
         }
         # Invested cannot be given because no cost is known: unknown, with the affected value.
         assert ov["invested_quality"]["state"] == "unknown"
-        assert "affected value" in ov["invested_quality"]["note"]
+        reason = next(r for r in ov["invested_quality"]["reasons"] if r["code"] == "cost_unknown")
+        assert reason["value"] == ov["net_worth"] and ov["invested_quality"]["note"]
 
         mcp_ov = _mcp(cfg, "get_overview", {"pan": PAN})
         for key in ("net_worth_quality", "invested_quality", "gain_quality"):

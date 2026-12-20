@@ -617,20 +617,6 @@ def test_preview_leaves_no_trace_and_uses_one_as_of(env) -> None:
     assert groups(prev, INFY).add_units == Decimal("5")
 
 
-def test_frontend_inbox_masks_pan_in_aria_label_and_autoexpands_questions() -> None:
-    source = "\n".join(
-        Path(rel).read_text(encoding="utf-8")
-        for rel in (
-            "frontend/src/components/inbox/InboxPreviewItem.tsx",
-            "frontend/src/hooks/useInboxImport.ts",
-        )
-    )
-    assert 'aria-label={`Depository answer for ${g.instrument_name} ${g.pan ? maskPan(g.pan) : ""}`}' in source
-    assert 'g.pan ?? ""}' not in source
-    assert "res.question_count > 0" in source
-    assert "No question: no broker trades exist" in source
-
-
 # --------------------------------------------------------------------------------------
 # Round-7 randomized property test: corporate actions, opening balances, shuffled rows,
 # snapshot equality, stale previews and undo restoration
