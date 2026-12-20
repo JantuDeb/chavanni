@@ -225,6 +225,8 @@ def period_start(period: str, today: date) -> date:
         return today - timedelta(days=182)
     if period == "1Y":
         return today - timedelta(days=365)
+    if period == "5Y":
+        return today - timedelta(days=365 * 5)
     if period == "FY":
         yr = today.year if today.month >= 4 else today.year - 1
         return date(yr, 4, 1)

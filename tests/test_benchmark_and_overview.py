@@ -378,3 +378,11 @@ def test_unclassified_mf_never_produces_phantom_epf_ppf_in_overview(tmp_path: Pa
     # Prices are older than the 30-day lookup window here, so no holding is priced: asset_mix
     # has no priced slices (never ₹0/100% slices), and no phantom EPF/PPF label appears.
     assert mix_labels <= {"Hybrid & Other MFs", "Gold & SGB"}
+
+
+def test_overview_period_start_supports_five_years() -> None:
+    from chavanni.core.analytics.overview import period_start
+
+    today = date(2026, 12, 21)
+    assert period_start("5Y", today) == date(2021, 12, 22)
+    assert period_start("1Y", today) == date(2025, 12, 21)

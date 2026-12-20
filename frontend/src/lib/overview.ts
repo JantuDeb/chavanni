@@ -1,6 +1,6 @@
 import type { NavTab } from "../components/shell/AppShell";
 
-export const PERIODS = ["1M", "6M", "1Y", "FY", "CY", "ALL"];
+export const PERIODS = ["1M", "6M", "1Y", "5Y", "FY", "CY", "ALL"];
 
 export type OverviewNavigate = (
   tab: NavTab,
