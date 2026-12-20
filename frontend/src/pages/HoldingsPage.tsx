@@ -146,10 +146,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             <span>Export CSV</span>
           </a>
         </div>
-        <div className="w-full text-[11.5px] text-[var(--cv-ink-muted)] leading-relaxed">
-          CSV is a spreadsheet copy only. To move your data, use{" "}
-          <span className="font-semibold text-[var(--cv-ink)]">Export → Full ledger archive</span>.
-        </div>
       </div>
 
       {notice && (
