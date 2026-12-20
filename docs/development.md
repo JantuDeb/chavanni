@@ -30,7 +30,7 @@ If Playwright Chromium is missing, stop and run the install command above. No sy
 
 ## Test policy
 
-Tests assert behaviour, data, privacy and accessibility contracts. Do not pin prose, docs wording, comments, source strings or CSS class names unless that wording or format is the product (for example the tax disclaimer, privacy masks or export/status codes). Locate UI through roles, labels, URLs and stable `data-testid` hooks rather than copy. See [Test audit](test-audit.md) for categories and the current classification.
+Tests assert behaviour, data, privacy and accessibility contracts. Do not pin prose, docs wording, comments, source strings or CSS class names unless that wording or format is the product (for example the tax disclaimer, privacy masks or export/status codes). Locate UI through roles, labels, URLs and stable `data-testid` hooks rather than copy.
 
 ## Privacy scan
 
