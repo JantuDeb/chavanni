@@ -185,6 +185,10 @@ test("N5: a failed column read hides the old Still needed list until Try again s
 test("B1/B2: preview controls are locked while a two-file answer is pending, and a failed answer blocks Commit", async ({ page }) => {
   await openApp(page, "/inbox");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  {
+    const uploadTab = page.getByRole("button", { name: /^Upload$/ });
+    if (await uploadTab.count()) await uploadTab.click();
+  }
   let delayNext = false;
   let failNext = false;
   await page.route("**/api/imports/preview", async (route) => {
