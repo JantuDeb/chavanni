@@ -121,16 +121,54 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY}"
+          tag="${GITHUB_REF_NAME#v}"
           package="${GITHUB_REPOSITORY#*/}"
-          if [ "$(gh api "/users/${GITHUB_REPOSITORY_OWNER}" --jq .type)" = "Organization" ]; then
-            endpoint="/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}"
-          else
-            endpoint="/user/packages/container/${package}"
+
+          package_is_public() {
+            local config rc=0
+            config="$(mktemp -d)"
+            DOCKER_CONFIG="$config" docker manifest inspect "${image}:${tag}" \
+              >/dev/null 2>&1 || rc=$?
+            rm -rf "$config"
+            return "$rc"
+          }
+
+          if package_is_public; then
+            echo "${image}:${tag} is already publicly pullable."
+            exit 0
           fi
-          gh api --method PATCH "$endpoint" -f visibility=public >/dev/null
-          visibility="$(gh api "$endpoint" --jq .visibility)"
-          test "$visibility" = "public"
-          echo "ghcr.io/${GITHUB_REPOSITORY} is public."
+
+          if [ "$(gh api "/users/${GITHUB_REPOSITORY_OWNER}" --jq .type)" = "Organization" ]; then
+            candidates=(
+              "/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}"
+              "/orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}/visibility"
+            )
+          else
+            candidates=(
+              "/user/packages/container/${package}/visibility"
+              "/user/packages/container/${package}"
+              "/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${package}"
+            )
+          fi
+
+          for endpoint in "${candidates[@]}"; do
+            if gh api --method PATCH "$endpoint" -f visibility=public >/dev/null 2>&1; then
+              echo "Updated GHCR package visibility via ${endpoint}."
+              break
+            fi
+          done
+
+          for _ in $(seq 1 10); do
+            if package_is_public; then
+              echo "${image}:${tag} is publicly pullable."
+              exit 0
+            fi
+            sleep 3
+          done
+
+          echo "::error::${image}:${tag} is not publicly pullable; check GHCR package visibility" >&2
+          exit 1
 
   release:
     name: Create GitHub Release

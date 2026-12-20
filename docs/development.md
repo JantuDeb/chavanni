@@ -57,7 +57,7 @@ Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:
 
 1. Refuses the release unless the tag matches all three version declarations.
 2. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with the version, `MAJOR.MINOR` and `latest` (prerelease tags skip `latest`).
-3. Makes the GHCR package visibility public and verifies it.
+3. Ensures the GHCR package is publicly pullable: verifies an anonymous image pull and updates package visibility if it is still private.
 4. Creates the GitHub Release with generated notes and the image pull command.
 
 A failed verification or image job stops the release before the GitHub Release is created.
