@@ -50,18 +50,18 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same check script on every 
 
 ## Releases
 
-Releases are created by pushing a version tag; nothing is published manually from a branch. Keep the version in sync in `pyproject.toml`, `src/chavanni/__init__.py` and `frontend/package.json`, commit the change to `main` after CI passes, then push the tag:
+Releases are created by pushing a version tag; nothing is published manually from a branch. Add a concise bulleted release section for the version to `CHANGELOG.md` (`## [0.3.1] - YYYY-MM-DD`) covering what changed for users since the last release. Keep the version in sync in `pyproject.toml`, `uv.lock`, `src/chavanni/__init__.py` and `frontend/package.json`, commit the change to `main` after CI passes, then push the tag:
 
 ```bash
-git tag -a v0.3.0 -m "Chavanni 0.3.0"
-git push origin v0.3.0
+git tag -a v0.3.1 -m "Chavanni 0.3.1"
+git push origin v0.3.1
 ```
 
 Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:
 
-1. Refuses the release unless the tag matches all three version declarations.
+1. Refuses the release unless the tag matches all three version declarations and `CHANGELOG.md` has a bulleted section for that version.
 2. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with the version, `MAJOR.MINOR` and `latest` (prerelease tags skip `latest`).
 3. Ensures the GHCR package is publicly pullable: verifies an anonymous image pull and updates package visibility if it is still private.
-4. Creates the GitHub Release with generated notes and the image pull command.
+4. Creates the GitHub Release with that version's `CHANGELOG.md` highlights and the image pull command.
 
 A failed verification or image job stops the release before the GitHub Release is created.
