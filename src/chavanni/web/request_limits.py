@@ -15,8 +15,9 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from http.cookies import CookieError, SimpleCookie
 from typing import Any
+
+from starlette.requests import cookie_parser
 
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_ro
@@ -69,13 +70,9 @@ def _session_cookie(scope: dict[str, Any], name: str) -> str | None:
     raw = _cookie_header(scope)
     if not raw:
         return None
-    jar: SimpleCookie[str] = SimpleCookie()
-    try:
-        jar.load(raw)
-    except CookieError:
-        return None
-    morsel = jar.get(name)
-    return morsel.value if morsel is not None else None
+    # Starlette's own lenient parser, so an unrelated cookie with JSON in it (e.g. Google's
+    # g_state on localhost) cannot hide the session cookie the way SimpleCookie.load() does.
+    return cookie_parser(raw).get(name)
 
 
 def _session_status(config: Config, scope: dict[str, Any]) -> tuple[int, str | None] | None:

@@ -143,6 +143,27 @@ def test_head_get_delete_options_are_authenticated_and_small_bodies(tmp_path: Pa
             chunks=[],
         )
         assert status == 200, status
+        # Unrelated JSON cookies (e.g. Google's g_state on localhost) must not hide the session,
+        # regardless of order or how the Cookie headers are split.
+        name = session_cookie_name(cfg)
+        json_cookie = 'g_state={"a":1,"b":2}'
+        for headers in (
+            [(b"cookie", f"{json_cookie}; {name}={session}".encode())],
+            [(b"cookie", f"{name}={session}; {json_cookie}".encode())],
+            [(b"cookie", json_cookie.encode()), (b"cookie", f"{name}={session}".encode())],
+        ):
+            status, calls = await _raw_http(
+                app, method="GET", path="/api/meta", headers=headers, chunks=[]
+            )
+            assert status == 200, (headers, status)
+        status, calls = await _raw_http(
+            app,
+            method="GET",
+            path="/api/meta",
+            headers=[(b"cookie", f"{name}={session}; {name}=wrong".encode())],
+            chunks=[],
+        )
+        assert status == 401, status
 
     asyncio.run(run())
 
