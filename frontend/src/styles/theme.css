@@ -327,3 +327,54 @@
   }
 }
 }
+
+/*
+ * Phones and tablets.
+ * Unlayered on purpose: these must win over Tailwind's text-[13px]-style utilities on form fields.
+ */
+html {
+  /* Keep text the size we set when an iPhone turns sideways. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+button,
+a,
+select,
+summary,
+[role="button"],
+[role="tab"],
+[role="menuitem"] {
+  /* No double-tap-to-zoom wait on taps. */
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) and (pointer: coarse) {
+  /* iOS Safari zooms the whole page into any field under 16px when it is tapped. */
+  input:is(
+      [type="text"],
+      [type="search"],
+      [type="number"],
+      [type="email"],
+      [type="password"],
+      [type="tel"],
+      [type="url"],
+      [type="date"],
+      [type="month"],
+      :not([type])
+    ),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Horizontal chip strips that scroll by swipe without showing a bar. */
+.cv-no-scrollbar {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cv-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

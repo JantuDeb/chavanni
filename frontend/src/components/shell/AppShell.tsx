@@ -308,7 +308,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   aria-label="PAN scope"
                   value={selectedPan}
                   onChange={(e) => onSelectPan(e.target.value)}
-                  className="text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)] max-w-[170px] sm:max-w-none truncate"
+                  className="min-h-10 md:min-h-0 text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)] max-w-[170px] sm:max-w-none truncate"
                 >
                   <option value="">Family (All PANs)</option>
                   {pans.map((p) => (
@@ -352,7 +352,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {loading && (
               <span
                 role="status"
@@ -369,7 +369,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onOpenCommandPalette}
               title="Quick jump & search (Ctrl/⌘K)"
               aria-label="Search ⌘K, open quick jump command palette"
-              className="inline-flex items-center gap-1.5 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              className="min-h-10 min-w-10 justify-center md:min-h-0 md:min-w-0 inline-flex items-center gap-1.5 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <Search className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Search…</span>
@@ -381,7 +381,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onTogglePrivacy}
               title="Toggle privacy masking (shortcut: P)"
               aria-pressed={privacy}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[12px] transition-colors ${
+              className={`min-h-10 min-w-10 justify-center md:min-h-0 md:min-w-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[12px] transition-colors ${
                 privacy
                   ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
                   : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
@@ -396,7 +396,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onCycleTheme}
               title={`Theme: ${themeMode} (click to switch)`}
               aria-label={`Theme: ${themeMode}`}
-              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              className="min-h-10 min-w-10 justify-center md:min-h-0 md:min-w-0 inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               <ThemeIcon className="w-3.5 h-3.5" />
               <span className="hidden sm:inline capitalize">{themeMode}</span>
@@ -407,7 +407,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onLogout}
               title="Sign out"
               aria-label="Sign out"
-              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
+              className="min-h-10 min-w-10 justify-center md:min-h-0 md:min-w-0 ml-1 md:ml-0 inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] border-l border-[var(--cv-rule)] md:border-l-0"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -441,7 +441,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               type="button"
               title="Leave sample data and delete the sample database"
               onClick={() => void onLeaveSample?.()}
-              className="shrink-0 px-2 py-0.5 border border-[var(--cv-rule-strong)] bg-transparent text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+              className="shrink-0 min-h-8 sm:min-h-0 px-3 sm:px-2 py-0.5 border border-[var(--cv-rule-strong)] bg-transparent text-[12px] font-semibold hover:border-[var(--cv-accent)]"
             >
               Leave
             </button>
@@ -453,10 +453,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         {showScopeBar && (
           <section
             aria-label="Asset type filter"
-            className="sm:hidden px-3 py-1.5 border-b border-[var(--cv-rule)] bg-[var(--cv-surface)] overflow-x-auto"
+            className="sm:hidden px-3 py-2 border-b border-[var(--cv-rule)] bg-[var(--cv-surface)] overflow-x-auto cv-no-scrollbar snap-x"
           >
             <div
-              className="inline-flex items-center gap-1"
+              className="inline-flex items-center gap-1.5"
               role="group"
               aria-label="Asset type filter"
             >
@@ -466,10 +466,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   aria-pressed={selectedBucket === b.id}
                   onClick={() => onSelectBucket(b.id)}
-                  className={`px-2 py-1 text-[12px] whitespace-nowrap ${
+                  className={`snap-start min-h-9 px-3 py-1 text-[12.5px] whitespace-nowrap border ${
                     selectedBucket === b.id
-                      ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                      : "border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
+                      ? "border-[var(--cv-accent)] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
+                      : "border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
                   }`}
                 >
                   {b.label}
@@ -480,7 +480,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         <div className="flex-1 flex min-w-0">
-          <main className="flex-1 min-w-0 p-4 sm:p-6 pb-24 md:pb-8 max-w-[1600px]">
+          <main className="flex-1 min-w-0 p-4 sm:p-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8 max-w-[1600px]">
             {children}
           </main>
           {rightPanel}
@@ -490,7 +490,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Tab Bar (<768px) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-[var(--cv-surface-raised)] border-t border-[var(--cv-rule-strong)] flex items-center justify-around h-14 px-0.5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-[var(--cv-surface-raised)] border-t border-[var(--cv-rule-strong)] flex items-stretch justify-around h-[calc(3.5rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] px-[max(0.125rem,env(safe-area-inset-left))]"
       >
         {mobilePrimaryTabs.map((tabId) => {
           const item = FLAT_NAV.find((n) => n.id === tabId)!;
@@ -510,12 +510,19 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onSelectTab(item.id);
                 setMoreOpen(false);
               }}
-              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1 text-[11px] ${
+              aria-current={active ? "page" : undefined}
+              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] ${
                 active ? "text-[var(--cv-accent)] font-semibold" : "text-[var(--cv-ink-muted)]"
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-[var(--cv-accent)]"
+                />
+              )}
               <span className="inline-flex items-center justify-center" aria-hidden="true">
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-5 h-5 shrink-0" />
               </span>
               <span className="truncate max-w-full">{item.shortLabel}</span>
               {badge && badge.count > 0 && (
@@ -537,20 +544,26 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
           );
         })}
-        <div className="relative">
+        <div className="relative flex-1 min-w-0 flex">
           <button
             ref={moreButtonRef}
             type="button"
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
-            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] ${
+            className={`relative w-full flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] ${
               mobileMoreTabs.includes(activeTab)
                 ? "text-[var(--cv-accent)] font-semibold"
                 : "text-[var(--cv-ink-muted)]"
             }`}
           >
-            <MoreHorizontal className="w-4 h-4" />
+            {mobileMoreTabs.includes(activeTab) && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-[var(--cv-accent)]"
+              />
+            )}
+            <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
             <span>More</span>
           </button>
           {moreOpen && (
@@ -558,7 +571,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               ref={moreMenuRef}
               role="menu"
               aria-label="More screens"
-              className="absolute bottom-14 right-0 w-48 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] p-1.5"
+              className="absolute bottom-[calc(100%+0.25rem)] right-1 w-52 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] p-1.5"
             >
               {mobileMoreTabs.map((tabId) => {
                 const item = FLAT_NAV.find((n) => n.id === tabId)!;
@@ -573,7 +586,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       onSelectTab(item.id);
                       setMoreOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-[13px] rounded-[2px] ${
+                    className={`w-full min-h-11 flex items-center gap-2.5 px-3 py-2 text-[14px] rounded-[2px] ${
                       active
                         ? "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
                         : "hover:bg-[var(--cv-surface-sunken)]"

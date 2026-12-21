@@ -96,7 +96,7 @@ export const OverviewHero: React.FC<{
           <button
             type="button"
             onClick={() => onNavigate("inbox")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+            className="flex-1 sm:flex-none justify-center min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import statements</span>
@@ -106,13 +106,13 @@ export const OverviewHero: React.FC<{
             disabled={syncing || sampleMode}
             title={sampleMode ? "Not available with sample data" : undefined}
             onClick={onSyncAll}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-transparent text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60 transition-colors"
+            className="flex-1 sm:flex-none justify-center min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-transparent text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-60 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
             <span>{syncing ? "Syncing…" : "Sync feeds"}</span>
           </button>
           {sampleMode && (
-            <span className="text-[11px] text-[var(--cv-ink-muted)]">
+            <span className="basis-full sm:basis-auto text-[11px] text-[var(--cv-ink-muted)]">
               Feeds are off with sample data
             </span>
           )}

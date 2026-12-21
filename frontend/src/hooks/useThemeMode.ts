@@ -14,6 +14,11 @@ export function useThemeMode() {
     const apply = () => {
       const target = themeMode === "system" ? (mq.matches ? "dark" : "light") : themeMode;
       document.documentElement.setAttribute("data-theme", target);
+      // Phone browser chrome (status bar, address bar) follows the chosen theme, not only the OS one.
+      const paper = target === "dark" ? "#10131c" : "#f3ead8";
+      document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+        meta.setAttribute("content", paper);
+      });
       setResolvedTheme(target);
     };
     apply();
