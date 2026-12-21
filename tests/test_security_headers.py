@@ -160,3 +160,24 @@ def test_csp_allows_what_the_built_app_needs(client: TestClient) -> None:
     assert csp["style-src"] == ["'self'"]
     assert "'self'" in csp["font-src"]
     assert "data:" in csp["img-src"]
+
+
+def test_home_screen_manifest_and_icons_are_served_without_signing_in(
+    client: TestClient,
+) -> None:
+    static = spa_mod.STATIC_DIR
+    (static / "manifest.webmanifest").write_text('{"name": "Chavanni"}')
+    (static / "apple-touch-icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    # Phones fetch the manifest and icons without the session cookie.
+    client.cookies.clear()
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/manifest+json")
+    _assert_browser_headers(r)
+    icon = client.get("/apple-touch-icon.png")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"] == "image/png"
+    # A listed name that was not built is a 404, and other root files are still never served.
+    assert client.get("/icon-512.png").status_code == 404
+    (static / "secret.txt").write_text("x")
+    assert client.get("/secret.txt").status_code == 404

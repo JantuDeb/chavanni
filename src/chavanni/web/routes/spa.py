@@ -14,6 +14,18 @@ from starlette.types import Scope
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
+# Unhashed files Vite copies from frontend/public to the build root, so phones can add the app to
+# the home screen (manifest + icons) and browsers show the coin seal as the tab icon. Only these
+# exact names are served from the root; any other path with a suffix is still a 404.
+PUBLIC_ROOT_FILES: dict[str, str] = {
+    "favicon.svg": "image/svg+xml",
+    "manifest.webmanifest": "application/manifest+json",
+    "apple-touch-icon.png": "image/png",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "icon-maskable-512.png": "image/png",
+}
+
 
 class _ImmutableStaticFiles(StaticFiles):
     """Hashed Vite build assets: safe to cache forever because a new build changes the name."""
@@ -41,6 +53,15 @@ class _SPACatchAllRoute(APIRoute):
 
 def spa_fallback(full_path: str, request: Request) -> Response:
     if full_path == "mcp" or full_path.startswith("mcp/"):
+        raise HTTPException(status_code=404, detail="Not found")
+    if full_path in PUBLIC_ROOT_FILES:
+        public_file = STATIC_DIR / full_path
+        if public_file.is_file():
+            return FileResponse(
+                public_file,
+                media_type=PUBLIC_ROOT_FILES[full_path],
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
         raise HTTPException(status_code=404, detail="Not found")
     # A missing asset or script is a 404, never the HTML shell (an old tab after an update must
     # see that its chunk is gone instead of trying to run index.html as JavaScript).

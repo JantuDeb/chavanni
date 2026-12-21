@@ -11,6 +11,7 @@ Chavanni is a modern Indian passbook: khadi paper, indigo ink, vermilion and mar
 ## Users, Devices & Accessibility
 
 - **Desktop-first:** Designed for Linux browsers at 1280px+ with full keyboard and pointer ergonomics. Tablets and phones receive a responsive bottom navigation bar and `More` sheet.
+- **Phones:** Touch targets in the top bar, bottom bar, asset chips and Summary actions are at least 40px; the bottom bar marks the open screen with a short vermilion rule and pads itself above the iPhone home indicator (`env(safe-area-inset-bottom)`). Form fields are 16px on touch phones so iOS does not zoom in on tap. The app can be added to the home screen (`manifest.webmanifest`, coin-seal icons, `theme-color` following the chosen theme).
 - **Accessibility:** WCAG 2.2 AA contrast with visible 2px `--cv-accent` focus rings. Primary navigation and actions support keyboard shortcuts, and masked values announce `"amount hidden"` to screen readers.
 
 ## Tokens & Typography
